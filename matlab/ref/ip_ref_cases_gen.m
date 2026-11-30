@@ -90,14 +90,37 @@ end
 
 % ------------------------------------------------------------------------
 function L = sec_genss_numeric()
-% genss(A,B,C,D) with numeric matrices
+% genss(ss(A,B,C,D)); note: genss(A,B,C,D) is not valid syntax in R2019b
 L = {};
 [A, B, C, D] = ip_ref_rabcd(3, 2, 2, 0);
-Tn = genss(A, B, C, D);
+Tn = genss(ss(A, B, C, D));
 L{end+1} = ip_ref_eval('gen/genss_numeric/getprop_A', 'getprop', {Tn, 'A'});
 L{end+1} = ip_ref_eval('gen/genss_numeric/getValue', 'getValue', {Tn});
 L{end+1} = ip_ref_eval('gen/genss_numeric/plus_ss', 'plus', {Tn, ss(A, B, C, D)});
 L{end+1} = ip_ref_eval('gen/genss_numeric/ss_of', 'ss', {Tn});
+for Ts = [0 0.1]
+    tag = sprintf('Ts%g', Ts);
+    K = withTs(tunableGain('K', 1, 1), Ts);
+    K.InputName = 'e'; K.OutputName = 'u'; K.Gain.Value = 0.8;
+    S = withTs(sumblk('e = r - y'), Ts);
+    % plant given as genss(ss(...)), ss, tf or zpk, closed with connect
+    Gg = setio(genss(ip_ref_rss(3, 1, 1, Ts)), 'u', 'y');
+    Gt = setio(ip_ref_rtf(1, 1, 3, Ts, struct('monic', false)), 'u', 'y');
+    Gz = setio(ip_ref_rzpk(1, 1, 3, 1, Ts), 'u', 'y');
+    Gs = setio(ip_ref_rss(3, 1, 1, Ts), 'u', 'y');
+    plants = {Gg, Gt, Gz, Gs};
+    pn = {'genss', 'tf', 'zpk', 'ss'};
+    for i = 1:4
+        id = sprintf('gen/plant_%s/%s', pn{i}, tag);
+        L{end+1} = ip_ref_eval([id '/connect'], 'connect', {plants{i}, K, S, 'r', 'y'}); %#ok<*AGROW>
+        T = connect(plants{i}, K, S, 'r', 'y');
+        L{end+1} = ip_ref_eval([id '/getprop_A'], 'getprop', {T, 'A'});
+        L{end+1} = ip_ref_eval([id '/setBlockValue'], 'setBlockValue', {T, 'K', 1.3});
+    end
+    % tf controller block (no tunable part) closing a genss(ss) plant
+    Kt = setio(ip_ref_rtf(1, 1, 1, Ts), 'e', 'u');
+    L{end+1} = ip_ref_eval(['gen/plant_genss_tfK/' tag], 'connect', {Gg, Kt, S, 'r', 'y'});
+end
 end
 
 % ------------------------------------------------------------------------
