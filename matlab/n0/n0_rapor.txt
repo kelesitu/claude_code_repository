@@ -1,0 +1,17 @@
+=== Faz0 Nesne / N0 arac zinciri testi ===
+Tarih        : 2026-11-30 20:09
+MATLAB       : 9.7.0.1737446 (R2019b) Update 9 (R2019b)
+Mimari       : win64
+Isletim sist.: Microsoft Windows [Sürüm 6.1.7601]
+Cekirdek     : 2 fiziksel, maxNumCompThreads=2
+Derleyici    : Microsoft Visual C++ 2017 (C) 15.0
+[GECTI ] T1 derleme (-R2018a, OpenMP, mwlapack/mwblas)
+MEX bilgisi  : _OPENMP=200203, _MSC_VER=1916, ptrdiff_t=8 bayt, interleaved=1
+[GECTI ] T2 LAPACK dgeev + BLAS dgemm dogrulugu  (info=0, eig bagil hata=0.00e+00, dgemm hata=0.00e+00)
+   bilgi: MEX ozdeger sirasi MATLAB eig ile birebir ayni mi: evet
+[GECTI ] T3 OpenMP (2 is parcacigi istendi, 2 calisti), bit duzeyinde ayni sonuc
+   bilgi: seri 0.136 s, OpenMP 0.094 s, hizlanma 1.45x
+   parpool baslatiliyor (biraz surebilir)...
+[GECTI ] T4 parfor (2 isci, 4 cagri), seri yol bit duzeyinde ayni
+   bilgi: parfor icinde OpenMP=2 ile sonuc ayni mi: evet
+SONUC: N0 BASARILI
