@@ -31,8 +31,10 @@ MATLAB'ı açın ve depo kök klasörüne geçin.
 
    ```matlab
    addpath matlab/ref
-   ip_ref_run
+   ip_ref_run('Parallel', true)
    ```
+
+   Kategoriler paralel işçilerde çalışır. Yarıda kesilirse (Ctrl+C) aynı komut kaldığı yerden devam eder; biten kategoriler atlanır. Takılan bir durumu bulmak için `ip_ref_run('Verbose', true)` kullanın.
 
 `n0_rapor.txt` dosyasını ve `matlab/ref/out/` klasörünü geri gönderin (ör. `dev` dalına ekleyerek).
 

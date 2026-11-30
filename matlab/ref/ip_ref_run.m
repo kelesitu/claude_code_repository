@@ -1,11 +1,17 @@
 function summary = ip_ref_run(varargin)
 %IP_REF_RUN  Faz0 Nesne / N2: generate MATLAB reference data.
 %
-%   ip_ref_run()                       % all categories
-%   ip_ref_run('construct', 'arith')   % selected categories
+%   ip_ref_run()                        % all categories, one after another
+%   ip_ref_run('Parallel', true)        % categories on parfor workers
+%   ip_ref_run('construct', 'arith')    % selected categories only
+%   ip_ref_run('Resume', false)         % redo categories already saved
+%   ip_ref_run('Verbose', true)         % print every case name (finds a
+%                                       % case that hangs)
 %
 %   For each category, writes matlab/ref/out/ref_<category>.mat (-v7),
-%   plus a summary matlab/ref/out/ref_ozet.txt.
+%   plus a summary matlab/ref/out/ref_ozet.txt. Categories whose file
+%   already exists are skipped (Resume, default true), so an interrupted
+%   run (Ctrl+C) continues where it stopped.
 %
 %   Only randomly generated systems are used (fixed seeds); nothing from
 %   your own models or code is read or stored.
@@ -14,8 +20,9 @@ function summary = ip_ref_run(varargin)
 %   names.
 %
 %   Please send back the whole matlab/ref/out folder (for example by
-%   committing it to the dev branch). If the summary lists "harness"
-%   errors, those are bugs in these scripts; please send the summary text.
+%   committing it to the dev branch). If the summary lists script errors
+%   ("betik hatasi"), those are bugs in these scripts; please send the
+%   summary text.
 
 here = fileparts(mfilename('fullpath'));
 addpath(here);
@@ -26,14 +33,29 @@ end
 
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
     'sizes', 'names'};
-if nargin == 0
+opts = struct('Parallel', false, 'Resume', true, 'Verbose', false);
+optnames = fieldnames(opts);
+cats = {};
+i = 1;
+while i <= numel(varargin)
+    a = varargin{i};
+    k = find(strcmpi(a, optnames), 1);
+    if ~isempty(k)
+        opts.(optnames{k}) = logical(varargin{i + 1});
+        i = i + 2;
+    elseif any(strcmp(a, allcats))
+        cats{end+1} = a; %#ok<AGROW>
+        i = i + 1;
+    else
+        error('ip:ref:arg', 'Unknown category or option: %s', a);
+    end
+end
+if isempty(cats)
     cats = allcats;
-else
-    cats = varargin;
 end
 
 meta = struct();
-meta.generator = 'ip_ref v1';
+meta.generator = 'ip_ref v2';
 meta.date = datestr(now, 'yyyy-mm-dd HH:MM');
 meta.release = version('-release');
 meta.version = version;
@@ -41,47 +63,98 @@ meta.arch = computer('arch');
 meta.control = tbver('control');
 meta.robust = tbver('robust');
 
-ws = warning('off', 'all');
-cleanup = onCleanup(@() warning(ws));
-
-lines = {};
-lines{end+1} = sprintf('ip_ref ozeti - MATLAB %s, Control %s, Robust %s', ...
-    meta.version, meta.control, meta.robust);
-summary = struct('cat', {}, 'total', {}, 'ok', {}, 'matlab_err', {}, ...
-    'harness_err', {}, 'seconds', {});
+todo = {};
 for i = 1:numel(cats)
-    cat = cats{i};
-    t0 = tic;
-    try
-        cases = feval(['ip_ref_cases_' cat]);
-    catch err
-        cases = ip_ref_fail([cat '/generator'], err);
-    end
-    file = fullfile(outdir, ['ref_' cat '.mat']);
-    save(file, 'cases', 'meta', '-v7');
-    s = struct();
-    s.cat = cat;
-    s.total = numel(cases);
-    s.ok = sum([cases.ok]);
-    s.harness_err = sum([cases.harness]);
-    s.matlab_err = s.total - s.ok - sum([cases.harness] & ~[cases.ok]);
-    s.seconds = toc(t0);
-    summary(end+1) = s; %#ok<AGROW>
-    lines{end+1} = sprintf('%-10s toplam %4d | basarili %4d | MATLAB hatasi %3d | betik hatasi %3d | %.1f s', ...
-        cat, s.total, s.ok, s.matlab_err, s.harness_err, s.seconds); %#ok<AGROW>
-    fprintf('%s\n', lines{end});
-    for k = find([cases.harness])
-        lines{end+1} = sprintf('   betik hatasi: %s : %s', cases(k).id, cases(k).harnessmsg); %#ok<AGROW>
-        fprintf('%s\n', lines{end});
+    f = fullfile(outdir, ['ref_' cats{i} '.mat']);
+    if opts.Resume && exist(f, 'file')
+        fprintf('%s: dosya zaten var, atlandi (yeniden uretmek icin ''Resume'', false)\n', cats{i});
+    else
+        todo{end+1} = cats{i}; %#ok<AGROW>
     end
 end
 
+S = cell(1, numel(todo));
+if opts.Parallel && numel(todo) > 1
+    p = gcp();
+    fprintf('%d kategori %d isci uzerinde calisiyor; her kategori bitince ozeti yazilir.\n', ...
+        numel(todo), p.NumWorkers);
+    verbose = opts.Verbose;
+    parfor i = 1:numel(todo)
+        S{i} = run_one(todo{i}, outdir, meta, verbose);
+    end
+    for i = 1:numel(S)
+        fprintf('%s\n', S{i}.lines{:});
+    end
+else
+    for i = 1:numel(todo)
+        S{i} = run_one(todo{i}, outdir, meta, opts.Verbose);
+    end
+end
+
+% summary of everything in outdir (also categories from earlier runs)
+lines = {sprintf('ip_ref ozeti - MATLAB %s, Control %s, Robust %s', ...
+    meta.version, meta.control, meta.robust)};
+summary = struct('cat', {}, 'lines', {});
+for i = 1:numel(S)
+    summary(end+1) = S{i}; %#ok<AGROW>
+end
+for i = 1:numel(allcats)
+    f = fullfile(outdir, ['ref_' allcats{i} '.mat']);
+    if exist(f, 'file')
+        d = load(f, 'cases');
+        L = describe(allcats{i}, d.cases);
+        lines = [lines, L]; %#ok<AGROW>
+    end
+end
 fid = fopen(fullfile(outdir, 'ref_ozet.txt'), 'w');
 if fid > 0
     fprintf(fid, '%s\r\n', lines{:});
     fclose(fid);
 end
 fprintf('Referans dosyalari: %s\n', outdir);
+end
+
+% ----------------------------------------------------------------------
+function s = run_one(cat, outdir, meta, verbose)
+ws = warning('off', 'all');
+t0 = tic;
+ip_ref_progress('start', cat, verbose);
+try
+    cases = feval(['ip_ref_cases_' cat]);
+catch err
+    cases = ip_ref_fail([cat '/generator'], err);
+end
+save(fullfile(outdir, ['ref_' cat '.mat']), 'cases', 'meta', '-v7');
+warning(ws);
+s = struct('cat', cat, 'lines', {describe(cat, cases)});
+s.lines{1} = sprintf('%s | %.0f s', s.lines{1}, toc(t0));
+onworker = false;
+try
+    onworker = ~isempty(getCurrentTask());
+catch
+end
+if ~onworker   % on a worker the client prints the lines
+    fprintf('%s\n', s.lines{:});
+end
+end
+
+function L = describe(cat, cases)
+ok = [cases.ok];
+h = [cases.harness];
+L = {sprintf('%-10s toplam %4d | basarili %4d | MATLAB hatasi %3d | betik hatasi %3d', ...
+    cat, numel(cases), sum(ok), sum(~ok & ~h), sum(h))};
+for k = find(h)
+    L{end+1} = sprintf('   betik hatasi: %s : %s', cases(k).id, cases(k).harnessmsg); %#ok<AGROW>
+end
+if isfield(cases, 'sec')
+    sec = [cases.sec];
+    [sec, idx] = sort(sec, 'descend');
+    for k = 1:min(3, numel(sec))
+        if sec(k) > 2
+            L{end+1} = sprintf('   en yavas: %.1f s  %s', sec(k), cases(idx(k)).id); %#ok<AGROW>
+        end
+    end
+end
 end
 
 function v = tbver(name)

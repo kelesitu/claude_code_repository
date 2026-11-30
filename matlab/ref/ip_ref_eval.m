@@ -16,18 +16,21 @@ function c = ip_ref_eval(id, op, args, nout)
 %     errid, errmsg   MATLAB error when ok is false (reference behaviour)
 %     harness, harnessmsg   true if packing failed (a bug in these
 %                           scripts, not MATLAB behaviour)
+%     sec      seconds spent on this case (operation + packing)
 
 if nargin < 4
     nout = 1;
 end
+t0 = tic;
 c = struct('id', id, 'op', op, 'nout', nout, 'args', {{}}, 'ok', false, ...
     'out', [], 'errid', '', 'errmsg', '', 'warn', '', ...
-    'harness', false, 'harnessmsg', '');
+    'harness', false, 'harnessmsg', '', 'sec', 0);
+ip_ref_progress('before', id);
 
 try
     a = cell(1, numel(args));
     for i = 1:numel(args)
-        a{i} = ip_ref_pack(args{i});
+        a{i} = ip_ref_pack(args{i}, 0, true);
     end
     c.args = a;
 catch err
@@ -42,6 +45,8 @@ try
 catch err
     c.errid = err.identifier;
     c.errmsg = err.message;
+    c.sec = toc(t0);
+    ip_ref_progress('after', id, c.sec);
     return;
 end
 c.warn = lastwarn();
@@ -56,4 +61,6 @@ catch err
     c.harness = true;
     c.harnessmsg = ['pack out: ' err.message];
 end
+c.sec = toc(t0);
+ip_ref_progress('after', id, c.sec);
 end
