@@ -227,7 +227,8 @@ static void test_arith(ctrl_arena *ar)
         CHECK(ctrl_ss_plus(&r, &a, &d, ar) == CTRL_E_DIM, "plus dim error");
         CHECK(ctrl_ss_mtimes(&r, &d, &d, ar) == CTRL_E_DIM, "mtimes dim error");
         d = rand_ss(ar, 1, 2, 2, 0.0); memset(d.D, 0, sizeof(double) * 4);
-        CHECK(ctrl_ss_inv(&r, &d, ar) == CTRL_E_IMPROPER, "inv singular D -> improper");
+        OK(ctrl_ss_inv(&r, &d, ar));
+        CHECK(r.E != NULL && r.nx == 3, "inv singular D -> descriptor of order nx+ny");
     }
 }
 
@@ -258,6 +259,130 @@ static void test_expand(ctrl_arena *ar)
         OK(ctrl_ss_mtimes(&sq, &a, &a, ar));
         OK(ctrl_ss_inv(&ref, &sq, ar));
         for (i = 0; i < r.nx * r.nx; ++i) CHECK(r.A[i] == ref.A[i], "mpower(-2) == inv(a^2)");
+    }
+}
+
+/* ---- descriptor models -------------------------------------------------- */
+/* independent evaluation: H = D + C inv(zE - A) B with the test's own inverse */
+static cmat resp_ref(const ctrl_ss *s, cx z)
+{
+    int n = (int)s->nx, i, j; cmat M = cm_new(n, n), Mi, Bm = cm_new(n, (int)s->nu),
+        Cm = cm_new((int)s->ny, n), T, H = cm_new((int)s->ny, (int)s->nu);
+    for (i = 0; i < n; ++i) for (j = 0; j < n; ++j) {
+        double e = s->E ? s->E[i + j * n] : (i == j);
+        AT(M, i, j).re = z.re * e - s->A[i + j * n]; AT(M, i, j).im = z.im * e; }
+    for (i = 0; i < n; ++i) for (j = 0; j < s->nu; ++j) AT(Bm, i, j).re = s->B[i + j * n];
+    for (i = 0; i < s->ny; ++i) for (j = 0; j < n; ++j) AT(Cm, i, j).re = s->C[i + j * s->ny];
+    { cmat MB; Mi = cm_inv(M); MB = cm_mul(Mi, Bm); T = cm_mul(Cm, MB); cm_free(&MB); }
+    for (i = 0; i < s->ny; ++i) for (j = 0; j < s->nu; ++j) {
+        AT(H, i, j) = AT(T, i, j); AT(H, i, j).re += s->D[i + j * s->ny]; }
+    cm_free(&M); cm_free(&Mi); cm_free(&Bm); cm_free(&Cm); cm_free(&T);
+    return H;
+}
+
+/* random regular descriptor: nf finite modes, ninf infinite modes (nilpotent
+ * shift block -> improper when ninf >= 2), hidden by similarities */
+static ctrl_ss rand_dss(ctrl_arena *ar, ctrl_int nf, ctrl_int ninf, ctrl_int ny, ctrl_int nu)
+{
+    ctrl_int n = nf + ninf, i, j, k;
+    double *Ew = (double *)calloc((size_t)(n * n), sizeof(double)),
+           *Aw = (double *)calloc((size_t)(n * n), sizeof(double)),
+           *T = (double *)malloc(sizeof(double) * (size_t)(n * n)),
+           *S = (double *)malloc(sizeof(double) * (size_t)(n * n)),
+           *tmp = (double *)calloc((size_t)(n * n), sizeof(double));
+    ctrl_ss s;
+    for (i = 0; i < nf; ++i) { Ew[i + i * n] = 1.0; for (j = 0; j < nf; ++j) Aw[i + j * n] = 0.3 * nrand(); Aw[i + i * n] -= 2.0; }
+    for (i = 0; i < ninf; ++i) { Aw[(nf + i) * (n + 1)] = 1.0; if (i + 1 < ninf) Ew[(nf + i) + (nf + i + 1) * n] = 1.0; }
+    for (i = 0; i < n * n; ++i) { T[i] = 0.5 * nrand(); S[i] = 0.5 * nrand(); }
+    for (i = 0; i < n; ++i) { T[i * (n + 1)] += 3.0; S[i * (n + 1)] += 3.0; }
+    ctrl_ss_alloc_e(&s, n, ny, nu, 0.0, 1, ar);
+    /* E = T*Ew*S, A = T*Aw*S */
+    for (k = 0; k < 2; ++k) {
+        double *W = k ? Aw : Ew, *O = k ? s.A : s.E; int a, b, c;
+        memset(tmp, 0, sizeof(double) * (size_t)(n * n));
+        for (a = 0; a < n; ++a) for (b = 0; b < n; ++b) for (c = 0; c < n; ++c) tmp[a + b * n] += T[a + c * n] * W[c + b * n];
+        for (a = 0; a < n; ++a) for (b = 0; b < n; ++b) { O[a + b * n] = 0; for (c = 0; c < n; ++c) O[a + b * n] += tmp[a + c * n] * S[c + b * n]; }
+    }
+    for (i = 0; i < n * nu; ++i) s.B[i] = nrand();
+    for (i = 0; i < ny * n; ++i) s.C[i] = nrand();
+    for (i = 0; i < ny * nu; ++i) s.D[i] = nrand();
+    free(Ew); free(Aw); free(T); free(S); free(tmp);
+    return s;
+}
+
+static void check_ref(const char *name, const ctrl_ss *s, ctrl_arena *ar)
+{
+    int k;
+    for (k = 0; k < NPTS; ++k) {
+        cmat H = resp(s, g_pts[k], ar), R = resp_ref(s, g_pts[k]);
+        double d = cm_maxdiff(H, R);
+        CHECK(d < 1e-10, "%s: evalfr vs independent %.3e", name, d);
+        cm_free(&H); cm_free(&R);
+    }
+}
+
+static void test_descriptor(ctrl_arena *ar)
+{
+    ctrl_ss pd, d1, d2, s1, M, r, t;
+    ctx2 c;
+    int k;
+    double A[4] = {1, 0, 0, 1}, E[4] = {0, 0, 1, 0}, B[2] = {0, -1}, C[2] = {1, 0}, D = 0.5;
+    memset(&c, 0, sizeof c); c.ar = ar;
+    /* H(s) = 0.5 + s */
+    OK(ctrl_ss_create_dss(&pd, 2, 1, 1, A, B, C, &D, E, 0.0, ar));
+    for (k = 0; k < NPTS; ++k) {
+        cmat H = resp(&pd, g_pts[k], ar);
+        cx want = g_pts[k]; want.re += 0.5;
+        CHECK(cabs_(csub(H.v[0], want)) < 1e-12, "PD descriptor response 0.5 + s");
+        cm_free(&H);
+    }
+    d1 = rand_dss(ar, 2, 2, 1, 1);      /* improper */
+    d2 = rand_dss(ar, 2, 1, 1, 1);      /* index 1 */
+    s1 = rand_ss(ar, 2, 1, 1, 0.0);
+    M = rand_ss(ar, 3, 2, 2, 0.0);
+    check_ref("evalfr improper", &d1, ar);
+    check_ref("evalfr index1", &d2, ar);
+    c.a = &d1; c.b = &s1;
+    OK(ctrl_ss_plus(&r, &d1, &s1, ar)); c.k = 1.0; expect_resp("dss+ss", &r, e_plus, &c, ar);
+    CHECK(r.E && r.E[4 + 4 * 6] == 1.0 && r.E[5 + 5 * 6] == 1.0 && r.E[4 + 5 * 6] == 0.0, "dss+ss: identity block for ss part");
+    OK(ctrl_ss_mtimes(&r, &d1, &s1, ar)); expect_resp("dss*ss", &r, e_mtimes, &c, ar);
+    c.a = &s1; c.b = &d1;
+    OK(ctrl_ss_mtimes(&r, &s1, &d1, ar)); expect_resp("ss*dss", &r, e_mtimes, &c, ar);
+    c.a = &d1; c.b = &d2; c.k = -1.0;
+    OK(ctrl_ss_feedback(&r, &d1, &d2, 0, NULL, 0, NULL, -1.0, ar)); expect_resp("feedback dss", &r, e_feedback, &c, ar);
+    check_ref("feedback dss (indep.)", &r, ar);
+    c.a = &d1; c.b = &M;
+    OK(ctrl_ss_append(&r, &d1, &M, ar)); expect_resp("append dss", &r, e_append, &c, ar);
+    OK(ctrl_ss_plus(&r, &d1, &M, ar)); expect_resp("siso dss + mimo", &r, e_plus_exp, &c, ar);
+    OK(ctrl_ss_mtimes(&r, &d1, &M, ar)); expect_resp("siso dss * mimo", &r, e_times_exp, &c, ar);
+    c.a = &d1;
+    OK(ctrl_ss_inv(&r, &d1, ar)); expect_resp("inv dss (D invertible)", &r, e_inv, &c, ar);
+    /* inverse of a strictly proper model is a descriptor model */
+    {
+        ctrl_ss sp = rand_ss(ar, 3, 1, 1, 0.0);
+        sp.D[0] = 0.0;
+        OK(ctrl_ss_inv(&r, &sp, ar));
+        CHECK(r.E && r.nx == 4, "inv strictly proper -> descriptor of order 4");
+        c.a = &sp; expect_resp("inv strictly proper", &r, e_inv, &c, ar);
+        check_ref("inv strictly proper (indep.)", &r, ar);
+    }
+    /* lft with an improper controller */
+    {
+        ctrl_ss P = rand_ss(ar, 3, 2, 2, 0.0);
+        P.D[3] = 0.0;   /* P22 = 0: well-posed with improper K */
+        c.a = &P; c.b = &d1;
+        OK(ctrl_ss_lft(&r, &P, &d1, -1, -1, ar)); expect_resp("lft improper K", &r, e_lft, &c, ar);
+        check_ref("lft improper K (indep.)", &r, ar);
+    }
+    /* sminreal keeps E consistent */
+    OK(ctrl_ss_append(&t, &d1, &s1, ar));
+    {
+        ctrl_int rows[1] = {0}, cols[1] = {0};
+        ctrl_ss sub;
+        OK(ctrl_ss_subsys(&sub, &t, 1, rows, 1, cols, ar));
+        OK(ctrl_ss_sminreal(&r, &sub, ar));
+        CHECK(r.nx == 4 && r.E != NULL, "sminreal drops the unrelated ss block (nx=%ld)", (long)r.nx);
+        c.a = &d1; c.k = 1.0; expect_resp("sminreal dss", &r, e_scale, &c, ar);
     }
 }
 
@@ -410,6 +535,7 @@ int main(void)
     test_arith(&ar);
     test_ts(&ar);
     test_expand(&ar);
+    test_descriptor(&ar);
     test_concat(&ar);
     test_intercon(&ar);
     test_sminreal(&ar);

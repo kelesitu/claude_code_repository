@@ -28,12 +28,22 @@ typedef struct {
     double *B;             /* nx-by-nu                                      */
     double *C;             /* ny-by-nx                                      */
     double *D;             /* ny-by-nu                                      */
+    double *E;             /* nx-by-nx descriptor matrix (MATLAB dss);
+                              NULL means E = I (explicit model, MATLAB E=[]) */
 } ctrl_ss;
 
 /* ---- construction ------------------------------------------------------ */
-/* Allocate an nx/ny/nu model with all matrices set to zero. */
+/* Allocate an nx/ny/nu model with all matrices set to zero (explicit). */
 int ctrl_ss_alloc(ctrl_ss *s, ctrl_int nx, ctrl_int ny, ctrl_int nu, double Ts,
                   ctrl_arena *ar);
+/* Same, with a zero E matrix when has_e is nonzero (descriptor). */
+int ctrl_ss_alloc_e(ctrl_ss *s, ctrl_int nx, ctrl_int ny, ctrl_int nu, double Ts,
+                    int has_e, ctrl_arena *ar);
+/* dss(A,B,C,D,E,Ts); E == NULL gives an explicit model. */
+int ctrl_ss_create_dss(ctrl_ss *s, ctrl_int nx, ctrl_int ny, ctrl_int nu,
+                       const double *A, const double *B, const double *C,
+                       const double *D, const double *E, double Ts, ctrl_arena *ar);
+int ctrl_ss_is_descriptor(const ctrl_ss *s);
 /* ss(A,B,C,D,Ts): copy matrices (any of them may be NULL = zeros). */
 int ctrl_ss_create(ctrl_ss *s, ctrl_int nx, ctrl_int ny, ctrl_int nu,
                    const double *A, const double *B, const double *C,
@@ -48,9 +58,11 @@ int ctrl_ss_is_static(const ctrl_ss *s);
  * MATLAB scalar expansion of a SISO operand that does not conform:
  *   plus/minus : SISO -> SISO*ones(p,m), states shared   (expand_ones)
  *   mtimes     : SISO -> SISO*eye(k), k copies of states (expand_diag)
- * sys^-k is computed as inv(sys^k), as in MATLAB. inv() of a model with a
- * singular D returns CTRL_E_IMPROPER (MATLAB returns a descriptor model,
- * which is outside the supported scope). */
+ * sys^-k is computed as inv(sys^k), as in MATLAB. inv() of a model whose
+ * D is singular (rcond(D) < eps) returns MATLAB's descriptor form
+ *   A' = [A B; C D], E' = blkdiag(E, 0), B' = [0; -I], C' = [0 I], D' = 0.
+ * Descriptor operands give descriptor results: E is block diagonal in the
+ * same state order as A; interconnections keep E unchanged. */
 int ctrl_ss_expand_ones(ctrl_ss *out, const ctrl_ss *a, ctrl_int p, ctrl_int m,
                         ctrl_arena *ar);
 int ctrl_ss_expand_diag(ctrl_ss *out, const ctrl_ss *a, ctrl_int k, ctrl_arena *ar);
@@ -115,7 +127,7 @@ int ctrl_ss_lft(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b,
 int ctrl_ss_sminreal(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar);
 
 /* ---- evaluation ---------------------------------------------------------- */
-/* H = D + C (s I - A)^-1 B at one complex point; H is ny-by-nu complex. */
+/* H = D + C (s E - A)^-1 B at one complex point; H is ny-by-nu complex. */
 int ctrl_ss_evalfr(ctrl_cplx *H, const ctrl_ss *a, ctrl_cplx s, ctrl_arena *ar);
 /* freqresp at nw frequencies (rad/s or rad/sample * 1/Ts as in MATLAB);
  * H is ny-by-nu-by-nw. */

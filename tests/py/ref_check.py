@@ -40,7 +40,8 @@ class SS(ct.Structure):
     _fields_ = [("nx", ct.c_ssize_t), ("ny", ct.c_ssize_t), ("nu", ct.c_ssize_t),
                 ("Ts", ct.c_double),
                 ("A", ct.POINTER(ct.c_double)), ("B", ct.POINTER(ct.c_double)),
-                ("C", ct.POINTER(ct.c_double)), ("D", ct.POINTER(ct.c_double))]
+                ("C", ct.POINTER(ct.c_double)), ("D", ct.POINTER(ct.c_double)),
+                ("E", ct.POINTER(ct.c_double))]
 
 
 class Cplx(ct.Structure):
@@ -65,14 +66,17 @@ class Lib:
         self.L.ctrl_arena_reset(ct.byref(self.ar))
 
     # --- conversions
-    def mk(self, A, B, C, D, Ts):
+    def mk(self, A, B, C, D, Ts, E=None):
         s = SS()
         nx, nu = B.shape
         ny = C.shape[0]
-        keep = [np.asfortranarray(M, dtype=float) for M in (A, B, C, D)]   # alive during the call
+        mats = (A, B, C, D) + ((E,) if E is not None and nx > 0 else ())
+        keep = [np.asfortranarray(M, dtype=float) for M in mats]   # alive during the call
         ptr = [k.ctypes.data_as(ct.POINTER(ct.c_double)) if k.size else None for k in keep]
-        st = self.L.ctrl_ss_create(ct.byref(s), ct.c_ssize_t(nx), ct.c_ssize_t(ny), ct.c_ssize_t(nu),
-                                   ptr[0], ptr[1], ptr[2], ptr[3], ct.c_double(Ts), ct.byref(self.ar))
+        Ep = ptr[4] if len(ptr) > 4 else None
+        st = self.L.ctrl_ss_create_dss(ct.byref(s), ct.c_ssize_t(nx), ct.c_ssize_t(ny), ct.c_ssize_t(nu),
+                                       ptr[0], ptr[1], ptr[2], ptr[3], Ep, ct.c_double(Ts),
+                                       ct.byref(self.ar))
         if st:
             raise RuntimeError("ctrl_ss_create failed %d" % st)
         return s
@@ -84,7 +88,8 @@ class Lib:
             if r * c == 0:
                 return np.zeros((r, c))
             return np.ctypeslib.as_array(p, shape=(r * c,)).reshape((r, c), order="F").copy()
-        return m(s.A, nx, nx), m(s.B, nx, nu), m(s.C, ny, nx), m(s.D, ny, nu), s.Ts
+        E = m(s.E, nx, nx) if bool(s.E) else None
+        return m(s.A, nx, nx), m(s.B, nx, nu), m(s.C, ny, nx), m(s.D, ny, nu), s.Ts, E
 
     def freqresp(self, s, w):
         w = np.ascontiguousarray(np.atleast_1d(np.asarray(w, float)))
@@ -131,7 +136,8 @@ def unpack_ss(p):
     B = mat(p.B, (nx, nu))
     C = mat(p.C, (ny, nx))
     D = mat(p.D, (ny, nu))
-    return A, B, C, D, float(p.Ts)
+    E = mat(p.E, (nx, nx)) if np.size(getattr(p, "E", [])) else None
+    return A, B, C, D, float(p.Ts), E
 
 
 def is_ss(p):
@@ -154,7 +160,8 @@ def numval(p):
 def to_sys(lib, p, like=None):
     """packed argument -> C ss (numeric arguments become static gains)"""
     if is_ss(p):
-        return lib.mk(*unpack_ss(p))
+        A, B, C, D, Ts, E = unpack_ss(p)
+        return lib.mk(A, B, C, D, Ts, E)
     if is_num(p):
         D = numval(p)
         return lib.mk(np.zeros((0, 0)), np.zeros((0, D.shape[1])), np.zeros((D.shape[0], 0)), D, 0.0)
@@ -319,10 +326,6 @@ def check_case(lib, c, stats, verbose):
             print("FAIL %-55s MATLAB error (%s) but C succeeded" % (cid, s2(c.errmsg)[:60]))
         return
     if st != 0:
-        o = c.out
-        if st == -7 and is_ss(o) and np.size(getattr(o, "E", [])):
-            stats["known: descriptor result (out of scope)"] += 1
-            return
         stats["FAIL error mismatch"] += 1
         print("FAIL %-55s C error %s, MATLAB ok" % (cid, lib.L.ctrl_status_str(st).decode()))
         return
@@ -330,7 +333,7 @@ def check_case(lib, c, stats, verbose):
     if not is_ss(o):
         stats["skip:output class " + s2(o.cls)] += 1
         return
-    A, B, C, D, Ts = unpack_ss(o)
+    A, B, C, D, Ts, E = unpack_ss(o)
     ny, nu = dims(o)
     problems = []
     if (out.ny, out.nu) != (ny, nu):
@@ -351,8 +354,12 @@ def check_case(lib, c, stats, verbose):
         print("FAIL %-55s %s" % (cid, "; ".join(problems)))
         return
     stats["pass structure+IO"] += 1
-    Ac, Bc, Cc, Dc, _ = lib.get(out)
+    Ac, Bc, Cc, Dc, _, Ec = lib.get(out)
     e = max(relerr(Ac, A), relerr(Bc, B), relerr(Cc, C), relerr(Dc, D))
+    if (E is None) != (Ec is None):
+        e = np.inf
+    elif E is not None:
+        e = max(e, relerr(Ec, E))
     if e < 1e-12:
         stats["realization identical"] += 1
     else:
