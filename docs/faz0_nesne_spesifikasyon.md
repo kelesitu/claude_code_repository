@@ -11,16 +11,17 @@ Bu doküman, interior-point projesinin C kütüphanesinde (ctrl) hangi Control S
 | Nesne | Durum | Not |
 |---|---|---|
 | `ss` | Destekleniyor | Sürekli ve ayrık zaman |
-| `tf` | Destekleniyor | `tf('s')`, `tf('z',Ts)` dahil |
-| `zpk` | Destekleniyor | `zpk('s')` dahil |
-| `genss` | Destekleniyor | `connect` sonucu olarak veya `genss(A,B,C,D)` ile |
+| `dss` (tanımlayıcı, E matrisli `ss`) | Destekleniyor | Tekil E dahil; uygun olmayan (improper) modeller bu biçimde tutulur |
+| `tf` | Destekleniyor | `tf('s')`, `tf('z',Ts)` dahil; uygun olmayan (improper) `tf` de |
+| `zpk` | Destekleniyor | `zpk('s')` dahil; uygun olmayan `zpk` de |
+| `genss` | Destekleniyor | `connect` sonucu olarak veya `genss(ss(...))` ile; uygun olmayan parçalar içerebilir |
 | `genmat` | Destekleniyor | `genss`'in `A`, `B`, `C`, `D` alanları |
 | `tunableGain` | Destekleniyor | Skaler, çok kanallı ve birden fazla blok |
 | `AnalysisPoint` | Destekleniyor | Blok olarak veya `connect`'in APs argümanıyla |
 | `ultidyn` | Destekleniyor | Yalnız 1×1, varsayılan değerler (GainBounded, Bound=1); birden fazla blok olabilir |
 | `uss` | Destekleniyor | `ultidyn` içeren modeller |
 | `realp` | Altyapı hazır | Şu an kullanılmıyor; LFT yapısı destekliyor |
-| `pid`, `dss`, `frd`, gecikmeler, model dizileri | Kapsam dışı | — |
+| `pid`, `frd`, gecikmeler, model dizileri | Kapsam dışı | — |
 
 ### 1.2 Özellikler
 
@@ -90,6 +91,12 @@ Bileşik işlemlerde durum sırası MATLAB'daki gibidir: ilk işlenenin durumlar
 - `-1`, pozitif bir `Ts` ile birleşince o `Ts`'yi alır.
 - Sürekli ile ayrık birleşmez; farklı pozitif `Ts` değerleri de birleşmez. Bu durumlarda hata verilir.
 
+**K-10. Tanımlayıcı modeller.** `dss` ve uygun olmayan `tf`/`zpk`/`genss` desteklenir.
+- C'de `ctrl_ss` bir E matrisi taşır; E yoksa birim matris kabul edilir (MATLAB'daki `E = []`).
+- Tüm işlemler E ile çalışır: birleştirmelerde E blok köşegen olur, statik bağlantılar E'yi değiştirmez, frekans yanıtı `(sE - A)^-1` ile hesaplanır.
+- Uygun olmayan bir `tf`/`zpk`, `ss`'e çevrilince tekil E'li bir model olur. Örneğin `(s^2+2s+3)/(s+2)` için MATLAB'da durum sayısı 3'tür.
+- Tanımlayıcı modellerde `minreal` için SLICOT TG01JD (ve ilgili TG01 rutinleri) kullanılacak.
+
 **K-9. `ultidyn` kimliği adıdır.** Aynı adı taşıyan bloklar tek belirsizliktir: `blkdiag(d,d)` = diag(Δ,Δ). Bağımsız bloklar farklı adlar gerektirir. Dönüştürücü tekrarlanan adları "tekrarlı blok" olarak raporlar.
 
 ## 3. C katmanı (ctrl)
@@ -156,12 +163,12 @@ Sizin makinenizde üretilen 995 referans durumundan elde edilen sonuçlar. C'nin
 | 4 | `sys(i,j)` | **Doğrulandı:** tüm durumlar korunur |
 | 5 | SISO ile MIMO | `+`/`-`: SISO durumları paylaşılarak `ones(p,m)` ile genişler. `*`: SISO'nun k kopyası köşegene dizilir. İkisi de uygulandı ve doğrulandı. MIMO*SISO için veri yok; simetrik kural varsayıldı. |
 | 6 | Statik kazanç ile ayrık sistem | **Doğrulandı:** `Ts=0` olan statik kazanç her `Ts` ile birleşir |
-| 7 | D'si tekil `ss`'in `inv`'i | MATLAB tanımlayıcı (E matrisli) model döndürüyor. Kapsam dışı; C `CTRL_E_IMPROPER` döndürür. |
+| 7 | D'si tekil `ss`'in `inv`'i | MATLAB tanımlayıcı model döndürüyor: A = `[A B; C D]`, E = `blkdiag(E, 0)`, B = `[0; -I]`, C = `[0 I]`. `dss` artık kapsamda; tanımlayıcı katman yazılana kadar C geçici olarak `CTRL_E_IMPROPER` döndürür. |
 | 8 | `tf` saklama | Pay ve payda öndeki sıfırlarla eşit uzunluğa getirilir; paydanın öndeki sıfırları atılır; katsayılar normalize edilmez. Uygun olmayan (improper) `tf` kabul edilir. |
 | 9 | `ss(tf)` gerçeklemesi | Kontrol edilebilir eşlik (companion) biçimi + 2'nin kuvvetleriyle köşegen ölçekleme. Ayrıntısı `tf` katmanında çıkarılacak. |
 | 10 | MIMO `tf` → `ss` durum sayısı | Sütun ya da satır bazında ortak payda (EKOK) ile; ör. 2×2 ortak paydalı → 4, farklı paydalı → 8 |
 | 11 | `genss` A/B/C/D | `T.A` **sayısal (double)** döner ve `getValue(T).A`'ya eşittir. `getLFTModel` H'yi blokların o anki değerlerinde verir (bloklar sapma olarak normalize). |
-| 12 | `genss(A,B,C,D)` | R2019b'de **geçersiz** ("Too many input arguments"). Kullanıcı kodundaki yazım sorulacak. |
+| 12 | `genss(A,B,C,D)` | R2019b'de **geçersiz**. Kullanıcı `genss(ss(A,B,C,D))` ya da `ss`/`tf`/`zpk` + `connect` kullanıyor; `genss(ss(...)).A` girilen A'nın aynısı. |
 | 13 | `length`, `numel`, `ndims` | LTI için `length` = max(ny, nu) (boşsa 0), `numel` = 1, `ndims` = 2 |
 | 14 | `order` | `tf`/`zpk` için gerçekleme durum sayısı (2×2, derece 2 → 8). `genmat` (double) için tanımsız. |
 | 15 | `ss(D, Ts)` | R2019b'de geçersiz yazım |

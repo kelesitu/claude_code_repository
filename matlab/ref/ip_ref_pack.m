@@ -125,6 +125,7 @@ switch class(x)
             s = tryset(s, 'Bgen', @() ip_ref_pack(x.B, depth + 1, isarg));
             s = tryset(s, 'Cgen', @() ip_ref_pack(x.C, depth + 1, isarg));
             s = tryset(s, 'Dgen', @() ip_ref_pack(x.D, depth + 1, isarg));
+            s = tryset(s, 'Egen', @() ip_ref_pack(x.E, depth + 1, isarg));
         end
 end
 
