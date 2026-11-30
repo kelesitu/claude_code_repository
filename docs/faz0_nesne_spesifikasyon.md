@@ -166,7 +166,7 @@ Sizin makinenizde üretilen 995 referans durumundan elde edilen sonuçlar. C'nin
 | 7 | D'si tekil `ss`'in `inv`'i | MATLAB tanımlayıcı model döndürüyor: A = `[A B; C D]`, E = `blkdiag(E, 0)`, B = `[0; -I]`, C = `[0 I]`. `dss` artık kapsamda; tanımlayıcı katman yazılana kadar C geçici olarak `CTRL_E_IMPROPER` döndürür. |
 | 8 | `tf` saklama | Pay ve payda öndeki sıfırlarla eşit uzunluğa getirilir; paydanın öndeki sıfırları atılır; katsayılar normalize edilmez. Uygun olmayan (improper) `tf` kabul edilir. |
 | 9 | `ss(tf)` gerçeklemesi (SISO) | **Çözüldü (40/40 birebir):** payda mönik yapılır; kontrol edilebilir eşlik biçimi A0, B0 = e1, C0 = b − d·a kurulur. Ölçek: D_A = LAPACK `dgebal('S')`(A0); c = round(½·log2(‖D_A⁻¹B0‖₁ / ‖C0·D_A‖₁)); T = 2^c·D_A; A = T⁻¹A0T, B = T⁻¹B0, C = C0T. |
-| 10 | MIMO `tf` → `ss` | **Sütun bazlı durumlar çözüldü (48/48 birebir):** her sütunda paydası birebir aynı olan girdiler tek bir SIMO eşlik bloğunu paylaşır (ölçek SISO ile aynı; ‖C‖₁ blok satırlarının toplamı). Bloklar sütun sırasına, sütun içinde ilk satır sırasına göre dizilir. Satır bazlı seçim (ör. 1×2 ortak payda → durum sayısı 2) `realize` kategorisiyle doğrulanacak. EKOK kullanılmıyor. |
+| 10 | MIMO `tf` → `ss` | **Çözüldü (82/82 birebir, C'de uygulandı):** sütun bazlı gerçeklemede her sütunda mönik paydası birebir aynı olan girdiler tek bir kontrol edilebilir eşlik bloğunu paylaşır; payı sıfır olan girdi durum üretmez; her girdinin payı kendi paydasının baş katsayısıyla bölünür. Her satırın tek ortak paydası varsa ve durum sayısı daha küçükse satır bazlı (gözlenebilir eşlik) gerçekleme seçilir. Ölçek kayması `round(½·log2(norm(B,1)/norm(C,1)))` (satır bazlıda `norm(B.',1)/norm(C.',1)`), MATLAB `norm` anlamıyla (tek satır/sütunda vektör normu). EKOK kullanılmaz. |
 | 11 | `genss` A/B/C/D | `T.A` **sayısal (double)** döner ve `getValue(T).A`'ya eşittir. `getLFTModel` H'yi blokların o anki değerlerinde verir (bloklar sapma olarak normalize). |
 | 12 | `genss(A,B,C,D)` | R2019b'de **geçersiz**. Kullanıcı `genss(ss(A,B,C,D))` ya da `ss`/`tf`/`zpk` + `connect` kullanıyor; `genss(ss(...)).A` girilen A'nın aynısı. |
 | 13 | `length`, `numel`, `ndims` | LTI için `length` = max(ny, nu) (boşsa 0), `numel` = 1, `ndims` = 2 |
@@ -174,6 +174,9 @@ Sizin makinenizde üretilen 995 referans durumundan elde edilen sonuçlar. C'nin
 | 15 | `ss(D, Ts)` | R2019b'de geçersiz yazım |
 | 16 | `ultidyn` adları | `blkdiag(d,d)` ve aynı adlı yeni nesne tek blok ('delta') verir; farklı adlar iki blok verir. **Doğrulandı.** |
 | 17 | `connect` Simplify, `minreal` toleransı | `connect` ve `minreal` katmanları yazılırken incelenecek |
+| 18 | Tanımlayıcı modelin `inv`'i | D tersinir olsa bile MATLAB genişletilmiş tanımlayıcı biçimi döndürür (durum sayısı nx+ny). Uygulandı. |
+| 19 | Uygun olmayan modelde `minreal`, `ssdata` | MATLAB hata verir ("cannot be used for improper models", "use dssdata"). C de aynı durumda hata döndürecek. |
+| 20 | `zpk` → `ss` | Kutuplar sıralanır (giriş sırası etkisiz), sıfırlar bölümlere eşlenir; karmaşık çiftler `[σ ω; −ω σ]`, gerçek kutuplar 1×1 bloklar; bölümler girişten çıkışa kaskat (giriş son duruma girer); bölüm içi bağlaşım katsayıları karekök dengeli, toplam kazanç 2'nin kuvvetiyle B/C arasında paylaştırılır. Kesin algoritma `realize` verisiyle çıkarılıyor. |
 
 ## 6. İş paketleri
 

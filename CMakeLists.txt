@@ -39,7 +39,7 @@ set_target_properties(ctrl_shared PROPERTIES OUTPUT_NAME ctrl)
 
 enable_testing()
 find_package(Threads REQUIRED)
-foreach(t test_ss)
+foreach(t test_ss test_tf)
   add_executable(${t} tests/c/${t}.c)
   target_link_libraries(${t} ctrl Threads::Threads)
   add_test(NAME ${t} COMMAND ${t})

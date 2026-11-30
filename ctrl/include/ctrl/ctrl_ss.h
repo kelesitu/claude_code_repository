@@ -58,8 +58,9 @@ int ctrl_ss_is_static(const ctrl_ss *s);
  * MATLAB scalar expansion of a SISO operand that does not conform:
  *   plus/minus : SISO -> SISO*ones(p,m), states shared   (expand_ones)
  *   mtimes     : SISO -> SISO*eye(k), k copies of states (expand_diag)
- * sys^-k is computed as inv(sys^k), as in MATLAB. inv() of a model whose
- * D is singular (rcond(D) < eps) returns MATLAB's descriptor form
+ * sys^-k is computed as inv(sys^k), as in MATLAB. inv() of a descriptor
+ * model, or of a model whose D is singular (rcond(D) < eps), returns
+ * MATLAB's augmented descriptor form
  *   A' = [A B; C D], E' = blkdiag(E, 0), B' = [0; -I], C' = [0 I], D' = 0.
  * Descriptor operands give descriptor results: E is block diagonal in the
  * same state order as A; interconnections keep E unchanged. */

@@ -90,6 +90,10 @@ double CTRL_F77(dlange)(const char *norm, const ctrl_lint *m,
                         const ctrl_lint *n, const double *a,
                         const ctrl_lint *lda, double *work CTRL_SL_DECL1);
 
+void CTRL_F77(dgebal)(const char *job, const ctrl_lint *n, double *a,
+                      const ctrl_lint *lda, ctrl_lint *ilo, ctrl_lint *ihi,
+                      double *scale, ctrl_lint *info CTRL_SL_DECL1);
+
 /* complex*16 routines; ctrl_cplx is layout compatible with COMPLEX*16 */
 void CTRL_F77(zgetrf)(const ctrl_lint *m, const ctrl_lint *n, void *a,
                       const ctrl_lint *lda, ctrl_lint *ipiv, ctrl_lint *info);

@@ -44,6 +44,12 @@ class SS(ct.Structure):
                 ("E", ct.POINTER(ct.c_double))]
 
 
+class TF(ct.Structure):
+    _fields_ = [("ny", ct.c_ssize_t), ("nu", ct.c_ssize_t), ("Ts", ct.c_double),
+                ("len", ct.POINTER(ct.c_ssize_t)), ("off", ct.POINTER(ct.c_ssize_t)),
+                ("num", ct.POINTER(ct.c_double)), ("den", ct.POINTER(ct.c_double))]
+
+
 class Cplx(ct.Structure):
     _fields_ = [("re", ct.c_double), ("im", ct.c_double)]
 
@@ -99,6 +105,24 @@ class Lib:
         arr = np.array([complex(h.re, h.im) for h in H])[: s.ny * s.nu * len(w)]
         return st, arr.reshape((s.ny, s.nu, len(w)), order="F")
 
+    def mk_tf(self, num, den, Ts):
+        """num, den: ny-by-nu object arrays of coefficient vectors"""
+        ny, nu = num.shape
+        nl, dl, nc, dc = [], [], [], []
+        for j in range(nu):
+            for i in range(ny):
+                a = np.atleast_1d(np.asarray(num[i, j], float)).ravel()
+                b = np.atleast_1d(np.asarray(den[i, j], float)).ravel()
+                nl.append(len(a)); dl.append(len(b)); nc.extend(a); dc.extend(b)
+        g = TF()
+        keep = [np.asarray(x, dtype=np.int64 if k < 2 else float) for k, x in enumerate((nl, dl, nc, dc))]
+        p = [k.ctypes.data_as(ct.POINTER(ct.c_ssize_t if i < 2 else ct.c_double)) for i, k in enumerate(keep)]
+        st = self.L.ctrl_tf_create(ct.byref(g), ct.c_ssize_t(ny), ct.c_ssize_t(nu), p[0], p[2], p[1], p[3],
+                                   ct.c_double(Ts), ct.byref(self.ar))
+        if st:
+            raise RuntimeError("ctrl_tf_create failed %d" % st)
+        return g
+
     def idx(self, lst):
         a = (ct.c_ssize_t * max(1, len(lst)))(*lst)
         return a
@@ -144,6 +168,28 @@ def is_ss(p):
     return getattr(p, "kind", "") == "lti" and s2(p.cls) == "ss"
 
 
+def is_tf(p):
+    return getattr(p, "kind", "") == "lti" and s2(p.cls) == "tf"
+
+
+def tf_cells(p):
+    ny, nu = dims(p)
+    out = []
+    for name in ("Numerator", "Denominator"):
+        x = getattr(p, name)
+        arr = np.empty((ny, nu), dtype=object)
+        if ny * nu == 1:
+            v = x.ravel()[0] if isinstance(x, np.ndarray) and x.dtype == object else x
+            arr[0, 0] = np.atleast_1d(np.asarray(v, float))
+        else:
+            xx = np.asarray(x, dtype=object).reshape(ny, nu)
+            for i in range(ny):
+                for j in range(nu):
+                    arr[i, j] = np.atleast_1d(np.asarray(xx[i, j], float))
+        out.append(arr)
+    return out
+
+
 def is_num(p):
     return getattr(p, "kind", "") == "num"
 
@@ -186,6 +232,14 @@ def replay(lib, op, args):
     """returns (status, ctrl_ss or None)"""
     L = lib.L
     car = lambda s: ct.byref(s)
+    if op == "ss" and len(args) == 1 and is_tf(args[0]):
+        num, den = tf_cells(args[0])
+        g = lib.mk_tf(num, den, float(args[0].Ts))
+        out = SS()
+        st = L.ctrl_tf_to_ss(ct.byref(out), ct.byref(g), ct.byref(lib.ar))
+        if st == -8:
+            raise Skip("tf->ss improper (not implemented)")
+        return st, out
     if op == "ss":
         if not all(is_num(a) for a in args):
             raise Skip("ss() of non-numeric")

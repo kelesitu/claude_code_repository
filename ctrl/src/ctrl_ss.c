@@ -376,7 +376,9 @@ int ctrl_ss_inv(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar)
     rc = d_rcond(m, LU, a->D, &exact, ar);
     ctrl_arena_release(ar, mark);
     if (rc < 0.0) return CTRL_E_NOMEM;
-    if (m > 0 && (exact || rc < DBL_EPSILON)) {
+    /* MATLAB uses the augmented descriptor form when D is singular and
+     * whenever the model already is a descriptor model */
+    if (m > 0 && (a->E != NULL || exact || rc < DBL_EPSILON)) {
         ctrl_int N = n + m;
         CTRL_TRY(ctrl_ss_alloc_e(out, N, m, m, a->Ts, 1, ar));
         ctrl__mcopy(n, n, a->A, n, out->A, N);

@@ -357,6 +357,7 @@ static void test_descriptor(ctrl_arena *ar)
     OK(ctrl_ss_mtimes(&r, &d1, &M, ar)); expect_resp("siso dss * mimo", &r, e_times_exp, &c, ar);
     c.a = &d1;
     OK(ctrl_ss_inv(&r, &d1, ar)); expect_resp("inv dss (D invertible)", &r, e_inv, &c, ar);
+    CHECK(r.nx == d1.nx + 1, "inv of a descriptor model uses the augmented form");
     /* inverse of a strictly proper model is a descriptor model */
     {
         ctrl_ss sp = rand_ss(ar, 3, 1, 1, 0.0);
