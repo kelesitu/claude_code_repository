@@ -1,0 +1,10 @@
+ip_ref ozeti - MATLAB 9.7.0.1737446 (R2019b) Update 9, Control 10.7, Robust 6.7
+construct  toplam   77 | basarili   73 | MATLAB hatasi   4 | betik hatasi   0
+convert    toplam  154 | basarili  154 | MATLAB hatasi   0 | betik hatasi   0
+arith      toplam  249 | basarili  242 | MATLAB hatasi   7 | betik hatasi   0
+intercon   toplam  100 | basarili   98 | MATLAB hatasi   2 | betik hatasi   0
+gen        toplam   70 | basarili   69 | MATLAB hatasi   0 | betik hatasi   1
+   betik hatasi: gen/genss_numeric : setup: Too many input arguments. (MATLAB:TooManyInputs) at sec_genss_numeric:96
+minreal    toplam  102 | basarili  102 | MATLAB hatasi   0 | betik hatasi   0
+sizes      toplam  117 | basarili  116 | MATLAB hatasi   1 | betik hatasi   0
+names      toplam   26 | basarili   25 | MATLAB hatasi   1 | betik hatasi   0
