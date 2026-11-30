@@ -17,7 +17,7 @@ function summary = ip_ref_run(varargin)
 %   your own models or code is read or stored.
 %
 %   Categories: construct, convert, arith, intercon, gen, minreal, sizes,
-%   names, descriptor.
+%   names, descriptor, realize.
 %
 %   Please send back the whole matlab/ref/out folder (for example by
 %   committing it to the dev branch). If the summary lists script errors
@@ -32,7 +32,7 @@ if ~exist(outdir, 'dir')
 end
 
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
-    'sizes', 'names', 'descriptor'};
+    'sizes', 'names', 'descriptor', 'realize'};
 opts = struct('Parallel', false, 'Resume', true, 'Verbose', false);
 optnames = fieldnames(opts);
 cats = {};
