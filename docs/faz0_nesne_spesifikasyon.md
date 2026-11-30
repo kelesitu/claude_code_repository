@@ -1,6 +1,6 @@
 # Faz0 Nesne — Spesifikasyon (N1)
 
-Sürüm 1 · 2026-11-30 · durum: taslak; N2 referans sonuçlarıyla kesinleşecek.
+Sürüm 2 · 2026-11-30 · N2 (R2019b) bulguları işlendi.
 
 Bu doküman, interior-point projesinin C kütüphanesinde (ctrl) hangi Control System ve Robust Control Toolbox nesnelerinin, hangi kurallarla destekleneceğini tanımlar. Analiz fonksiyonları (`hinfnorm`, `freqresp` vb.) bu adımın konusu değildir; onlar fonksiyon listesiyle Faz0b'de ele alınacak.
 
@@ -144,30 +144,36 @@ Kabul ölçütleri:
 | Hata davranışı | MATLAB hata veriyorsa C de hata döndürür |
 | Çok iş parçacıklı çalışma | Bit düzeyinde aynı sonuç |
 
-## 5. N2 ile netleşecek varsayımlar
+## 5. N2 bulguları (R2019b Update 9, Control 10.7, Robust 6.7)
 
-Mevcut C kodu aşağıdaki varsayımlarla yazıldı. Octave control paketiyle üretilen referanslarda desteklenen 141 `ss` durumunun tamamı yapı, giriş-çıkış ve matris elemanı bazında tuttu. Kesin hüküm R2019b çıktılarıyla verilecek.
+Sizin makinenizde üretilen 995 referans durumundan elde edilen sonuçlar. C'nin şu an kapsadığı 149 `ss` durumunun tamamı yapı, giriş-çıkış ve matris elemanı bakımından MATLAB ile birebir aynı.
 
-1. `a*b`'nin durum sırası `[xa; xb]`, A matrisi `[Aa, Ba*Cb; 0, Ab]`.
-2. `uminus` C ve D'yi negatif yapar; `k*sys` C ve D'yi, `sys*k` ise B ve D'yi ölçekler.
-3. `sys^k` soldan birikimli hesaplanır: `((sys*sys)*sys)…`
-4. `sys(i,j)` tüm durumları korur, sadeleştirme yapmaz.
-5. SISO ile MIMO arasındaki skaler genişletme. Henüz uygulanmadı; MATLAB sonucu bekleniyor.
-6. `Ts=0` olan statik kazancın ayrık sistemlerle birleşmesi.
-7. Kesin uygun (strictly proper) bir `ss`'in `inv`'i. Octave bir tanımlayıcı (descriptor) model döndürüyor; MATLAB'ın davranışı bekleniyor.
-8. `tf` katsayılarının normalizasyonu ve eşit uzunluğa doldurulması.
-9. `ss(tf)` ve `ss(zpk)` gerçeklemesi (K-4).
-10. `connect`'in `Simplify` davranışı (kullanılmayan durumların elenmesi).
-11. `getLFTModel` çıktı biçimi ve `genss` blok kanal sırası.
-12. LTI nesnelerinde `length` ve `numel` değerleri.
-13. `minreal`'in varsayılan toleransı ve sınırdaki kararları.
+| # | Konu | Sonuç |
+|---|---|---|
+| 1 | `a*b` durum sırası | **Doğrulandı:** `[xa; xb]`, A = `[Aa, Ba*Cb; 0, Ab]` |
+| 2 | `uminus`, `k*sys`, `sys*k` | **Doğrulandı:** `uminus` ve `k*sys` C ile D'yi, `sys*k` B ile D'yi ölçekler |
+| 3 | `sys^k` | Pozitif k için soldan birikimli. Negatif k için **`inv(sys^k)`** (C kodu buna göre düzeltildi). |
+| 4 | `sys(i,j)` | **Doğrulandı:** tüm durumlar korunur |
+| 5 | SISO ile MIMO | `+`/`-`: SISO durumları paylaşılarak `ones(p,m)` ile genişler. `*`: SISO'nun k kopyası köşegene dizilir. İkisi de uygulandı ve doğrulandı. MIMO*SISO için veri yok; simetrik kural varsayıldı. |
+| 6 | Statik kazanç ile ayrık sistem | **Doğrulandı:** `Ts=0` olan statik kazanç her `Ts` ile birleşir |
+| 7 | D'si tekil `ss`'in `inv`'i | MATLAB tanımlayıcı (E matrisli) model döndürüyor. Kapsam dışı; C `CTRL_E_IMPROPER` döndürür. |
+| 8 | `tf` saklama | Pay ve payda öndeki sıfırlarla eşit uzunluğa getirilir; paydanın öndeki sıfırları atılır; katsayılar normalize edilmez. Uygun olmayan (improper) `tf` kabul edilir. |
+| 9 | `ss(tf)` gerçeklemesi | Kontrol edilebilir eşlik (companion) biçimi + 2'nin kuvvetleriyle köşegen ölçekleme. Ayrıntısı `tf` katmanında çıkarılacak. |
+| 10 | MIMO `tf` → `ss` durum sayısı | Sütun ya da satır bazında ortak payda (EKOK) ile; ör. 2×2 ortak paydalı → 4, farklı paydalı → 8 |
+| 11 | `genss` A/B/C/D | `T.A` **sayısal (double)** döner ve `getValue(T).A`'ya eşittir. `getLFTModel` H'yi blokların o anki değerlerinde verir (bloklar sapma olarak normalize). |
+| 12 | `genss(A,B,C,D)` | R2019b'de **geçersiz** ("Too many input arguments"). Kullanıcı kodundaki yazım sorulacak. |
+| 13 | `length`, `numel`, `ndims` | LTI için `length` = max(ny, nu) (boşsa 0), `numel` = 1, `ndims` = 2 |
+| 14 | `order` | `tf`/`zpk` için gerçekleme durum sayısı (2×2, derece 2 → 8). `genmat` (double) için tanımsız. |
+| 15 | `ss(D, Ts)` | R2019b'de geçersiz yazım |
+| 16 | `ultidyn` adları | `blkdiag(d,d)` ve aynı adlı yeni nesne tek blok ('delta') verir; farklı adlar iki blok verir. **Doğrulandı.** |
+| 17 | `connect` Simplify, `minreal` toleransı | `connect` ve `minreal` katmanları yazılırken incelenecek |
 
 ## 6. İş paketleri
 
 | Paket | Durum |
 |---|---|
-| N0 Araç zinciri testi | Hazır; sizin çalıştırmanızı bekliyor |
-| N1 Spesifikasyon | Bu doküman (taslak) |
-| N2 Referans paketi | Hazır; sizin çalıştırmanızı bekliyor |
-| N3 C çekirdeği | `ss` katmanı tamam ve testli; sırada `tf`/`zpk`, LFT (`genss`/`uss`), `connect`, `minreal` |
+| N0 Araç zinciri testi | **Geçti** (Win7 SP1, R2019b U9, MSVC 19.16 / VS2017, OpenMP 2.0, 2 çekirdek). LAPACK/BLAS sonuçları MATLAB ile aynı; OpenMP ve parfor bit düzeyinde aynı. |
+| N1 Spesifikasyon | Bu doküman; N2 bulguları işlendi |
+| N2 Referans paketi | **Üretildi** (995 durum, 1 betik hatası: `genss(A,B,C,D)`) |
+| N3 C çekirdeği | `ss` katmanı tamam ve MATLAB ile doğrulandı; sırada `tf`/`zpk`, LFT (`genss`/`uss`), `connect`, `minreal` |
 | N4 MEX + doğrulama | N3'ten sonra |

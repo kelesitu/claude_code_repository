@@ -183,7 +183,9 @@ def replay(lib, op, args):
         if not all(is_num(a) for a in args):
             raise Skip("ss() of non-numeric")
         v = [numval(a) for a in args]
-        if len(v) in (1, 2):
+        if len(v) == 2:
+            return -1, None        # ss(D, Ts) is not valid syntax in MATLAB
+        if len(v) == 1:
             D = v[0]
             Ts = float(v[1][0, 0]) if len(v) == 2 else 0.0
             return 0, lib.mk(np.zeros((0, 0)), np.zeros((0, D.shape[1])), np.zeros((D.shape[0], 0)), D, Ts)
@@ -221,10 +223,6 @@ def replay(lib, op, args):
         if is_num(b) and numval(b).size == 1:
             return lib.call("ctrl_ss_scale_right", car(to_sys(lib, a)), ct.c_double(numval(b)[0, 0]))
         x, y = to_sys(lib, a), to_sys(lib, b)
-        if x.ny * x.nu == 1 and y.ny * y.nu != 1 and x.nu != y.ny:
-            raise Skip("SISO*MIMO scalar expansion")
-        if y.ny * y.nu == 1 and x.ny * x.nu != 1 and x.nu != y.ny:
-            raise Skip("MIMO*SISO scalar expansion")
         return lib.call("ctrl_ss_mtimes", car(x), car(y))
     if op == "mrdivide" and is_num(args[1]) and numval(args[1]).size == 1:
         return lib.call("ctrl_ss_scale_right", car(to_sys(lib, args[0])), ct.c_double(1.0 / numval(args[1])[0, 0]))
@@ -321,6 +319,10 @@ def check_case(lib, c, stats, verbose):
             print("FAIL %-55s MATLAB error (%s) but C succeeded" % (cid, s2(c.errmsg)[:60]))
         return
     if st != 0:
+        o = c.out
+        if st == -7 and is_ss(o) and np.size(getattr(o, "E", [])):
+            stats["known: descriptor result (out of scope)"] += 1
+            return
         stats["FAIL error mismatch"] += 1
         print("FAIL %-55s C error %s, MATLAB ok" % (cid, lib.L.ctrl_status_str(st).decode()))
         return

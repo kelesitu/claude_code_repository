@@ -44,7 +44,16 @@ int ctrl_ss_static(ctrl_ss *s, ctrl_int ny, ctrl_int nu, const double *D,
 int ctrl_ss_copy(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar);
 int ctrl_ss_is_static(const ctrl_ss *s);
 
-/* ---- arithmetic ------------------------------------------------------- */
+/* ---- arithmetic -------------------------------------------------------
+ * MATLAB scalar expansion of a SISO operand that does not conform:
+ *   plus/minus : SISO -> SISO*ones(p,m), states shared   (expand_ones)
+ *   mtimes     : SISO -> SISO*eye(k), k copies of states (expand_diag)
+ * sys^-k is computed as inv(sys^k), as in MATLAB. inv() of a model with a
+ * singular D returns CTRL_E_IMPROPER (MATLAB returns a descriptor model,
+ * which is outside the supported scope). */
+int ctrl_ss_expand_ones(ctrl_ss *out, const ctrl_ss *a, ctrl_int p, ctrl_int m,
+                        ctrl_arena *ar);
+int ctrl_ss_expand_diag(ctrl_ss *out, const ctrl_ss *a, ctrl_int k, ctrl_arena *ar);
 int ctrl_ss_plus  (ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, ctrl_arena *ar);
 int ctrl_ss_minus (ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, ctrl_arena *ar);
 int ctrl_ss_uminus(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar);

@@ -47,15 +47,17 @@ static cmat cm_new(int r, int c) { cmat m; m.r = r; m.c = c; m.v = (cx *)calloc(
 static void cm_free(cmat *m) { free(m->v); m->v = NULL; }
 #define AT(m, i, j) ((m).v[(i) + (j) * (m).r])
 static cmat cm_mul(cmat a, cmat b) { cmat r = cm_new(a.r, b.c); int i, j, k;
-    for (i = 0; i < a.r; ++i) for (j = 0; j < b.c; ++j) for (k = 0; k < a.c; ++k)
-        AT(r, i, j) = cadd(AT(r, i, j), cmul(AT(a, i, k), AT(b, k, j))); return r; }
+    for (i = 0; i < a.r; ++i) for (j = 0; j < b.c; ++j) for (k = 0; k < a.c; ++k) {
+        AT(r, i, j) = cadd(AT(r, i, j), cmul(AT(a, i, k), AT(b, k, j))); }
+    return r; }
 static cmat cm_add(cmat a, cmat b, double sb) { cmat r = cm_new(a.r, a.c); int i;
     for (i = 0; i < a.r * a.c; ++i) { r.v[i].re = a.v[i].re + sb * b.v[i].re; r.v[i].im = a.v[i].im + sb * b.v[i].im; } return r; }
 static cmat cm_eye(int n) { cmat r = cm_new(n, n); int i; for (i = 0; i < n; ++i) AT(r, i, i).re = 1.0; return r; }
 /* inverse by Gauss-Jordan with partial pivoting */
 static cmat cm_inv(cmat a) { int n = a.r, i, j, k; cmat m = cm_new(n, n), r = cm_eye(n);
     memcpy(m.v, a.v, sizeof(cx) * (size_t)(n * n));
-    for (k = 0; k < n; ++k) { int p = k; double best = cabs_(AT(m, k, k));
+    for (k = 0; k < n; ++k)
+      { int p = k; double best = cabs_(AT(m, k, k));
         for (i = k + 1; i < n; ++i) if (cabs_(AT(m, i, k)) > best) { best = cabs_(AT(m, i, k)); p = i; }
         if (p != k) for (j = 0; j < n; ++j) { cx t = AT(m, k, j); AT(m, k, j) = AT(m, p, j); AT(m, p, j) = t;
             t = AT(r, k, j); AT(r, k, j) = AT(r, p, j); AT(r, p, j) = t; }
@@ -67,7 +69,8 @@ static cmat cm_inv(cmat a) { int n = a.r, i, j, k; cmat m = cm_new(n, n), r = cm
     cm_free(&m); return r; }
 static cmat cm_sel(cmat a, int nr, const ctrl_int *rows, int nc, const ctrl_int *cols) {
     cmat r = cm_new(nr, nc); int i, j;
-    for (i = 0; i < nr; ++i) for (j = 0; j < nc; ++j) AT(r, i, j) = AT(a, rows[i], cols[j]); return r; }
+    for (i = 0; i < nr; ++i) for (j = 0; j < nc; ++j) { AT(r, i, j) = AT(a, rows[i], cols[j]); }
+    return r; }
 static double cm_maxdiff(cmat a, cmat b) { double d = 0, s = 1; int i;
     if (a.r != b.r || a.c != b.c) return HUGE_VAL;
     for (i = 0; i < a.r * a.c; ++i) { double e = cabs_(csub(a.v[i], b.v[i])); if (e > d) d = e;
@@ -224,7 +227,37 @@ static void test_arith(ctrl_arena *ar)
         CHECK(ctrl_ss_plus(&r, &a, &d, ar) == CTRL_E_DIM, "plus dim error");
         CHECK(ctrl_ss_mtimes(&r, &d, &d, ar) == CTRL_E_DIM, "mtimes dim error");
         d = rand_ss(ar, 1, 2, 2, 0.0); memset(d.D, 0, sizeof(double) * 4);
-        CHECK(ctrl_ss_inv(&r, &d, ar) == CTRL_E_SINGULAR, "inv singular D");
+        CHECK(ctrl_ss_inv(&r, &d, ar) == CTRL_E_IMPROPER, "inv singular D -> improper");
+    }
+}
+
+/* scalar (SISO) expansion: response of s*ones(p,m) + M and s*M */
+static cmat e_plus_exp(cx z, void *p) { ctx2 *c = (ctx2 *)p; cmat A = resp(c->a, z, c->ar), B = resp(c->b, z, c->ar);
+    cmat R = cm_new(B.r, B.c); int i; for (i = 0; i < B.r * B.c; ++i) R.v[i] = cadd(A.v[0], B.v[i]);
+    cm_free(&A); cm_free(&B); return R; }
+static cmat e_times_exp(cx z, void *p) { ctx2 *c = (ctx2 *)p; cmat A = resp(c->a, z, c->ar), B = resp(c->b, z, c->ar);
+    cmat R = cm_new(B.r, B.c); int i; for (i = 0; i < B.r * B.c; ++i) R.v[i] = cmul(A.v[0], B.v[i]);
+    cm_free(&A); cm_free(&B); return R; }
+
+static void test_expand(ctrl_arena *ar)
+{
+    ctrl_ss s = rand_ss(ar, 2, 1, 1, 0.0), m = rand_ss(ar, 3, 2, 3, 0.0), r, sq, ref;
+    ctx2 c; ctrl_int i;
+    memset(&c, 0, sizeof c); c.ar = ar; c.a = &s; c.b = &m;
+    OK(ctrl_ss_plus(&r, &s, &m, ar)); expect_resp("siso+mimo", &r, e_plus_exp, &c, ar);
+    CHECK(r.nx == 5 && r.ny == 2 && r.nu == 3, "siso+mimo shares states (order 5)");
+    OK(ctrl_ss_plus(&r, &m, &s, ar)); expect_resp("mimo+siso", &r, e_plus_exp, &c, ar);
+    OK(ctrl_ss_mtimes(&r, &s, &m, ar)); expect_resp("siso*mimo", &r, e_times_exp, &c, ar);
+    CHECK(r.nx == 2 * 2 + 3, "siso*mimo copies states per output (order 7)");
+    OK(ctrl_ss_mtimes(&r, &m, &s, ar)); expect_resp("mimo*siso", &r, e_times_exp, &c, ar);
+    CHECK(r.nx == 3 + 2 * 3, "mimo*siso copies states per input (order 9)");
+    /* sys^-2 == inv(sys^2), element-wise */
+    {
+        ctrl_ss a = rand_ss(ar, 2, 2, 2, 0.0);
+        OK(ctrl_ss_mpower(&r, &a, -2, ar));
+        OK(ctrl_ss_mtimes(&sq, &a, &a, ar));
+        OK(ctrl_ss_inv(&ref, &sq, ar));
+        for (i = 0; i < r.nx * r.nx; ++i) CHECK(r.A[i] == ref.A[i], "mpower(-2) == inv(a^2)");
     }
 }
 
@@ -376,6 +409,7 @@ int main(void)
     test_state_order(&ar);
     test_arith(&ar);
     test_ts(&ar);
+    test_expand(&ar);
     test_concat(&ar);
     test_intercon(&ar);
     test_sminreal(&ar);

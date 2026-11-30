@@ -66,20 +66,57 @@ static int ts2(const ctrl_ss *a, const ctrl_ss *b, double *ts)
     return ctrl_ts_combine(a->Ts, a->nx == 0, b->Ts, b->nx == 0, ts);
 }
 
+static int mtimes_into(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, ctrl_arena *ar);
+
 /* ======================================================================
  * arithmetic
  * ==================================================================== */
 
-static int plus_minus(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, double sb,
-                      ctrl_arena *ar)
+int ctrl_ss_expand_ones(ctrl_ss *out, const ctrl_ss *a, ctrl_int p, ctrl_int m,
+                        ctrl_arena *ar)
 {
-    double ts;
-    ctrl_int na = a->nx, nb = b->nx, n, ny = a->ny, nu = a->nu, i;
-    if (a->ny != b->ny || a->nu != b->nu) return CTRL_E_DIM;
-    CTRL_TRY(ts2(a, b, &ts));
-    n = na + nb;
-    CTRL_TRY(ctrl_ss_alloc(out, n, ny, nu, ts, ar));
+    /* SISO a -> p-by-m model a*ones(p,m) with shared states (MATLAB's
+     * scalar expansion in plus/minus): B*ones(1,m), ones(p,1)*C, D*ones */
+    ctrl_int n = a->nx, i, j;
+    if (a->ny != 1 || a->nu != 1) return CTRL_E_DIM;
+    if (p < 0 || m < 0) return CTRL_E_ARG;
+    CTRL_TRY(ctrl_ss_alloc(out, n, p, m, a->Ts, ar));
+    memcpy(out->A, a->A, (size_t)(n * n) * sizeof(double));
+    for (j = 0; j < m; ++j)
+        for (i = 0; i < n; ++i) out->B[i + j * n] = a->B[i];
+    for (j = 0; j < n; ++j)
+        for (i = 0; i < p; ++i) out->C[i + j * p] = a->C[j];
+    for (i = 0; i < p * m; ++i) out->D[i] = a->D[0];
+    return CTRL_OK;
+}
+
+int ctrl_ss_expand_diag(ctrl_ss *out, const ctrl_ss *a, ctrl_int k, ctrl_arena *ar)
+{
+    /* SISO a -> a*eye(k) as k copies on the diagonal (MATLAB's scalar
+     * expansion in mtimes): states [x_1; ...; x_k] */
+    ctrl_int n = a->nx, N, c, i, j;
+    if (a->ny != 1 || a->nu != 1) return CTRL_E_DIM;
+    if (k < 0) return CTRL_E_ARG;
+    N = n * k;
+    CTRL_TRY(ctrl_ss_alloc(out, N, k, k, a->Ts, ar));
+    for (c = 0; c < k; ++c) {
+        for (j = 0; j < n; ++j)
+            for (i = 0; i < n; ++i)
+                out->A[(c * n + i) + (c * n + j) * N] = a->A[i + j * n];
+        for (i = 0; i < n; ++i) out->B[(c * n + i) + c * N] = a->B[i];
+        for (j = 0; j < n; ++j) out->C[c + (c * n + j) * k] = a->C[j];
+        out->D[c + c * k] = a->D[0];
+    }
+    return CTRL_OK;
+}
+
+static int is_siso(const ctrl_ss *s) { return s->ny == 1 && s->nu == 1; }
+
+/* fill a preallocated out (nx = na+nb, same ny/nu as a and b) */
+static void plus_minus_into(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, double sb)
+{
     /* A = blkdiag(Aa, Ab), B = [Ba; Bb], C = [Ca, sb*Cb], D = Da + sb*Db */
+    ctrl_int na = a->nx, nb = b->nx, n = na + nb, ny = a->ny, nu = a->nu, i;
     ctrl__mcopy(na, na, a->A, na, out->A, n);
     ctrl__mcopy(nb, nb, b->A, nb, out->A + na + na * n, n);
     ctrl__mcopy(na, nu, a->B, na, out->B, n);
@@ -87,6 +124,37 @@ static int plus_minus(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, double s
     ctrl__mcopy(ny, na, a->C, ny, out->C, ny);
     ctrl__mcopy_scaled(ny, nb, sb, b->C, ny, out->C + na * ny, ny);
     for (i = 0; i < ny * nu; ++i) out->D[i] = a->D[i] + sb * b->D[i];
+}
+
+static int plus_minus(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, double sb,
+                      ctrl_arena *ar)
+{
+    double ts;
+    ctrl_ss e;
+    size_t mark;
+    int st = CTRL_OK, expand_a, expand_b;
+    expand_a = is_siso(a) && !is_siso(b);
+    expand_b = is_siso(b) && !is_siso(a);
+    if (!expand_a && !expand_b && (a->ny != b->ny || a->nu != b->nu)) return CTRL_E_DIM;
+    CTRL_TRY(ts2(a, b, &ts));
+    if (expand_a) {
+        CTRL_TRY(ctrl_ss_alloc(out, a->nx + b->nx, b->ny, b->nu, ts, ar));
+        mark = ctrl_arena_mark(ar);
+        st = ctrl_ss_expand_ones(&e, a, b->ny, b->nu, ar);
+        if (st == CTRL_OK) plus_minus_into(out, &e, b, sb);
+        ctrl_arena_release(ar, mark);
+        return st;
+    }
+    if (expand_b) {
+        CTRL_TRY(ctrl_ss_alloc(out, a->nx + b->nx, a->ny, a->nu, ts, ar));
+        mark = ctrl_arena_mark(ar);
+        st = ctrl_ss_expand_ones(&e, b, a->ny, a->nu, ar);
+        if (st == CTRL_OK) plus_minus_into(out, a, &e, sb);
+        ctrl_arena_release(ar, mark);
+        return st;
+    }
+    CTRL_TRY(ctrl_ss_alloc(out, a->nx + b->nx, a->ny, a->nu, ts, ar));
+    plus_minus_into(out, a, b, sb);
     return CTRL_OK;
 }
 
@@ -109,17 +177,54 @@ int ctrl_ss_uminus(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar)
     return CTRL_OK;
 }
 
+static int mtimes_plain(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, ctrl_arena *ar);
+
 int ctrl_ss_mtimes(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, ctrl_arena *ar)
+{
+    /* MATLAB scalar expansion: a SISO factor that does not conform is
+     * replaced by k copies of itself on the diagonal (a*eye(k)). */
+    ctrl_ss e;
+    size_t mark;
+    int st;
+    double ts;
+    if (a->nu == b->ny) return mtimes_plain(out, a, b, ar);
+    if (is_siso(a)) {
+        CTRL_TRY(ts2(a, b, &ts));
+        CTRL_TRY(ctrl_ss_alloc(out, a->nx * b->ny + b->nx, b->ny, b->nu, ts, ar));
+        mark = ctrl_arena_mark(ar);
+        st = ctrl_ss_expand_diag(&e, a, b->ny, ar);
+        if (st == CTRL_OK) st = mtimes_into(out, &e, b, ar);
+        ctrl_arena_release(ar, mark);
+        return st;
+    }
+    if (is_siso(b)) {
+        CTRL_TRY(ts2(a, b, &ts));
+        CTRL_TRY(ctrl_ss_alloc(out, a->nx + b->nx * a->nu, a->ny, a->nu, ts, ar));
+        mark = ctrl_arena_mark(ar);
+        st = ctrl_ss_expand_diag(&e, b, a->nu, ar);
+        if (st == CTRL_OK) st = mtimes_into(out, a, &e, ar);
+        ctrl_arena_release(ar, mark);
+        return st;
+    }
+    return CTRL_E_DIM;
+}
+
+static int mtimes_plain(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, ctrl_arena *ar)
+{
+    double ts;
+    CTRL_TRY(ts2(a, b, &ts));
+    CTRL_TRY(ctrl_ss_alloc(out, a->nx + b->nx, a->ny, b->nu, ts, ar));
+    return mtimes_into(out, a, b, ar);
+}
+
+static int mtimes_into(ctrl_ss *out, const ctrl_ss *a, const ctrl_ss *b, ctrl_arena *ar)
 {
     /* a*b: u -> b -> a -> y, states [xa; xb]
      *   A = [Aa, Ba*Cb; 0, Ab]   B = [Ba*Db; Bb]
      *   C = [Ca, Da*Cb]          D = Da*Db                               */
-    double ts;
     ctrl_int na = a->nx, nb = b->nx, n, ny = a->ny, nu = b->nu, nk = a->nu;
-    if (a->nu != b->ny) return CTRL_E_DIM;
-    CTRL_TRY(ts2(a, b, &ts));
+    (void)ar;
     n = na + nb;
-    CTRL_TRY(ctrl_ss_alloc(out, n, ny, nu, ts, ar));
     ctrl__mcopy(na, na, a->A, na, out->A, n);
     ctrl__gemm("N", "N", na, nb, nk, 1.0, a->B, LDX(a), b->C, LDY(b), 0.0,
                out->A + na * n, n);
@@ -200,6 +305,7 @@ int ctrl_ss_inv(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar)
         for (i = 0; i < m; ++i)
             Di[i + j * m] = (i == j) ? 1.0 : 0.0;
     st = ctrl__solve(m, m, LU, m, Di, m, ar);
+    if (st == CTRL_E_SINGULAR) st = CTRL_E_IMPROPER;   /* MATLAB: descriptor (E) model */
     if (st != CTRL_OK) { ctrl_arena_release(ar, mark); return st; }
     DiC = ctrl_arena_doubles(ar, m * n);
     if (!DiC) return CTRL_E_NOMEM;
@@ -215,32 +321,29 @@ int ctrl_ss_inv(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar)
 
 int ctrl_ss_mpower(ctrl_ss *out, const ctrl_ss *a, int k, ctrl_arena *ar)
 {
-    ctrl_ss base, acc, tmp;
+    /* MATLAB: sys^k = ((sys*sys)*sys)*...  and  sys^-k = inv(sys^k) */
+    ctrl_ss acc, tmp;
     ctrl_int i;
-    int p;
+    int p, kk;
     if (a->ny != a->nu) return CTRL_E_DIM;
     if (k == 0) {
         CTRL_TRY(ctrl_ss_alloc(out, 0, a->ny, a->nu, a->Ts, ar));
         for (i = 0; i < a->ny; ++i) out->D[i + i * a->ny] = 1.0;
         return CTRL_OK;
     }
-    if (k < 0) {
-        CTRL_TRY(ctrl_ss_inv(&base, a, ar));
-        k = -k;
-    } else {
-        base = *a;
-    }
-    if (k == 1) return ctrl_ss_copy(out, &base, ar);
-    /* left accumulation: ((a*a)*a)*... */
-    acc = base;
-    for (p = 2; p <= k; ++p) {
-        if (p == k) {
-            CTRL_TRY(ctrl_ss_mtimes(out, &acc, &base, ar));
+    kk = k < 0 ? -k : k;
+    if (kk == 1)
+        return k < 0 ? ctrl_ss_inv(out, a, ar) : ctrl_ss_copy(out, a, ar);
+    acc = *a;
+    for (p = 2; p <= kk; ++p) {
+        if (p == kk && k > 0) {
+            CTRL_TRY(ctrl_ss_mtimes(out, &acc, a, ar));
         } else {
-            CTRL_TRY(ctrl_ss_mtimes(&tmp, &acc, &base, ar));
+            CTRL_TRY(ctrl_ss_mtimes(&tmp, &acc, a, ar));
             acc = tmp;
         }
     }
+    if (k < 0) return ctrl_ss_inv(out, &acc, ar);
     return CTRL_OK;
 }
 
