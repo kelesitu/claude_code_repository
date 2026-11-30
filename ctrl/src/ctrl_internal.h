@@ -1,0 +1,34 @@
+/*
+ * ctrl_internal.h - helpers shared by the ctrl sources (not public API).
+ */
+#ifndef CTRL_INTERNAL_H
+#define CTRL_INTERNAL_H
+
+#include "ctrl/ctrl.h"
+#include "ctrl/ctrl_lapack.h"
+
+/* leading dimension for a matrix with r rows (LAPACK needs >= 1) */
+#define CTRL_LD(r) ((ctrl_lint)((r) > 0 ? (r) : 1))
+
+#define CTRL_TRY(expr) do { int st__ = (expr); if (st__ != CTRL_OK) return st__; } while (0)
+
+/* dst(0:m-1, 0:n-1) = src(0:m-1, 0:n-1) */
+void ctrl__mcopy(ctrl_int m, ctrl_int n, const double *src, ctrl_int lds,
+                 double *dst, ctrl_int ldd);
+/* dst(0:m-1, 0:n-1) = alpha * src */
+void ctrl__mcopy_scaled(ctrl_int m, ctrl_int n, double alpha, const double *src,
+                        ctrl_int lds, double *dst, ctrl_int ldd);
+void ctrl__mzero(ctrl_int m, ctrl_int n, double *dst, ctrl_int ldd);
+/* C = alpha*op(A)*op(B) + beta*C, quick returns for empty sizes */
+void ctrl__gemm(const char *ta, const char *tb, ctrl_int m, ctrl_int n, ctrl_int k,
+                double alpha, const double *A, ctrl_int lda,
+                const double *B, ctrl_int ldb, double beta, double *C, ctrl_int ldc);
+/* Solve A X = B in place (A n-by-n overwritten by its LU factors,
+ * B n-by-nrhs overwritten by X). CTRL_E_SINGULAR if A is exactly singular. */
+int ctrl__solve(ctrl_int n, ctrl_int nrhs, double *A, ctrl_int lda, double *B,
+                ctrl_int ldb, ctrl_arena *ar);
+/* Complex version (ctrl_cplx arrays). */
+int ctrl__zsolve(ctrl_int n, ctrl_int nrhs, ctrl_cplx *A, ctrl_int lda,
+                 ctrl_cplx *B, ctrl_int ldb, ctrl_arena *ar);
+
+#endif

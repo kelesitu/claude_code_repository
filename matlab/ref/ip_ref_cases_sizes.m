@@ -1,0 +1,43 @@
+function cases = ip_ref_cases_sizes()
+%IP_REF_CASES_SIZES  size, length, numel, ndims, order, isempty on every
+%   object class in scope.
+rng(707, 'twister');
+L = {};
+L = ip_ref_section(L, 'sizes/all', @sec_all);
+cases = [L{:}];
+end
+
+function L = sec_all()
+L = {};
+G = ip_ref_rss(3, 1, 1, 0); G.InputName = 'u'; G.OutputName = 'y';
+K = tunableGain('K', 1, 1); K.InputName = 'e'; K.OutputName = 'u';
+T = connect(G, K, sumblk('e = r - y'), 'r', 'y', 'u');
+d = ultidyn('delta', [1 1]);
+U = ip_ref_rss(2, 2, 2, 0) * (eye(2) + 0.2 * blkdiag(d, ultidyn('d2', [1 1])));
+objs = { ...
+    'ss23',       ip_ref_rss(4, 2, 3, 0); ...
+    'ss_static',  ss([1 2; 3 4; 5 6]); ...
+    'ss_empty',   ss([], [], [], []); ...
+    'tf22',       ip_ref_rtf(2, 2, 2, 0); ...
+    'tf11',       ip_ref_rtf(1, 1, 3, 0); ...
+    'zpk13',      ip_ref_rzpk(1, 3, 2, 1, 0); ...
+    'genss',      T; ...
+    'genss_num',  genss(ip_ref_rss(2, 3, 1, 0)); ...
+    'uss',        U; ...
+    'tunableGain23', tunableGain('Kq', 2, 3); ...
+    'AP3',        AnalysisPoint('X', 3); ...
+    'ultidyn',    d; ...
+    'genmat',     T.A};
+for i = 1:size(objs, 1)
+    n = objs{i, 1}; x = objs{i, 2};
+    L{end+1} = ip_ref_eval(['sizes/size/' n], 'size', {x}); %#ok<*AGROW>
+    L{end+1} = ip_ref_eval(['sizes/size2out/' n], 'size', {x}, 2);
+    L{end+1} = ip_ref_eval(['sizes/size_dim1/' n], 'size', {x, 1});
+    L{end+1} = ip_ref_eval(['sizes/size_dim2/' n], 'size', {x, 2});
+    L{end+1} = ip_ref_eval(['sizes/length/' n], 'length', {x});
+    L{end+1} = ip_ref_eval(['sizes/numel/' n], 'numel', {x});
+    L{end+1} = ip_ref_eval(['sizes/ndims/' n], 'ndims', {x});
+    L{end+1} = ip_ref_eval(['sizes/order/' n], 'order', {x});
+    L{end+1} = ip_ref_eval(['sizes/isempty/' n], 'isempty', {x});
+end
+end
