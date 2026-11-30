@@ -3,4 +3,3 @@ build*/
 *.o
 *.so
 __pycache__/
-matlab/n0/n0_rapor.txt
