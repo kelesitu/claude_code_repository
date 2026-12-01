@@ -54,6 +54,13 @@ class Cplx(ct.Structure):
     _fields_ = [("re", ct.c_double), ("im", ct.c_double)]
 
 
+class ZPK(ct.Structure):
+    _fields_ = [("ny", ct.c_ssize_t), ("nu", ct.c_ssize_t), ("Ts", ct.c_double),
+                ("nz", ct.POINTER(ct.c_ssize_t)), ("np", ct.POINTER(ct.c_ssize_t)),
+                ("zoff", ct.POINTER(ct.c_ssize_t)), ("poff", ct.POINTER(ct.c_ssize_t)),
+                ("z", ct.POINTER(Cplx)), ("p", ct.POINTER(Cplx)), ("k", ct.POINTER(ct.c_double))]
+
+
 class Skip(Exception):
     pass
 
@@ -123,6 +130,28 @@ class Lib:
             raise RuntimeError("ctrl_tf_create failed %d" % st)
         return g
 
+    def mk_zpk(self, Z, P, K, Ts):
+        ny, nu = K.shape
+        nz, npl, zv, pv, kv = [], [], [], [], []
+        for j in range(nu):
+            for i in range(ny):
+                z = np.atleast_1d(np.asarray(Z[i, j], complex)).ravel()
+                p = np.atleast_1d(np.asarray(P[i, j], complex)).ravel()
+                nz.append(len(z)); npl.append(len(p)); zv.extend(z); pv.extend(p); kv.append(K[i, j])
+        zc = (Cplx * max(1, len(zv)))(*[Cplx(v.real, v.imag) for v in zv])
+        pc = (Cplx * max(1, len(pv)))(*[Cplx(v.real, v.imag) for v in pv])
+        a_nz = np.asarray(nz, dtype=np.int64); a_np = np.asarray(npl, dtype=np.int64)
+        a_k = np.asarray(kv, dtype=float)
+        h = ZPK()
+        st = self.L.ctrl_zpk_create(ct.byref(h), ct.c_ssize_t(ny), ct.c_ssize_t(nu),
+                                    a_nz.ctypes.data_as(ct.POINTER(ct.c_ssize_t)), zc,
+                                    a_np.ctypes.data_as(ct.POINTER(ct.c_ssize_t)), pc,
+                                    a_k.ctypes.data_as(ct.POINTER(ct.c_double)), ct.c_double(Ts),
+                                    ct.byref(self.ar))
+        if st:
+            raise RuntimeError("ctrl_zpk_create failed %d" % st)
+        return h
+
     def idx(self, lst):
         a = (ct.c_ssize_t * max(1, len(lst)))(*lst)
         return a
@@ -190,6 +219,29 @@ def tf_cells(p):
     return out
 
 
+def is_zpk(p):
+    return getattr(p, "kind", "") == "lti" and s2(p.cls) == "zpk"
+
+
+def zpk_cells(p):
+    ny, nu = dims(p)
+    out = []
+    for name in ("Z", "P"):
+        x = getattr(p, name)
+        arr = np.empty((ny, nu), dtype=object)
+        if ny * nu == 1:
+            v = x.ravel()[0] if isinstance(x, np.ndarray) and x.dtype == object else x
+            arr[0, 0] = np.atleast_1d(np.asarray(v, complex)).ravel()
+        else:
+            xx = np.asarray(x, dtype=object).reshape(ny, nu)
+            for i in range(ny):
+                for j in range(nu):
+                    arr[i, j] = np.atleast_1d(np.asarray(xx[i, j], complex)).ravel()
+        out.append(arr)
+    K = np.asarray(p.K, float).reshape(ny, nu)
+    return out[0], out[1], K
+
+
 def is_num(p):
     return getattr(p, "kind", "") == "num"
 
@@ -239,6 +291,14 @@ def replay(lib, op, args):
         st = L.ctrl_tf_to_ss(ct.byref(out), ct.byref(g), ct.byref(lib.ar))
         if st == -8:
             raise Skip("tf->ss improper (not implemented)")
+        return st, out
+    if op == "ss" and len(args) == 1 and is_zpk(args[0]):
+        Z, P, K = zpk_cells(args[0])
+        h = lib.mk_zpk(Z, P, K, float(args[0].Ts))
+        out = SS()
+        st = L.ctrl_zpk_to_ss(ct.byref(out), ct.byref(h), ct.byref(lib.ar))
+        if st == -8:
+            raise Skip("zpk->ss improper (not implemented)")
         return st, out
     if op == "ss":
         if not all(is_num(a) for a in args):

@@ -176,7 +176,7 @@ Sizin makinenizde üretilen 995 referans durumundan elde edilen sonuçlar. C'nin
 | 17 | `connect` Simplify, `minreal` toleransı | `connect` ve `minreal` katmanları yazılırken incelenecek |
 | 18 | Tanımlayıcı modelin `inv`'i | D tersinir olsa bile MATLAB genişletilmiş tanımlayıcı biçimi döndürür (durum sayısı nx+ny). Uygulandı. |
 | 19 | Uygun olmayan modelde `minreal`, `ssdata` | MATLAB hata verir ("cannot be used for improper models", "use dssdata"). C de aynı durumda hata döndürecek. |
-| 20 | `zpk` → `ss` | Kutuplar sıralanır (giriş sırası etkisiz), sıfırlar bölümlere eşlenir; karmaşık çiftler `[σ ω; −ω σ]`, gerçek kutuplar 1×1 bloklar; bölümler girişten çıkışa kaskat (giriş son duruma girer); bölüm içi bağlaşım katsayıları karekök dengeli, toplam kazanç 2'nin kuvvetiyle B/C arasında paylaştırılır. Kesin algoritma `realize` verisiyle çıkarılıyor. |
+| 20 | `zpk` → `ss` | **SISO çözüldü (78/78 birebir, C'de uygulandı):** kutup ve sıfır varlıkları (gerçek ya da eşlenik çift) büyüklüğe göre sıralanır; her sıfır, alabilecek ilk kutba eklenir (gerçek kutup 1 gerçek sıfır, karmaşık çift 2 sıfıra kadar; gerçek kutba düşen karmaşık sıfır çifti sıradaki boş gerçek kutupla ikinci dereceden bölüm kurar). Bölümler sıfır alma sırasıyla, sonra sıfırsız kutuplar; çıkıştan girişe kaskat. Bloklar: `[σ ω; −ω σ]` (ω ≥ 1), `[σ 1; −ω² σ]` (ω < 1), `[p1 1; 0 p2]`; bölüm B'si `sqrt(norm(c0))`; kazanç C'ye, sonra 2'nin kuvvetiyle B/C dengesi; k = 0 → statik sıfır. **MIMO:** farklı kutuplu girdiler birebir; aynı kutup kümesini paylaşan girdiler durumları paylaşır (durum sayısı ve giriş-çıkış birebir), ancak MATLAB'ın bu gruplardaki durum ölçeklemesi henüz çözülmedi (açık madde). |
 
 ## 6. İş paketleri
 
