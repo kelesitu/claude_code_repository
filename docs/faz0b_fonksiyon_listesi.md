@@ -12,11 +12,15 @@ Bu dosyayı doldurmanın iki yolu var:
 
 | # | Fonksiyon | Çağrı biçimi | Girdi nesnesi | Zaman | Uygun olmayan girdi olabilir mi? | Kullandığınız çıktılar | Seçenek / tolerans | Frekans döngüsü içinde mi? | Not |
 |---|---|---|---|---|---|---|---|---|---|
-| örnek: 1 | `hinfnorm` | `[g, f] = hinfnorm(T)` | `genss` | sürekli | hayır | `g` | varsayılan | hayır | |
-| örnek: 2 | `freqresp` | `H = freqresp(G, w)` | `ss`, `tf` | her ikisi | evet | `H` | — | evet | `w` 200 noktalı `logspace` |
-| 3 | | | | | | | | | |
-| 4 | | | | | | | | | |
-| 5 | | | | | | | | | |
+| 1 | 'tunableGain' | 'K = tunableGain('k', gain1_numeric);' | 'double' | her ikisi | evet | 'K' | - | - | 'connect' ile kullanabilmek için input ve output isimleri eklenebilir.  |
+| 2 | 'getLoopTransfer' |'L =  getLoopTransfer(T,{'inp1', 'inp2', 'inp3'}, -1);'| 'genss'|her ikisi|evet|'L'|-|-|-|
+| 3 | 'getIOTransfer' |'H =  getIOTransfer(T,{'inp1', 'inp2', 'inp3'}, {'out1', 'out2', 'out3'});'| 'genss'|her ikisi|evet|'H'|-|-|-|
+| 4 | `freqresp` | `H = freqresp(G, w)` | 'ss', 'tf', 'zpk', 'genss', 'dss' | her ikisi | evet | `H` | — | evet | `w` 200 veya daha fazla noktalı `logspace` veya tek nokta |
+| 5 |'getBlockValue'| 'val = getBlockValue(M,blockname)'|'genss','uss' | - | evet |'val'|-|-| şimdilik sadece scaler nümerik değer döndürelim|
+| 6 |'setBlockValue'| 'M = setBlockValue(M0,blockname,val)'|'genss','uss' | - | evet |'M'|-|-| modifiye edilmiş 'genss' nesnesi döndürülecek. |
+| 7 |'getValue'| 'blk = setValue(blk0,val)'|'ss', 'tf', 'zpk', 'genss', 'dss' | - | evet |'blk'|-|-| blk0 girdi tipi val ile modifiye edilmiş hali ile çıktı olarak döndürülecek.|
+| 8 | | | | | | | | | |
+| 9 | | | | | | | | | |
 
 **Sütunların anlamı:**
 - **Girdi nesnesi:** `ss`, `dss`, `tf`, `zpk`, `genss`, `uss` ya da sayısal matris.
