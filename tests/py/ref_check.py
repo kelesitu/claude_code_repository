@@ -61,6 +61,10 @@ class ZPK(ct.Structure):
                 ("z", ct.POINTER(Cplx)), ("p", ct.POINTER(Cplx)), ("k", ct.POINTER(ct.c_double))]
 
 
+class SYS(ct.Structure):
+    _fields_ = [("cls", ct.c_int), ("ss", SS), ("tf", TF), ("zpk", ZPK)]
+
+
 class Skip(Exception):
     pass
 
@@ -346,10 +350,96 @@ def replay_tfzpk(lib, op, args):
     raise Skip("%s constructor" % op)
 
 
+CLS = {"tf": 1, "zpk": 2, "ss": 3}
+
+
+def to_sysobj(lib, p, cls_hint):
+    """packed argument -> SYS (numeric -> static gain of class cls_hint)"""
+    s = SYS()
+    if is_ss(p):
+        s.cls = 3; s.ss = to_sys(lib, p)
+    elif is_tf(p):
+        num, den = tf_cells(p); s.cls = 1; s.tf = lib.mk_tf(num, den, float(p.Ts))
+    elif is_zpk(p):
+        Z, P, K = zpk_cells(p); s.cls = 2; s.zpk = lib.mk_zpk(Z, P, K, float(p.Ts))
+    elif is_num(p):
+        D = np.asfortranarray(numval(p))
+        st = lib.L.ctrl_sys_static(ct.byref(s), ct.c_int(cls_hint), ct.c_ssize_t(D.shape[0]),
+                                   ct.c_ssize_t(D.shape[1]), D.ctypes.data_as(ct.POINTER(ct.c_double)),
+                                   ct.c_double(0.0), ct.byref(lib.ar))
+        if st:
+            raise RuntimeError("static %d" % st)
+    else:
+        raise Skip("arg class %s" % s2(getattr(p, "cls", "?")))
+    return s
+
+
+def replay_sys(lib, op, args):
+    """operations with a tf or zpk operand go through the ctrl_sys layer"""
+    L = lib.L
+    lti = [a for a in args if is_ss(a) or is_tf(a) or is_zpk(a)]
+    hint = max(CLS[s2(a.cls)] for a in lti)
+    out = SYS()
+    car = ct.byref
+    def S(a):
+        return to_sysobj(lib, a, hint)
+    if op in ("plus", "minus", "mtimes", "horzcat", "vertcat", "append", "blkdiag", "series", "parallel"):
+        if op in ("series", "parallel") and len(args) != 2:
+            raise Skip("%s with indices" % op)
+        fn = {"plus": "ctrl_sys_plus", "minus": "ctrl_sys_minus", "mtimes": "ctrl_sys_mtimes",
+              "horzcat": "ctrl_sys_horzcat", "vertcat": "ctrl_sys_vertcat", "append": "ctrl_sys_append",
+              "blkdiag": "ctrl_sys_append", "series": "ctrl_sys_series", "parallel": "ctrl_sys_parallel"}[op]
+        acc = S(args[0])
+        for a in args[1:]:
+            r = SYS()
+            st = getattr(L, fn)(car(r), car(acc), car(S(a)), car(lib.ar))
+            if st:
+                return st, None
+            acc = r
+        return 0, acc
+    if op in ("uminus", "inv"):
+        st = getattr(L, "ctrl_sys_" + op)(car(out), car(S(args[0])), car(lib.ar))
+        return st, out
+    if op == "mpower":
+        st = L.ctrl_sys_mpower(car(out), car(S(args[0])), ct.c_int(int(numval(args[1])[0, 0])), car(lib.ar))
+        return st, out
+    if op in ("mrdivide", "mldivide"):
+        a, b = (S(args[0]), S(args[1]))
+        iv = SYS()
+        if op == "mrdivide":
+            st = L.ctrl_sys_inv(car(iv), car(b), car(lib.ar))
+            if st: return st, None
+            st = L.ctrl_sys_mtimes(car(out), car(a), car(iv), car(lib.ar))
+        else:
+            st = L.ctrl_sys_inv(car(iv), car(a), car(lib.ar))
+            if st: return st, None
+            st = L.ctrl_sys_mtimes(car(out), car(iv), car(b), car(lib.ar))
+        return st, out
+    if op == "index":
+        s = S(args[0])
+        ny = s.ss.ny if s.cls == 3 else (s.tf.ny if s.cls == 1 else s.zpk.ny)
+        nu = s.ss.nu if s.cls == 3 else (s.tf.nu if s.cls == 1 else s.zpk.nu)
+        r = index_list(args[1], ny); c = index_list(args[2], nu)
+        st = L.ctrl_sys_subsys(car(out), car(s), ct.c_ssize_t(len(r)), lib.idx(r), ct.c_ssize_t(len(c)), lib.idx(c), car(lib.ar))
+        return st, out
+    if op == "feedback":
+        if len(args) > 3:
+            raise Skip("feedback with indices (tf/zpk)")
+        sign = float(numval(args[2])[0, 0]) if len(args) == 3 else -1.0
+        st = L.ctrl_sys_feedback(car(out), car(S(args[0])), car(S(args[1])), ct.c_double(sign), car(lib.ar))
+        return st, out
+    raise Skip("op %s (tf/zpk)" % op)
+
+
 def replay(lib, op, args, out_ref=None):
     """returns (status, ctrl_ss or None)"""
     L = lib.L
     car = lambda s: ct.byref(s)
+    if op not in ("tf", "zpk", "ss") and any(is_tf(a) or is_zpk(a) for a in args):
+        st, so = replay_sys(lib, op, args)
+        if st or so is None:
+            return st, so
+        return 0, (so.ss if so.cls == 3 else so.tf if so.cls == 1 else so.zpk)
     if op in ("tf", "zpk"):
         if not (len(args) == 1 and (is_ss(args[0]) or is_tf(args[0]) or is_zpk(args[0]))):
             return replay_ctor(lib, op, args, out_ref)
