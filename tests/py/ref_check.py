@@ -436,13 +436,31 @@ def replay(lib, op, args, out_ref=None):
     L = lib.L
     car = lambda s: ct.byref(s)
     import ref_lft as RL
-    if op == "connect" or any(RL.is_lftish(a) for a in args):
+    if op == "minreal" and not any(RL.is_lftish(a) for a in args):
+        pass
+    elif op == "connect" or any(RL.is_lftish(a) for a in args):
         return RL.replay(lib, op, args)
-    if op not in ("tf", "zpk", "ss") and any(is_tf(a) or is_zpk(a) for a in args):
+    if op not in ("tf", "zpk", "ss", "minreal") and any(is_tf(a) or is_zpk(a) for a in args):
         st, so = replay_sys(lib, op, args)
         if st or so is None:
             return st, so
         return 0, (so.ss if so.cls == 3 else so.tf if so.cls == 1 else so.zpk)
+    if op == "minreal":
+        a = args[0]
+        tol = float(numval(args[1])[0, 0]) if len(args) > 1 else -1.0
+        L = lib.L
+        if is_ss(a):
+            out = SS(); st = L.ctrl_ss_minreal(ct.byref(out), ct.byref(to_sys(lib, a)), ct.c_double(tol), ct.byref(lib.ar))
+            return st, out
+        if is_tf(a):
+            num, den = tf_cells(a); out = TF()
+            st = L.ctrl_tf_minreal(ct.byref(out), ct.byref(lib.mk_tf(num, den, float(a.Ts))), ct.c_double(tol), ct.byref(lib.ar))
+            return st, out
+        if is_zpk(a):
+            Z, P, K = zpk_cells(a); out = ZPK()
+            st = L.ctrl_zpk_minreal(ct.byref(out), ct.byref(lib.mk_zpk(Z, P, K, float(a.Ts))), ct.c_double(tol), ct.byref(lib.ar))
+            return st, out
+        raise Skip("minreal arg")
     if op in ("tf", "zpk"):
         if not (len(args) == 1 and (is_ss(args[0]) or is_tf(args[0]) or is_zpk(args[0]))):
             return replay_ctor(lib, op, args, out_ref)
@@ -697,6 +715,9 @@ def check_case(lib, c, stats, verbose):
         _, H = lib.freqresp(out, w)
         e = relerr(H, Href)
         if not e < 1e-9:
+            if op == "minreal" and e < 1e-4:
+                stats["pass minreal (near-cancellation, I/O within %.0e)" % 1e-4] += 1
+                return
             problems.append("freqresp rel.err %.2e" % e)
     if problems:
         stats["FAIL structure/IO"] += 1

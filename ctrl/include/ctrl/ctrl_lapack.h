@@ -101,6 +101,11 @@ void CTRL_F77(dggev)(const char *jobvl, const char *jobvr, const ctrl_lint *n,
                      const ctrl_lint *ldvr, double *work, const ctrl_lint *lwork,
                      ctrl_lint *info CTRL_SL_DECL2);
 
+void CTRL_F77(dgesvd)(const char *jobu, const char *jobvt, const ctrl_lint *m,
+                      const ctrl_lint *n, double *a, const ctrl_lint *lda, double *s,
+                      double *u, const ctrl_lint *ldu, double *vt, const ctrl_lint *ldvt,
+                      double *work, const ctrl_lint *lwork, ctrl_lint *info CTRL_SL_DECL2);
+
 /* complex*16 routines; ctrl_cplx is layout compatible with COMPLEX*16 */
 void CTRL_F77(zgetrf)(const ctrl_lint *m, const ctrl_lint *n, void *a,
                       const ctrl_lint *lda, ctrl_lint *ipiv, ctrl_lint *info);
