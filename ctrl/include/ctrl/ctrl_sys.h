@@ -66,6 +66,13 @@ int ctrl_sys_subsys (ctrl_sys *out, const ctrl_sys *a, ctrl_int nr, const ctrl_i
 int ctrl_sys_feedback(ctrl_sys *out, const ctrl_sys *a, const ctrl_sys *b, double sign,
                       ctrl_arena *ar);
 int ctrl_sys_series  (ctrl_sys *out, const ctrl_sys *a, const ctrl_sys *b, ctrl_arena *ar);
+
+/* order(sys): number of states of MATLAB's state-space realization */
+ctrl_int ctrl_sys_order(const ctrl_sys *s, ctrl_arena *ar);
+/* isproper(sys) for tf/zpk (no entry with more zeros than poles); explicit
+ * ss models are proper; descriptor models: 1 if the realization has no
+ * polynomial part (finite gain at infinity) */
+int ctrl_sys_isproper(const ctrl_sys *s, ctrl_arena *ar);
 int ctrl_sys_parallel(ctrl_sys *out, const ctrl_sys *a, const ctrl_sys *b, ctrl_arena *ar);
 
 #ifdef __cplusplus

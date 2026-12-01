@@ -859,3 +859,32 @@ int ctrl_sys_parallel(ctrl_sys *out, const ctrl_sys *a, const ctrl_sys *b, ctrl_
 {
     return ctrl_sys_plus(out, a, b, ar);
 }
+
+ctrl_int ctrl_sys_order(const ctrl_sys *s, ctrl_arena *ar)
+{
+    ctrl_int n = -1;
+    size_t mark = ctrl_arena_mark(ar);
+    if (s->cls == CTRL_CLS_SS) return s->ss.nx;
+    if (s->cls == CTRL_CLS_TF) return ctrl_tf_order_ar(&s->tf, ar);
+    {
+        ctrl_ss r;
+        if (ctrl_zpk_to_ss(&r, &s->zpk, ar) == CTRL_OK) n = r.nx;
+    }
+    ctrl_arena_release(ar, mark);
+    return n;
+}
+
+int ctrl_sys_isproper(const ctrl_sys *s, ctrl_arena *ar)
+{
+    if (s->cls == CTRL_CLS_TF) return !ctrl_tf_is_improper(&s->tf);
+    if (s->cls == CTRL_CLS_ZPK) return !ctrl_zpk_is_improper(&s->zpk);
+    if (!s->ss.E) return 1;
+    {
+        /* proper iff every entry's transfer function is proper */
+        ctrl_zpk h;
+        size_t mark = ctrl_arena_mark(ar);
+        int r = (ctrl_ss_to_zpk(&h, &s->ss, ar) == CTRL_OK) ? !ctrl_zpk_is_improper(&h) : 0;
+        ctrl_arena_release(ar, mark);
+        return r;
+    }
+}

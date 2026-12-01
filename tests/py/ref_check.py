@@ -431,11 +431,48 @@ def replay_sys(lib, op, args):
     raise Skip("op %s (tf/zpk)" % op)
 
 
+def replay_query(lib, op, args):
+    """size/length/numel/ndims/isempty/order/isproper (MATLAB semantics)"""
+    import ref_lft as RL
+    a = args[0]
+    if a.kind == "num" or a.kind == "genmat":     # e.g. T.A of a genss is a double
+        v = numval(a) if a.kind == "num" else np.atleast_2d(np.asarray(a.size, float))
+        r, c = (v.shape if a.kind == "num" else (int(v[0, 0]), int(v[0, 1])))
+        if op == "order":
+            return -1, None                    # undefined for double (MATLAB errors)
+        vals = {"size": np.array([[r, c]], float), "length": np.array([[max(r, c) if r and c else 0]], float),
+                "numel": np.array([[r * c]], float), "ndims": np.array([[2.0]]),
+                "isempty": np.array([[1.0 if r * c == 0 else 0.0]])}
+    else:
+        ny, nu = dims(a)
+        if op in ("order", "isproper"):
+            if RL.is_lftish(a):
+                g = RL.to_lft(lib, a, RL.Names())
+                n = g.M.nx
+                if op == "isproper":
+                    raise Skip("isproper of genss/uss")
+                return 0, np.array([[float(n)]])
+            s = to_sysobj(lib, a, 3)
+            if op == "order":
+                return 0, np.array([[float(lib.L.ctrl_sys_order(ct.byref(s), ct.byref(lib.ar)))]])
+            return 0, np.array([[float(lib.L.ctrl_sys_isproper(ct.byref(s), ct.byref(lib.ar)))]])
+        vals = {"size": np.array([[ny, nu]], float), "length": np.array([[max(ny, nu) if ny and nu else 0]], float),
+                "numel": np.array([[1.0]]), "ndims": np.array([[2.0]]),
+                "isempty": np.array([[1.0 if ny * nu == 0 else 0.0]])}
+    v = vals[op]
+    if op == "size" and len(args) > 1:
+        d = int(numval(args[1])[0, 0]); v = v[:, d - 1:d]
+    return 0, v
+
+
 def replay(lib, op, args, out_ref=None):
     """returns (status, ctrl_ss or None)"""
     L = lib.L
     car = lambda s: ct.byref(s)
     import ref_lft as RL
+    if op in ("size", "length", "numel", "ndims", "isempty", "order", "isproper") and args and \
+            getattr(args[0], "kind", "") in ("lti", "block", "genmat", "num"):
+        return replay_query(lib, op, args)
     if op == "minreal" and not any(RL.is_lftish(a) for a in args):
         pass
     elif op == "connect" or any(RL.is_lftish(a) for a in args):
