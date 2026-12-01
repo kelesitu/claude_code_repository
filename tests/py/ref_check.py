@@ -435,6 +435,9 @@ def replay(lib, op, args, out_ref=None):
     """returns (status, ctrl_ss or None)"""
     L = lib.L
     car = lambda s: ct.byref(s)
+    import ref_lft as RL
+    if op == "connect" or any(RL.is_lftish(a) for a in args):
+        return RL.replay(lib, op, args)
     if op not in ("tf", "zpk", "ss") and any(is_tf(a) or is_zpk(a) for a in args):
         st, so = replay_sys(lib, op, args)
         if st or so is None:
@@ -643,7 +646,9 @@ def check_case(lib, c, stats, verbose):
         if int(np.asarray(c.nout).ravel()[0]) != 1:
             raise Skip("multiple outputs")
         st, out = replay(lib, op, args, c.out if bool(c.ok) else None)
-    except Skip as e:
+    except Exception as e:   # Skip may come from the module copy imported by ref_lft
+        if type(e).__name__ != "Skip":
+            raise
         stats["skip:" + str(e)] += 1
         return
     ok = bool(c.ok)
@@ -659,6 +664,17 @@ def check_case(lib, c, stats, verbose):
         print("FAIL %-55s C error %s, MATLAB ok" % (cid, lib.L.ctrl_status_str(st).decode()))
         return
     o = c.out
+    import ref_lft as RL
+    if isinstance(out, RL.LFT):
+        return RL.compare(lib, cid, out, o, stats, verbose)
+    if isinstance(out, np.ndarray):
+        ref = numval(o) if is_num(o) else None
+        if ref is None or ref.shape != np.atleast_2d(out).shape or not relerr(np.atleast_2d(out), ref) < 1e-12:
+            stats["FAIL numeric result"] += 1
+            print("FAIL %-55s numeric result" % cid)
+        else:
+            stats["pass numeric result"] += 1
+        return
     if isinstance(out, TF):
         return compare_tf(cid, out, o, stats, verbose)
     if isinstance(out, ZPK):
@@ -772,7 +788,9 @@ def main():
     ap.add_argument("--lib", default=os.path.join(ROOT, "build", "libctrl.so"))
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
+    global LIB
     lib = Lib(a.lib)
+    LIB = lib
     total = Counter()
     for f in a.files:
         m = sio.loadmat(f, squeeze_me=True, struct_as_record=False)
@@ -790,4 +808,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # run inside the importable module so that ref_lft shares its classes
+    sys.path.insert(0, HERE)
+    import ref_check
+    sys.exit(ref_check.main())
