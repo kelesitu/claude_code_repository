@@ -280,10 +280,80 @@ def index_list(p, n):
     return [int(round(i)) - 1 for i in v]
 
 
-def replay(lib, op, args):
+def replay_ctor(lib, op, args, o):
+    """tf(...) / zpk(...) constructors with numeric arguments"""
+    if o is None or not hasattr(o, "size") or not np.size(o.size):
+        raise Skip("%s constructor (no reference size)" % op)
+    ny, nu = dims(o)
+    a0 = args[0]
+    if getattr(a0, "kind", "") == "char":
+        v = s2(a0.val)
+        Ts = float(numval(args[1])[0, 0]) if len(args) > 1 else (0.0 if v == "s" else -1.0)
+        if op == "tf":
+            num = np.empty((1, 1), dtype=object); den = np.empty((1, 1), dtype=object)
+            num[0, 0] = np.array([1.0, 0.0]); den[0, 0] = np.array([1.0])
+            return 0, lib.mk_tf(num, den, Ts)
+        Z = np.empty((1, 1), dtype=object); P = np.empty((1, 1), dtype=object)
+        Z[0, 0] = np.array([0j]); P[0, 0] = np.array([], dtype=complex)
+        return 0, lib.mk_zpk(Z, P, np.ones((1, 1)), Ts)
+    if op == "tf":
+        if len(args) == 1:                       # static gain matrix
+            D = numval(a0); num = np.empty(D.shape, dtype=object); den = np.empty(D.shape, dtype=object)
+            for i in range(D.shape[0]):
+                for j in range(D.shape[1]):
+                    num[i, j] = np.array([D[i, j]]); den[i, j] = np.array([1.0])
+            return 0, lib.mk_tf(num, den, 0.0)
+        num = cellvals(a0, ny, nu); den = cellvals(args[1], ny, nu)
+        Ts = float(numval(args[2])[0, 0]) if len(args) > 2 else 0.0
+        return 0, lib.mk_tf(num, den, Ts)
+    if len(args) == 1:
+        D = numval(a0); Z = np.empty(D.shape, dtype=object); P = np.empty(D.shape, dtype=object)
+        for i in range(D.shape[0]):
+            for j in range(D.shape[1]):
+                Z[i, j] = np.array([], dtype=complex); P[i, j] = np.array([], dtype=complex)
+        return 0, lib.mk_zpk(Z, P, D, 0.0)
+    Z = cellvals(a0, ny, nu, True); P = cellvals(args[1], ny, nu, True)
+    K = np.asarray(args[2].val, float).reshape(ny, nu) if np.size(args[2].val) == ny * nu else \
+        np.full((ny, nu), float(np.asarray(args[2].val).ravel()[0]))
+    Ts = float(numval(args[3])[0, 0]) if len(args) > 3 else 0.0
+    return 0, lib.mk_zpk(Z, P, K, Ts)
+
+
+def replay_tfzpk(lib, op, args):
+    L = lib.L
+    car = lambda s: ct.byref(s)
+    if len(args) == 1 and (is_ss(args[0]) or is_tf(args[0]) or is_zpk(args[0])):
+        a = args[0]
+        if op == "tf":
+            g = TF()
+            if is_ss(a):
+                st = L.ctrl_ss_to_tf(car(g), car(to_sys(lib, a)), car(lib.ar))
+            elif is_zpk(a):
+                Z, P, K = zpk_cells(a)
+                st = L.ctrl_zpk_to_tf(car(g), car(lib.mk_zpk(Z, P, K, float(a.Ts))), car(lib.ar))
+            else:
+                num, den = tf_cells(a); g = lib.mk_tf(num, den, float(a.Ts)); st = 0
+            return st, g
+        h = ZPK()
+        if is_ss(a):
+            st = L.ctrl_ss_to_zpk(car(h), car(to_sys(lib, a)), car(lib.ar))
+        elif is_tf(a):
+            num, den = tf_cells(a)
+            st = L.ctrl_tf_to_zpk(car(h), car(lib.mk_tf(num, den, float(a.Ts))), car(lib.ar))
+        else:
+            Z, P, K = zpk_cells(a); h = lib.mk_zpk(Z, P, K, float(a.Ts)); st = 0
+        return st, h
+    raise Skip("%s constructor" % op)
+
+
+def replay(lib, op, args, out_ref=None):
     """returns (status, ctrl_ss or None)"""
     L = lib.L
     car = lambda s: ct.byref(s)
+    if op in ("tf", "zpk"):
+        if not (len(args) == 1 and (is_ss(args[0]) or is_tf(args[0]) or is_zpk(args[0]))):
+            return replay_ctor(lib, op, args, out_ref)
+        return replay_tfzpk(lib, op, args)
     if op == "ss" and len(args) == 1 and is_tf(args[0]):
         num, den = tf_cells(args[0])
         g = lib.mk_tf(num, den, float(args[0].Ts))
@@ -405,6 +475,61 @@ def replay(lib, op, args):
 
 
 # ------------------------------------------------------------- comparing ---
+def get_tf(g):
+    ny, nu = g.ny, g.nu
+    num = np.empty((ny, nu), dtype=object); den = np.empty((ny, nu), dtype=object)
+    for j in range(nu):
+        for i in range(ny):
+            k = i + j * ny
+            L, o = g.len[k], g.off[k]
+            num[i, j] = np.array([g.num[o + q] for q in range(L)])
+            den[i, j] = np.array([g.den[o + q] for q in range(L)])
+    return num, den
+
+
+def get_zpk(h):
+    ny, nu = h.ny, h.nu
+    Z = np.empty((ny, nu), dtype=object); P = np.empty((ny, nu), dtype=object); K = np.zeros((ny, nu))
+    for j in range(nu):
+        for i in range(ny):
+            k = i + j * ny
+            Z[i, j] = np.array([complex(h.z[h.zoff[k] + q].re, h.z[h.zoff[k] + q].im) for q in range(h.nz[k])])
+            P[i, j] = np.array([complex(h.p[h.poff[k] + q].re, h.p[h.poff[k] + q].im) for q in range(h.np[k])])
+            K[i, j] = h.k[k]
+    return Z, P, K
+
+
+def cellvals(p, ny, nu, cplx=False):
+    """packed numeric or cell argument -> ny-by-nu object array of vectors"""
+    arr = np.empty((ny, nu), dtype=object)
+    conv = (lambda v: np.atleast_1d(np.asarray(v, complex)).ravel()) if cplx else \
+           (lambda v: np.atleast_1d(np.asarray(v, float)).ravel())
+    if getattr(p, "kind", "") == "cell":
+        vals = np.atleast_1d(p.val).ravel(order="C") if isinstance(p.val, np.ndarray) else [p.val]
+        flat = [conv(v.val) if hasattr(v, "val") else conv([]) for v in vals]
+        if len(flat) == 1:
+            for i in range(ny):
+                for j in range(nu):
+                    arr[i, j] = flat[0]
+            return arr
+        grid = np.empty(np.shape(p.val), dtype=object) if isinstance(p.val, np.ndarray) else None
+        if grid is not None and grid.ndim == 2:
+            for i in range(grid.shape[0]):
+                for j in range(grid.shape[1]):
+                    arr[i, j] = conv(p.val[i, j].val) if hasattr(p.val[i, j], "val") else conv([])
+            return arr
+        q = 0
+        for i in range(ny):          # 1-D (squeezed row or column cell)
+            for j in range(nu):
+                arr[i, j] = flat[q]; q += 1
+        return arr
+    v = conv(p.val)
+    for i in range(ny):
+        for j in range(nu):
+            arr[i, j] = v
+    return arr
+
+
 def relerr(X, Y):
     if X.shape != Y.shape:
         return np.inf
@@ -427,7 +552,7 @@ def check_case(lib, c, stats, verbose):
     try:
         if int(np.asarray(c.nout).ravel()[0]) != 1:
             raise Skip("multiple outputs")
-        st, out = replay(lib, op, args)
+        st, out = replay(lib, op, args, c.out if bool(c.ok) else None)
     except Skip as e:
         stats["skip:" + str(e)] += 1
         return
@@ -444,6 +569,10 @@ def check_case(lib, c, stats, verbose):
         print("FAIL %-55s C error %s, MATLAB ok" % (cid, lib.L.ctrl_status_str(st).decode()))
         return
     o = c.out
+    if isinstance(out, TF):
+        return compare_tf(cid, out, o, stats, verbose)
+    if isinstance(out, ZPK):
+        return compare_zpk(cid, out, o, stats, verbose)
     if not is_ss(o):
         stats["skip:output class " + s2(o.cls)] += 1
         return
@@ -480,6 +609,71 @@ def check_case(lib, c, stats, verbose):
         stats["realization differs"] += 1
         if verbose:
             print("info %-55s realization differs (max rel %.2e)" % (cid, e))
+
+
+def vrel(a, b):
+    a = np.atleast_1d(a); b = np.atleast_1d(b)
+    if a.shape != b.shape:
+        return np.inf
+    if a.size == 0:
+        return 0.0
+    return float(np.max(np.abs(a - b)) / max(1.0, np.max(np.abs(b))))
+
+
+def compare_tf(cid, g, o, stats, verbose):
+    if not is_tf(o):
+        stats["FAIL class (tf expected %s)" % s2(o.cls)] += 1
+        print("FAIL %-55s class %s, C gives tf" % (cid, s2(o.cls)))
+        return
+    num_r, den_r = tf_cells(o)
+    num, den = get_tf(g)
+    ny, nu = dims(o)
+    if (g.ny, g.nu) != (ny, nu) or g.Ts != float(o.Ts):
+        stats["FAIL tf size/Ts"] += 1
+        print("FAIL %-55s tf size/Ts" % cid)
+        return
+    worst = 0.0
+    for i in range(ny):
+        for j in range(nu):
+            worst = max(worst, vrel(num[i, j], num_r[i, j]), vrel(den[i, j], den_r[i, j]))
+    if not worst < 1e-8:
+        stats["FAIL tf coefficients"] += 1
+        print("FAIL %-55s tf coefficients rel.err %.2e" % (cid, worst))
+        return
+    stats["pass tf"] += 1
+    stats["tf coefficients identical" if worst < 1e-14 else "tf coefficients close (<1e-8)"] += 1
+
+
+def compare_zpk(cid, h, o, stats, verbose):
+    if not is_zpk(o):
+        stats["FAIL class (zpk expected %s)" % s2(o.cls)] += 1
+        print("FAIL %-55s class %s, C gives zpk" % (cid, s2(o.cls)))
+        return
+    Zr, Pr, Kr = zpk_cells(o)
+    Z, P, K = get_zpk(h)
+    ny, nu = dims(o)
+    if (h.ny, h.nu) != (ny, nu) or h.Ts != float(o.Ts):
+        stats["FAIL zpk size/Ts"] += 1
+        print("FAIL %-55s zpk size/Ts" % cid)
+        return
+    worst = vrel(K.ravel(), Kr.ravel()); same_order = True
+    key = lambda v: (round(v.real, 6), round(v.imag, 6))
+    for i in range(ny):
+        for j in range(nu):
+            for X, Y in ((Z[i, j], Zr[i, j]), (P[i, j], Pr[i, j])):
+                if len(X) != len(Y):
+                    worst = np.inf; continue
+                if len(X) == 0:
+                    continue
+                if vrel(X, Y) > 1e-8:
+                    same_order = False
+                worst = max(worst, vrel(np.array(sorted(X, key=key)), np.array(sorted(Y, key=key))))
+    if not worst < 1e-8:
+        stats["FAIL zpk values"] += 1
+        print("FAIL %-55s zpk values rel.err %.2e" % (cid, worst))
+        return
+    stats["pass zpk"] += 1
+    stats["zpk root order identical" if same_order else "zpk root order differs"] += 1
 
 
 def main():
