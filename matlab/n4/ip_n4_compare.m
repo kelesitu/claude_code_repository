@@ -1,0 +1,267 @@
+function [status, detail, info] = ip_n4_compare(op, out, Rs, reg)
+%IP_N4_COMPARE  Compare a MATLAB result with the ctrl C result.
+%
+%   [status, detail, info] = ip_n4_compare(op, out, Rs, reg)
+%
+%   status 'pass' or 'FAIL'. Checked: class, size, sample time, order,
+%   frequency response (relative 1e-9; minreal 1e-4), tf coefficients and
+%   zpk zeros/poles/gains (1e-8), block names of genss/uss.
+%   info (not a failure): whether the state-space matrices are identical
+%   element by element (ss results, and getValue of genss/uss).
+
+status = 'pass';
+detail = '';
+info = '';
+
+% ---- numeric results (queries, properties)
+if isnumeric(out) || islogical(out)
+    if ~(isnumeric(Rs) || islogical(Rs))
+        status = 'FAIL';
+        detail = sprintf('sinif double / C %s', cls(Rs));
+    elseif ~isequal(size(out), size(Rs))
+        status = 'FAIL';
+        detail = sprintf('boyut %s / C %s', mat2str(size(out)), mat2str(size(Rs)));
+    elseif relerr(double(Rs), double(out)) > 1e-12
+        status = 'FAIL';
+        detail = sprintf('deger farki %.2e', relerr(double(Rs), double(out)));
+    end
+    return;
+end
+
+cm = class(out);
+cc = cls(Rs);
+if ~strcmp(cm, cc)
+    status = 'FAIL';
+    detail = sprintf('sinif %s / C %s', cm, cc);
+    return;
+end
+[ny, nu] = ctrl_dims(Rs);
+if ~isequal(size(out), [ny nu])
+    status = 'FAIL';
+    detail = sprintf('boyut %s / C %s', mat2str(size(out)), mat2str([ny nu]));
+    return;
+end
+isl = isstruct(Rs) && isfield(Rs, 'M');
+switch cm
+    case 'genss'
+        ref = getValue(out);
+    case 'uss'
+        ref = out.NominalValue;
+    otherwise
+        ref = out;
+end
+if isl
+    val = Rs.value;      % getValue / NominalValue of the C result
+    Ts = Rs.M.Ts;
+    nxc = size(val.A, 1);
+else
+    val = Rs;
+    Ts = Rs.Ts;
+    if strcmp(cc, 'ss')
+        nxc = size(Rs.A, 1);
+    else
+        nxc = ctrl_mex('order', Rs);
+    end
+end
+if out.Ts ~= Ts
+    status = 'FAIL';
+    detail = sprintf('Ts %g / C %g', out.Ts, Ts);
+    return;
+end
+if order(ref) ~= nxc
+    status = 'FAIL';
+    detail = sprintf('derece %d / C %d', order(ref), nxc);
+    return;
+end
+
+% ---- frequency response of the (current / nominal) value
+w = frgrid(Ts);
+Hr = freqresp(ref, w);
+Hc = ctrl_mex('freqresp', val, w);
+e = frerr(Hc, Hr);
+if ~(e < 1e-9)
+    if strcmp(op, 'minreal') && e < 1e-4
+        info = 'minreal: yakin iptal, G/C 1e-4 icinde';
+    else
+        status = 'FAIL';
+        detail = sprintf('frekans yaniti bagil hata %.2e', e);
+        return;
+    end
+end
+
+% ---- class-specific checks
+switch cm
+    case 'ss'
+        info = joininfo(info, realiz(ref, val));
+    case {'genss', 'uss'}
+        nm = sort(fieldnames(out.Blocks));
+        if isempty(Rs.blk)
+            nc = {};
+        else
+            nc = sort(reg.names([Rs.blk.id]));
+        end
+        nm = reshape(nm, 1, []);
+        nc = reshape(nc, 1, []);
+        if ~isequal(nm, nc)
+            status = 'FAIL';
+            detail = sprintf('bloklar {%s} / C {%s}', strjoin(nm, ','), strjoin(nc, ','));
+            return;
+        end
+        info = joininfo(info, realiz(ss(ref), val));
+    case 'tf'
+        [num, den] = tfdata(out);
+        worst = 0;
+        for i = 1:numel(num)
+            worst = max([worst, vrel(Rs.num{i}, num{i}), vrel(Rs.den{i}, den{i})]);
+        end
+        if ~(worst < 1e-8)
+            status = 'FAIL';
+            detail = sprintf('tf katsayilari bagil hata %.2e', worst);
+            return;
+        end
+        if worst < 1e-14
+            info = joininfo(info, 'tf katsayilari ayni');
+        else
+            info = joininfo(info, 'tf katsayilari yakin');
+        end
+    case 'zpk'
+        [z, p, k] = zpkdata(out);
+        worst = vrel(Rs.k(:), k(:));
+        same = true;
+        for i = 1:numel(z)
+            [w1, s1] = rootcmp(Rs.z{i}, z{i});
+            [w2, s2] = rootcmp(Rs.p{i}, p{i});
+            worst = max([worst, w1, w2]);
+            same = same && s1 && s2;
+        end
+        if ~(worst < 1e-8)
+            status = 'FAIL';
+            detail = sprintf('zpk degerleri bagil hata %.2e', worst);
+            return;
+        end
+        if same
+            info = joininfo(info, 'kok sirasi ayni');
+        else
+            info = joininfo(info, 'kok sirasi farkli');
+        end
+end
+end
+
+% ----------------------------------------------------------------------
+function c = cls(Rs)
+if isstruct(Rs)
+    c = Rs.cls;
+else
+    c = class(Rs);
+end
+end
+
+function s = joininfo(a, b)
+if isempty(a)
+    s = b;
+elseif isempty(b)
+    s = a;
+else
+    s = [a '; ' b];
+end
+end
+
+function s = realiz(ref, val)
+% element-wise comparison of a MATLAB ss with ss data
+E = ref.E;
+e = max([relerr(val.A, ref.A), relerr(val.B, ref.B), relerr(val.C, ref.C), relerr(val.D, ref.D)]);
+if isempty(E) ~= isempty(val.E)
+    e = inf;
+elseif ~isempty(E)
+    e = max(e, relerr(val.E, E));
+end
+if e < 1e-12
+    s = 'realizasyon ayni';
+else
+    s = 'realizasyon farkli';
+end
+end
+
+function e = relerr(X, Y)
+if ~isequal(size(X), size(Y))
+    if isempty(X) && isempty(Y)
+        e = 0;
+    else
+        e = inf;
+    end
+    return;
+end
+if isempty(X)
+    e = 0;
+    return;
+end
+e = max(abs(X(:) - Y(:))) / max(1, max(abs(Y(:))));
+end
+
+function e = vrel(a, b)
+a = a(:);
+b = b(:);
+if numel(a) ~= numel(b)
+    e = inf;
+elseif isempty(a)
+    e = 0;
+else
+    e = max(abs(a - b)) / max(1, max(abs(b)));
+end
+end
+
+function [e, same] = rootcmp(a, b)
+a = a(:);
+b = b(:);
+if numel(a) ~= numel(b)
+    e = inf;
+    same = false;
+    return;
+end
+if isempty(a)
+    e = 0;
+    same = true;
+    return;
+end
+same = vrel(a, b) <= 1e-8;
+e = vrel(sortroots(a), sortroots(b));
+end
+
+function r = sortroots(r)
+key = [round(real(r) * 1e6), round(imag(r) * 1e6)];
+[~, i] = sortrows(key);
+r = r(i);
+end
+
+function e = frerr(Hc, Hr)
+if ~isequal(size(Hc), size(Hr))
+    if numel(Hc) == numel(Hr)
+        Hc = reshape(Hc, size(Hr));
+    else
+        e = inf;
+        return;
+    end
+end
+fin = isfinite(Hr);
+if any(isfinite(Hc(:)) ~= fin(:))
+    e = inf;
+    return;
+end
+if ~any(fin(:))
+    e = 0;
+    return;
+end
+d = abs(Hc(fin) - Hr(fin));
+e = max(d) / max(1, max(abs(Hr(fin))));
+end
+
+function w = frgrid(Ts)
+if Ts == 0
+    w = [0.013 0.37 1.9 11 230];
+else
+    if Ts < 0
+        Ts = 1;
+    end
+    w = [0.01 0.3 1.1 2.5 3.0] / Ts;
+end
+end

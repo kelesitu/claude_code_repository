@@ -8,7 +8,7 @@ Hedef ortam: Windows 7+, MATLAB R2019b+, Visual Studio 2017 (MSVC), Parallel Com
 
 | Faz | İçerik | Durum |
 |---|---|---|
-| Faz0 Nesne | Desteklenecek nesneler (`ss`, `tf`, `zpk`, `genss`, `tunableGain`, `AnalysisPoint`, `ultidyn`/`uss`) ve C çekirdeği | Sürüyor |
+| Faz0 Nesne | Desteklenecek nesneler (`ss`, `tf`, `zpk`, `genss`, `tunableGain`, `AnalysisPoint`, `ultidyn`/`uss`) ve C çekirdeği | C çekirdeği tamam; MATLAB içi doğrulama (N4) bekleniyor |
 | Faz0b | Toolbox fonksiyonlarının C çekirdeği ve MEX'leri (liste bekleniyor) | — |
 | Faz1 | MATLAB → C dönüştürücü ve kabul testleri | — |
 | Faz2 | Interior-point çözücü çekirdeği ve fmincon doğrulaması | — |
@@ -36,7 +36,27 @@ MATLAB'ı açın ve depo kök klasörüne geçin.
 
    Kategoriler paralel işçilerde çalışır. Yarıda kesilirse (Ctrl+C) aynı komut kaldığı yerden devam eder; biten kategoriler atlanır. Takılan bir durumu bulmak için `ip_ref_run('Verbose', true)` kullanın.
 
-`n0_rapor.txt` dosyasını ve `matlab/ref/out/` klasörünü geri gönderin (ör. `dev` dalına ekleyerek).
+3. **N4 — C kütüphanesinin MATLAB içinde doğrulanması.** `ctrl_mex`'i derler; N2'deki tüm durumları hem MATLAB'ın kendisiyle hem `ctrl_mex` ile çalıştırıp karşılaştırır; parfor işçilerinde bit düzeyinde aynılığı sınar; hız farkını ölçer. Sonunda `matlab/n4/out/n4_rapor.txt` yazılır.
+
+   ```matlab
+   addpath matlab/ctrl matlab/n4
+   ctrl_build
+   ip_n4_run('Parallel', true)
+   ```
+
+   Derlemeyi yenilemeden önce açık bir paralel havuz varsa kapatın (`delete(gcp('nocreate'))`): Windows, işçilerin yüklediği MEX dosyasını kilitler.
+
+`n0_rapor.txt`, `matlab/ref/out/` klasörünü ve `n4_rapor.txt` dosyasını geri gönderin (ör. `dev` dalına ekleyerek).
+
+### Kütüphaneyi MATLAB'dan kullanmak (deneme)
+
+```matlab
+G = tf(1, [1 3 2]);
+T = ctrl_call('feedback', G, 2)            % MATLAB'daki feedback(G, 2) ile aynı
+S = ctrl_eval('ss', G)                     % sonuç düz struct olarak (A, B, C, D, E, Ts)
+```
+
+`ctrl_call` / `ctrl_eval` MATLAB işlem adlarını alır (`ss`, `tf`, `zpk`, `plus`, `mtimes`, `feedback`, `connect`, `minreal`, `getValue`, `setBlockValue`, ...). Desteklenmeyen bir kullanımda `ctrl:unsupported` hatası verir.
 
 ## Linux geliştirme ve test (bu depoda)
 
@@ -59,9 +79,11 @@ Gerekenler: gcc, cmake, ILP64 OpenBLAS (`libopenblas64`), Python 3 + numpy + sci
 | Klasör | İçerik |
 |---|---|
 | `ctrl/` | C çekirdeği (`include/ctrl/*.h`, `src/*.c`) |
-| `mex/` | MEX kaynakları (`n0/` araç zinciri testi) |
+| `mex/` | MEX kaynakları (`n0/` araç zinciri testi, `ctrl/` nesne katmanı ağ geçidi) |
 | `matlab/n0/` | N0 derleme ve çalıştırma betikleri |
 | `matlab/ref/` | N2 referans üretim betikleri |
+| `matlab/ctrl/` | `ctrl_mex` derleme, paketleme ve çağırma (`ctrl_build`, `ctrl_call`, `ctrl_eval`, ...) |
+| `matlab/n4/` | N4 doğrulama, parfor ve zamanlama betikleri |
 | `tests/c/` | C birim testleri |
 | `tests/py/` | Referans karşılaştırma aracı |
 | `docs/` | Spesifikasyonlar |

@@ -17,6 +17,9 @@ function c = ip_ref_eval(id, op, args, nout)
 %     harness, harnessmsg   true if packing failed (a bug in these
 %                           scripts, not MATLAB behaviour)
 %     sec      seconds spent on this case (operation + packing)
+%
+%   When a hook is set (ip_ref_hook, used by the N4 verification), the
+%   inputs and outputs are not packed; the hook receives them instead.
 
 if nargin < 4
     nout = 1;
@@ -26,6 +29,25 @@ c = struct('id', id, 'op', op, 'nout', nout, 'args', {{}}, 'ok', false, ...
     'out', [], 'errid', '', 'errmsg', '', 'warn', '', ...
     'harness', false, 'harnessmsg', '', 'sec', 0);
 ip_ref_progress('before', id);
+hook = ip_ref_hook();
+if ~isempty(hook)
+    % N4 mode: run the operation, hand the result to the hook, no packing
+    t1 = tic;
+    try
+        o = ip_ref_apply(op, args, nout);
+        c.ok = true;
+        err = [];
+    catch err
+        o = {};
+        c.errid = err.identifier;
+        c.errmsg = err.message;
+    end
+    tm = toc(t1);
+    hook(id, op, args, nout, c.ok, o, err, tm);
+    c.sec = toc(t0);
+    ip_ref_progress('after', id, c.sec);
+    return;
+end
 
 try
     a = cell(1, numel(args));

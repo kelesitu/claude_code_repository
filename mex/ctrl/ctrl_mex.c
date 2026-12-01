@@ -1,0 +1,658 @@
+/*
+ * ctrl_mex.c - MATLAB gateway to the ctrl object layer (Faz0 Nesne / N4).
+ *
+ *   R = ctrl_mex(op, arg1, arg2, ...)
+ *
+ * Models are passed as plain structs (built by matlab/ctrl/ctrl_pack.m):
+ *   ss : cls='ss',  A, B, C, D, E ([] = explicit), Ts
+ *   tf : cls='tf',  num, den (ny-by-nu cells of row vectors), Ts
+ *   zpk: cls='zpk', z, p (cells of column vectors), k, Ts
+ *   lft: cls='genss'|'uss', M (ss struct), blk (struct array: type, id,
+ *        ny, nu, value, offset), occ (1-based block index per occurrence),
+ *        kind
+ * Numeric arrays are static gains. Results come back in the same form;
+ * lft results also carry 'value' (getValue as an ss struct).
+ *
+ * Operations
+ *   unary : copy (read and write back) ss tf zpk uminus inv minreal(tol)
+ *           sminreal order isproper getValue nominal mpower(k)
+ *           subsys(rows,cols) freqresp(w)
+ *   binary: plus minus mtimes horzcat vertcat append series parallel
+ *           feedback(sign) | feedback(feedin,feedout,sign) (ss)
+ *           series(outputs1,inputs2) | parallel(in1,in2,out1,out2) (ss)
+ *           lft(nu,ny) (ss)
+ *   Index lists are 1-based (MATLAB).
+ *   setBlockValue(lft, id, value)
+ *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
+ *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
+ *
+ * Thread safety: no global state; the arena is allocated per call with
+ * mxMalloc (never inside a parallel region).
+ */
+#include <stdio.h>
+#include <string.h>
+#include "mex.h"
+#include "ctrl/ctrl_sys.h"
+#include "ctrl/ctrl_lft.h"
+#include "ctrl/ctrl_minreal.h"
+#include "ctrl/ctrl_conv.h"
+
+#define TRY(x) do { int st_ = (x); if (st_ != CTRL_OK) return st_; } while (0)
+
+typedef struct {
+    int kind;          /* 0 numeric, 1 sys, 2 lft */
+    ctrl_sys s;
+    ctrl_lft l;
+    ctrl_int r, c;     /* numeric size */
+    double *num;
+} obj;
+
+static void fail(int st, const char *where)
+{
+    char msg[256];
+    sprintf(msg, "%s: %s", where, ctrl_status_str(st));
+    mexErrMsgIdAndTxt("ctrl:status", "%s", msg);
+}
+
+/* ---------------------------------------------------------------- read --- */
+
+static const mxArray *fld(const mxArray *s, const char *name)
+{
+    const mxArray *f = mxGetField(s, 0, name);
+    if (!f) mexErrMsgIdAndTxt("ctrl:arg", "model struct has no field '%s'", name);
+    return f;
+}
+
+static double scalar(const mxArray *a)
+{
+    if (!mxIsDouble(a) || mxIsComplex(a) || mxGetNumberOfElements(a) < 1)
+        mexErrMsgIdAndTxt("ctrl:arg", "expected a real double scalar");
+    return mxGetScalar(a);
+}
+
+/* data of a real, full double array (NULL when empty); errors otherwise */
+static double *dvals(const mxArray *a, const char *what)
+{
+    if (!a || !mxIsDouble(a) || mxIsComplex(a) || mxIsSparse(a))
+        mexErrMsgIdAndTxt("ctrl:arg", "%s must be a real full double array", what);
+    return mxGetNumberOfElements(a) ? mxGetDoubles(a) : NULL;
+}
+
+static int read_ss(const mxArray *s, ctrl_ss *out, ctrl_arena *ar)
+{
+    const mxArray *A = fld(s, "A"), *B = fld(s, "B"), *C = fld(s, "C"), *D = fld(s, "D");
+    const mxArray *E = mxGetField(s, 0, "E");
+    ctrl_int nx = (ctrl_int)mxGetM(A), ny = (ctrl_int)mxGetM(D), nu = (ctrl_int)mxGetN(D);
+    double *a = dvals(A, "A"), *b = dvals(B, "B"), *c = dvals(C, "C"), *d = dvals(D, "D"), *e = NULL;
+    if (mxGetNumberOfElements(A) == 0) nx = 0;
+    if (nx > 0 && ((ctrl_int)mxGetN(A) != nx || (ctrl_int)mxGetM(B) != nx || (ctrl_int)mxGetN(B) != nu ||
+                   (ctrl_int)mxGetM(C) != ny || (ctrl_int)mxGetN(C) != nx))
+        mexErrMsgIdAndTxt("ctrl:arg", "inconsistent ss matrices");
+    if (E && mxGetNumberOfElements(E) > 0) {
+        e = dvals(E, "E");
+        if ((ctrl_int)mxGetM(E) != nx || (ctrl_int)mxGetN(E) != nx)
+            mexErrMsgIdAndTxt("ctrl:arg", "inconsistent ss matrices (E)");
+    }
+    return ctrl_ss_create_dss(out, nx, ny, nu, nx ? a : NULL, nx ? b : NULL, nx ? c : NULL, d, e,
+                              scalar(fld(s, "Ts")), ar);
+}
+
+static int read_tf(const mxArray *s, ctrl_tf *out, ctrl_arena *ar)
+{
+    const mxArray *num = fld(s, "num"), *den = fld(s, "den");
+    ctrl_int ny = (ctrl_int)mxGetM(num), nu = (ctrl_int)mxGetN(num), ne = ny * nu, e, tn = 0, td = 0;
+    ctrl_int *nl, *dl;
+    double *nc, *dc;
+    if (!mxIsCell(num) || !mxIsCell(den) || mxGetM(den) != mxGetM(num) || mxGetN(den) != mxGetN(num))
+        mexErrMsgIdAndTxt("ctrl:arg", "tf num/den must be cells of the same size");
+    nl = ctrl_arena_ints(ar, ne); dl = ctrl_arena_ints(ar, ne);
+    if (!nl || !dl) return CTRL_E_NOMEM;
+    for (e = 0; e < ne; ++e) {
+        nl[e] = (ctrl_int)mxGetNumberOfElements(mxGetCell(num, e));
+        dl[e] = (ctrl_int)mxGetNumberOfElements(mxGetCell(den, e));
+        tn += nl[e]; td += dl[e];
+    }
+    nc = ctrl_arena_doubles(ar, tn); dc = ctrl_arena_doubles(ar, td);
+    if (!nc || !dc) return CTRL_E_NOMEM;
+    tn = 0; td = 0;
+    for (e = 0; e < ne; ++e) {
+        if (nl[e]) memcpy(nc + tn, dvals(mxGetCell(num, e), "tf numerator"), (size_t)nl[e] * sizeof(double));
+        if (dl[e]) memcpy(dc + td, dvals(mxGetCell(den, e), "tf denominator"), (size_t)dl[e] * sizeof(double));
+        tn += nl[e]; td += dl[e];
+    }
+    return ctrl_tf_create(out, ny, nu, nl, nc, dl, dc, scalar(fld(s, "Ts")), ar);
+}
+
+static void copy_cplx(const mxArray *a, ctrl_cplx *dst)
+{
+    ctrl_int n = (ctrl_int)mxGetNumberOfElements(a), i;
+    if (n == 0) return;
+    if (!mxIsDouble(a) || mxIsSparse(a)) mexErrMsgIdAndTxt("ctrl:arg", "zpk zeros/poles must be double");
+    if (mxIsComplex(a)) {
+        mxComplexDouble *v = mxGetComplexDoubles(a);
+        for (i = 0; i < n; ++i) { dst[i].re = v[i].real; dst[i].im = v[i].imag; }
+    } else {
+        double *v = mxGetDoubles(a);
+        for (i = 0; i < n; ++i) { dst[i].re = v[i]; dst[i].im = 0.0; }
+    }
+}
+
+static int read_zpk(const mxArray *s, ctrl_zpk *out, ctrl_arena *ar)
+{
+    const mxArray *z = fld(s, "z"), *p = fld(s, "p"), *k = fld(s, "k");
+    ctrl_int ny = (ctrl_int)mxGetM(z), nu = (ctrl_int)mxGetN(z), ne = ny * nu, e, tz = 0, tp = 0;
+    ctrl_int *nz, *np;
+    ctrl_cplx *zc, *pc;
+    if (!mxIsCell(z) || !mxIsCell(p) || mxGetM(p) != mxGetM(z) || mxGetN(p) != mxGetN(z) ||
+        (ctrl_int)mxGetNumberOfElements(k) != ne)
+        mexErrMsgIdAndTxt("ctrl:arg", "zpk z/p must be cells and k a matrix of the same size");
+    nz = ctrl_arena_ints(ar, ne); np = ctrl_arena_ints(ar, ne);
+    if (!nz || !np) return CTRL_E_NOMEM;
+    for (e = 0; e < ne; ++e) {
+        nz[e] = (ctrl_int)mxGetNumberOfElements(mxGetCell(z, e));
+        np[e] = (ctrl_int)mxGetNumberOfElements(mxGetCell(p, e));
+        tz += nz[e]; tp += np[e];
+    }
+    zc = ctrl_arena_cplx(ar, tz); pc = ctrl_arena_cplx(ar, tp);
+    if (!zc || !pc) return CTRL_E_NOMEM;
+    tz = 0; tp = 0;
+    for (e = 0; e < ne; ++e) {
+        copy_cplx(mxGetCell(z, e), zc + tz);
+        copy_cplx(mxGetCell(p, e), pc + tp);
+        tz += nz[e]; tp += np[e];
+    }
+    return ctrl_zpk_create(out, ny, nu, nz, zc, np, pc, dvals(k, "zpk gain"), scalar(fld(s, "Ts")), ar);
+}
+
+static int read_lft(const mxArray *s, ctrl_lft *out, ctrl_arena *ar)
+{
+    const mxArray *blk = fld(s, "blk"), *occ = fld(s, "occ");
+    ctrl_int nb = (ctrl_int)mxGetNumberOfElements(blk), no = (ctrl_int)mxGetNumberOfElements(occ), b, q;
+    ctrl_ss M;
+    ctrl_block *occb;
+    TRY(read_ss(fld(s, "M"), &M, ar));
+    if (no > 0) dvals(occ, "lft occ");
+    if (nb > 0 && !mxIsStruct(blk)) mexErrMsgIdAndTxt("ctrl:arg", "lft blk must be a struct array");
+    occb = (ctrl_block *)ctrl_arena_alloc(ar, (size_t)(no > 0 ? no : 1) * sizeof(ctrl_block));
+    if (!occb) return CTRL_E_NOMEM;
+    for (q = 0; q < no; ++q) {
+        const mxArray *off;
+        b = (ctrl_int)mxGetDoubles(occ)[q] - 1;
+        if (b < 0 || b >= nb) mexErrMsgIdAndTxt("ctrl:arg", "lft occ index out of range");
+        occb[q].type = (ctrl_blktype)(int)mxGetScalar(mxGetField(blk, b, "type"));
+        occb[q].id = (ctrl_int)mxGetScalar(mxGetField(blk, b, "id"));
+        occb[q].ny = (ctrl_int)mxGetScalar(mxGetField(blk, b, "ny"));
+        occb[q].nu = (ctrl_int)mxGetScalar(mxGetField(blk, b, "nu"));
+        occb[q].value = dvals(mxGetField(blk, b, "value"), "block value");
+        if ((ctrl_int)mxGetNumberOfElements(mxGetField(blk, b, "value")) != occb[q].ny * occb[q].nu)
+            mexErrMsgIdAndTxt("ctrl:arg", "block value size does not match ny-by-nu");
+        off = mxGetField(blk, b, "offset");
+        occb[q].offset = NULL;
+        if (off && mxGetNumberOfElements(off) > 0) {
+            occb[q].offset = dvals(off, "block offset");
+            if ((ctrl_int)mxGetNumberOfElements(off) != occb[q].ny * occb[q].nu)
+                mexErrMsgIdAndTxt("ctrl:arg", "block offset size does not match ny-by-nu");
+        }
+    }
+    /* from_H folds offsets only for tunable blocks; pass offsets as given */
+    {
+        ctrl_int k;
+        int st;
+        st = ctrl_lft_from_H(out, &M, no, occb, ar);
+        if (st != CTRL_OK) return st;
+        for (k = 0; k < out->nblk; ++k) {
+            /* use the offsets exactly as packed by MATLAB */
+            for (q = 0; q < no; ++q)
+                if (occb[q].id == out->blk[k].id) {
+                    if (occb[q].offset) {
+                        ctrl_int n = occb[q].ny * occb[q].nu;
+                        out->blk[k].offset = ctrl_arena_doubles(ar, n);
+                        if (!out->blk[k].offset) return CTRL_E_NOMEM;
+                        memcpy(out->blk[k].offset, occb[q].offset, (size_t)n * sizeof(double));
+                    } else {
+                        out->blk[k].offset = NULL;
+                    }
+                    break;
+                }
+        }
+    }
+    out->kind = (int)scalar(fld(s, "kind"));
+    return CTRL_OK;
+}
+
+static int read_obj(const mxArray *a, obj *o, ctrl_arena *ar)
+{
+    char cls[16];
+    const mxArray *c;
+    memset(o, 0, sizeof *o);
+    if (!mxIsStruct(a)) {
+        if (!mxIsDouble(a) || mxIsComplex(a)) mexErrMsgIdAndTxt("ctrl:arg", "unsupported argument");
+        o->kind = 0;
+        o->r = (ctrl_int)mxGetM(a); o->c = (ctrl_int)mxGetN(a);
+        o->num = mxGetDoubles(a);
+        return CTRL_OK;
+    }
+    c = fld(a, "cls");
+    mxGetString(c, cls, sizeof cls);
+    if (!strcmp(cls, "ss")) { o->kind = 1; o->s.cls = CTRL_CLS_SS; return read_ss(a, &o->s.ss, ar); }
+    if (!strcmp(cls, "tf")) { o->kind = 1; o->s.cls = CTRL_CLS_TF; return read_tf(a, &o->s.tf, ar); }
+    if (!strcmp(cls, "zpk")) { o->kind = 1; o->s.cls = CTRL_CLS_ZPK; return read_zpk(a, &o->s.zpk, ar); }
+    if (!strcmp(cls, "genss") || !strcmp(cls, "uss")) { o->kind = 2; return read_lft(a, &o->l, ar); }
+    mexErrMsgIdAndTxt("ctrl:arg", "unknown model class '%s'", cls);
+    return CTRL_E_ARG;
+}
+
+/* --------------------------------------------------------------- write --- */
+
+static mxArray *dmat(ctrl_int r, ctrl_int c, const double *v)
+{
+    mxArray *m = mxCreateDoubleMatrix((mwSize)r, (mwSize)c, mxREAL);
+    if (r * c > 0) memcpy(mxGetDoubles(m), v, (size_t)(r * c) * sizeof(double));
+    return m;
+}
+
+static mxArray *cmat(ctrl_int n, const ctrl_cplx *v)
+{
+    ctrl_int i, anyc = 0;
+    mxArray *m;
+    for (i = 0; i < n; ++i) if (v[i].im != 0.0) anyc = 1;
+    m = mxCreateDoubleMatrix((mwSize)n, 1, anyc ? mxCOMPLEX : mxREAL);
+    if (anyc) {
+        mxComplexDouble *d = mxGetComplexDoubles(m);
+        for (i = 0; i < n; ++i) { d[i].real = v[i].re; d[i].imag = v[i].im; }
+    } else {
+        double *d = mxGetDoubles(m);
+        for (i = 0; i < n; ++i) d[i] = v[i].re;
+    }
+    return m;
+}
+
+static mxArray *write_ss(const ctrl_ss *s)
+{
+    const char *f[] = {"cls", "A", "B", "C", "D", "E", "Ts"};
+    mxArray *r = mxCreateStructMatrix(1, 1, 7, f);
+    mxSetField(r, 0, "cls", mxCreateString("ss"));
+    mxSetField(r, 0, "A", dmat(s->nx, s->nx, s->A));
+    mxSetField(r, 0, "B", dmat(s->nx, s->nu, s->B));
+    mxSetField(r, 0, "C", dmat(s->ny, s->nx, s->C));
+    mxSetField(r, 0, "D", dmat(s->ny, s->nu, s->D));
+    mxSetField(r, 0, "E", s->E ? dmat(s->nx, s->nx, s->E) : mxCreateDoubleMatrix(0, 0, mxREAL));
+    mxSetField(r, 0, "Ts", mxCreateDoubleScalar(s->Ts));
+    return r;
+}
+
+static mxArray *write_tf(const ctrl_tf *g)
+{
+    const char *f[] = {"cls", "num", "den", "Ts"};
+    mxArray *r = mxCreateStructMatrix(1, 1, 4, f), *num, *den;
+    ctrl_int e, ne = g->ny * g->nu;
+    num = mxCreateCellMatrix((mwSize)g->ny, (mwSize)g->nu);
+    den = mxCreateCellMatrix((mwSize)g->ny, (mwSize)g->nu);
+    for (e = 0; e < ne; ++e) {
+        mxSetCell(num, e, dmat(1, g->len[e], g->num + g->off[e]));
+        mxSetCell(den, e, dmat(1, g->len[e], g->den + g->off[e]));
+    }
+    mxSetField(r, 0, "cls", mxCreateString("tf"));
+    mxSetField(r, 0, "num", num);
+    mxSetField(r, 0, "den", den);
+    mxSetField(r, 0, "Ts", mxCreateDoubleScalar(g->Ts));
+    return r;
+}
+
+static mxArray *write_zpk(const ctrl_zpk *h)
+{
+    const char *f[] = {"cls", "z", "p", "k", "Ts"};
+    mxArray *r = mxCreateStructMatrix(1, 1, 5, f), *z, *p;
+    ctrl_int e, ne = h->ny * h->nu;
+    z = mxCreateCellMatrix((mwSize)h->ny, (mwSize)h->nu);
+    p = mxCreateCellMatrix((mwSize)h->ny, (mwSize)h->nu);
+    for (e = 0; e < ne; ++e) {
+        mxSetCell(z, e, cmat(h->nz[e], h->z + h->zoff[e]));
+        mxSetCell(p, e, cmat(h->np[e], h->p + h->poff[e]));
+    }
+    mxSetField(r, 0, "cls", mxCreateString("zpk"));
+    mxSetField(r, 0, "z", z);
+    mxSetField(r, 0, "p", p);
+    mxSetField(r, 0, "k", dmat(h->ny, h->nu, h->k));
+    mxSetField(r, 0, "Ts", mxCreateDoubleScalar(h->Ts));
+    return r;
+}
+
+static mxArray *write_sys(const ctrl_sys *s)
+{
+    if (s->cls == CTRL_CLS_SS) return write_ss(&s->ss);
+    if (s->cls == CTRL_CLS_TF) return write_tf(&s->tf);
+    return write_zpk(&s->zpk);
+}
+
+static mxArray *write_lft(const ctrl_lft *g, ctrl_arena *ar)
+{
+    const char *f[] = {"cls", "M", "blk", "occ", "kind", "value"};
+    const char *bf[] = {"type", "id", "ny", "nu", "value", "offset"};
+    mxArray *r = mxCreateStructMatrix(1, 1, 6, f), *blk, *occ;
+    ctrl_int b, q;
+    ctrl_ss v;
+    int st, k = ctrl_lft_class(g);
+    if (k == 0) {                       /* no blocks, no class floor: ss */
+        st = ctrl_lft_value(&v, g, ar);
+        if (st != CTRL_OK) fail(st, "getValue");
+        mxDestroyArray(r);
+        return write_ss(&v);
+    }
+    blk = mxCreateStructMatrix(1, (mwSize)g->nblk, 6, bf);
+    for (b = 0; b < g->nblk; ++b) {
+        const ctrl_block *x = &g->blk[b];
+        mxSetField(blk, b, "type", mxCreateDoubleScalar((double)x->type));
+        mxSetField(blk, b, "id", mxCreateDoubleScalar((double)x->id));
+        mxSetField(blk, b, "ny", mxCreateDoubleScalar((double)x->ny));
+        mxSetField(blk, b, "nu", mxCreateDoubleScalar((double)x->nu));
+        mxSetField(blk, b, "value", dmat(x->ny, x->nu, x->value));
+        mxSetField(blk, b, "offset", x->offset ? dmat(x->ny, x->nu, x->offset) : mxCreateDoubleMatrix(0, 0, mxREAL));
+    }
+    occ = mxCreateDoubleMatrix(1, (mwSize)g->nocc, mxREAL);
+    for (q = 0; q < g->nocc; ++q) mxGetDoubles(occ)[q] = (double)(g->occ[q] + 1);
+    mxSetField(r, 0, "cls", mxCreateString(k == CTRL_LFT_USS ? "uss" : (k == CTRL_LFT_GENSS ? "genss" : "ss")));
+    mxSetField(r, 0, "M", write_ss(&g->M));
+    mxSetField(r, 0, "blk", blk);
+    mxSetField(r, 0, "occ", occ);
+    mxSetField(r, 0, "kind", mxCreateDoubleScalar((double)g->kind));
+    st = ctrl_lft_value(&v, g, ar);
+    if (st != CTRL_OK) fail(st, "getValue");
+    mxSetField(r, 0, "value", write_ss(&v));
+    return r;
+}
+
+/* --------------------------------------------------------------- ops ----- */
+
+static int to_lft(ctrl_lft *out, obj *o, ctrl_arena *ar)
+{
+    if (o->kind == 2) { *out = o->l; return CTRL_OK; }
+    if (o->kind == 0) {
+        ctrl_ss s;
+        TRY(ctrl_ss_static(&s, o->r, o->c, o->num, 0.0, ar));
+        return ctrl_lft_from_ss(out, &s, ar);
+    }
+    {
+        ctrl_sys s;
+        TRY(ctrl_sys_convert(&s, &o->s, CTRL_CLS_SS, ar));
+        return ctrl_lft_from_ss(out, &s.ss, ar);
+    }
+}
+
+static int to_sys(ctrl_sys *out, obj *o, ctrl_class hint, ctrl_arena *ar)
+{
+    if (o->kind == 1) { *out = o->s; return CTRL_OK; }
+    if (o->kind == 0) return ctrl_sys_static(out, hint, o->r, o->c, o->num, 0.0, ar);
+    return CTRL_E_ARG;
+}
+
+static ctrl_int *idx_list(const mxArray *a, ctrl_int *n, int one_based, ctrl_arena *ar)
+{
+    ctrl_int i, m = (ctrl_int)mxGetNumberOfElements(a);
+    ctrl_int *v = ctrl_arena_ints(ar, m);
+    const double *d = dvals(a, "index list");
+    if (!v) return NULL;
+    for (i = 0; i < m; ++i) {
+        if (d[i] != (double)(ctrl_int)d[i]) mexErrMsgIdAndTxt("ctrl:arg", "index lists must be integers");
+        v[i] = (ctrl_int)d[i] - (one_based ? 1 : 0);
+    }
+    *n = m;
+    return v;
+}
+
+/* returns status; *res receives the MATLAB result */
+static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, ctrl_arena *ar)
+{
+    obj a, b;
+    int st = CTRL_OK;
+    int nargs = nrhs - 1;
+    const mxArray **args = prhs + 1;
+
+    if (!strcmp(op, "connect")) {
+        const mxArray *cells = args[0];
+        ctrl_int nb = (ctrl_int)mxGetNumberOfElements(cells), k, nin, nout;
+        ctrl_lft *bl = (ctrl_lft *)ctrl_arena_alloc(ar, (size_t)(nb > 0 ? nb : 1) * sizeof(ctrl_lft));
+        ctrl_int *in_src, *out_src;
+        ctrl_lft out;
+        if (!bl) return CTRL_E_NOMEM;
+        for (k = 0; k < nb; ++k) {
+            obj o;
+            TRY(read_obj(mxGetCell(cells, k), &o, ar));
+            TRY(to_lft(&bl[k], &o, ar));
+        }
+        in_src = idx_list(args[2], &nin, 0, ar);
+        out_src = idx_list(args[3], &nout, 0, ar);
+        if (!in_src || !out_src) return CTRL_E_NOMEM;
+        st = ctrl_lft_connect(&out, nb, bl, (ctrl_int)scalar(args[1]), in_src, nout, out_src,
+                              (int)scalar(args[4]), ar);
+        if (st) return st;
+        if (ctrl_lft_class(&out) == 0) {      /* plain result: return ss */
+            ctrl_ss v;
+            TRY(ctrl_lft_value(&v, &out, ar));
+            *res = write_ss(&v);
+        } else {
+            *res = write_lft(&out, ar);
+        }
+        return CTRL_OK;
+    }
+    if (nargs < 1) mexErrMsgIdAndTxt("ctrl:arg", "missing model argument");
+    TRY(read_obj(args[0], &a, ar));
+
+    if (!strcmp(op, "copy")) {          /* read + write back (normalized) */
+        if (a.kind == 0) *res = dmat(a.r, a.c, a.num);
+        else if (a.kind == 1) *res = write_sys(&a.s);
+        else *res = write_lft(&a.l, ar);
+        return CTRL_OK;
+    }
+
+    /* ---- unary ---- */
+    if (!strcmp(op, "ss") || !strcmp(op, "tf") || !strcmp(op, "zpk")) {
+        ctrl_sys r, x;
+        ctrl_class c = op[0] == 's' ? CTRL_CLS_SS : (op[0] == 't' ? CTRL_CLS_TF : CTRL_CLS_ZPK);
+        if (a.kind == 2) {
+            ctrl_ss v;
+            TRY(ctrl_lft_value(&v, &a.l, ar));
+            ctrl_sys_wrap_ss(&x, &v);
+        } else {
+            TRY(to_sys(&x, &a, c, ar));
+        }
+        TRY(ctrl_sys_convert(&r, &x, c, ar));
+        *res = write_sys(&r);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "getValue") || !strcmp(op, "nominal")) {
+        ctrl_lft g;
+        ctrl_ss v;
+        TRY(to_lft(&g, &a, ar));
+        TRY(ctrl_lft_value(&v, &g, ar));
+        *res = write_ss(&v);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "setBlockValue")) {
+        ctrl_lft r;
+        ctrl_int id, k;
+        if (a.kind != 2 || nargs < 3) return CTRL_E_ARG;
+        id = (ctrl_int)scalar(args[1]);
+        for (k = 0; k < a.l.nblk; ++k)
+            if (a.l.blk[k].id == id) break;
+        if (k == a.l.nblk) mexErrMsgIdAndTxt("ctrl:arg", "setBlockValue: no block with id %d", (int)id);
+        if ((ctrl_int)mxGetNumberOfElements(args[2]) != a.l.blk[k].ny * a.l.blk[k].nu)
+            mexErrMsgIdAndTxt("ctrl:arg", "setBlockValue: value must be %d-by-%d",
+                              (int)a.l.blk[k].ny, (int)a.l.blk[k].nu);
+        st = ctrl_lft_set_value(&r, &a.l, id, dvals(args[2], "block value"), ar);
+        if (st) return st;
+        *res = write_lft(&r, ar);
+        return CTRL_OK;
+    }
+    if (a.kind == 2 || (nargs >= 2 && mxIsStruct(args[1]) && mxGetField(args[1], 0, "M"))) {
+        /* LFT operations */
+        ctrl_lft x, y, r;
+        TRY(to_lft(&x, &a, ar));
+        if (!strcmp(op, "uminus")) { TRY(ctrl_lft_uminus(&r, &x, ar)); *res = write_lft(&r, ar); return 0; }
+        if (!strcmp(op, "subsys")) {
+            ctrl_int nr, nc, *rows = idx_list(args[1], &nr, 1, ar), *cols = idx_list(args[2], &nc, 1, ar);
+            TRY(ctrl_lft_subsys(&r, &x, nr, rows, nc, cols, ar));
+            *res = write_lft(&r, ar);
+            return CTRL_OK;
+        }
+        if (!strcmp(op, "order")) { *res = mxCreateDoubleScalar((double)x.M.nx); return CTRL_OK; }
+        if (nargs < 2) return CTRL_E_ARG;
+        TRY(read_obj(args[1], &b, ar));
+        TRY(to_lft(&y, &b, ar));
+        if (!strcmp(op, "plus")) st = ctrl_lft_plus(&r, &x, &y, ar);
+        else if (!strcmp(op, "minus")) st = ctrl_lft_minus(&r, &x, &y, ar);
+        else if (!strcmp(op, "mtimes")) st = ctrl_lft_mtimes(&r, &x, &y, ar);
+        else if (!strcmp(op, "horzcat")) st = ctrl_lft_horzcat(&r, &x, &y, ar);
+        else if (!strcmp(op, "vertcat")) st = ctrl_lft_vertcat(&r, &x, &y, ar);
+        else if (!strcmp(op, "append")) st = ctrl_lft_append(&r, &x, &y, ar);
+        else if (!strcmp(op, "series")) st = ctrl_lft_mtimes(&r, &y, &x, ar);
+        else if (!strcmp(op, "parallel")) st = ctrl_lft_plus(&r, &x, &y, ar);
+        else if (!strcmp(op, "feedback"))
+            st = ctrl_lft_feedback(&r, &x, &y, nargs >= 3 ? scalar(args[2]) : -1.0, ar);
+        else mexErrMsgIdAndTxt("ctrl:op", "operation '%s' not available for genss/uss", op);
+        if (st) return st;
+        *res = write_lft(&r, ar);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "uminus") || !strcmp(op, "inv") || !strcmp(op, "mpower") || !strcmp(op, "subsys") ||
+        !strcmp(op, "minreal") || !strcmp(op, "sminreal") || !strcmp(op, "order") ||
+        !strcmp(op, "isproper") || !strcmp(op, "freqresp")) {
+        ctrl_sys x, r;
+        TRY(to_sys(&x, &a, CTRL_CLS_SS, ar));
+        if (!strcmp(op, "uminus")) st = ctrl_sys_uminus(&r, &x, ar);
+        else if (!strcmp(op, "inv")) st = ctrl_sys_inv(&r, &x, ar);
+        else if (!strcmp(op, "mpower")) st = ctrl_sys_mpower(&r, &x, (int)scalar(args[1]), ar);
+        else if (!strcmp(op, "subsys")) {
+            ctrl_int nr, nc, *rows = idx_list(args[1], &nr, 1, ar), *cols = idx_list(args[2], &nc, 1, ar);
+            st = ctrl_sys_subsys(&r, &x, nr, rows, nc, cols, ar);
+        } else if (!strcmp(op, "order")) {
+            *res = mxCreateDoubleScalar((double)ctrl_sys_order(&x, ar));
+            return CTRL_OK;
+        } else if (!strcmp(op, "isproper")) {
+            *res = mxCreateLogicalScalar((mxLogical)(ctrl_sys_isproper(&x, ar) ? 1 : 0));
+            return CTRL_OK;
+        } else if (!strcmp(op, "freqresp")) {
+            ctrl_sys s;
+            ctrl_int nw = (ctrl_int)mxGetNumberOfElements(args[1]), i;
+            mwSize dims[3];
+            mxArray *H;
+            ctrl_cplx *h;
+            TRY(ctrl_sys_convert(&s, &x, CTRL_CLS_SS, ar));
+            dims[0] = (mwSize)s.ss.ny; dims[1] = (mwSize)s.ss.nu; dims[2] = (mwSize)nw;
+            H = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxCOMPLEX);
+            h = ctrl_arena_cplx(ar, s.ss.ny * s.ss.nu * nw);
+            if (!h) return CTRL_E_NOMEM;
+            st = ctrl_ss_freqresp(h, &s.ss, nw, dvals(args[1], "frequency vector"), ar);
+            if (st && st != CTRL_E_SINGULAR) return st;
+            for (i = 0; i < s.ss.ny * s.ss.nu * nw; ++i) {
+                mxGetComplexDoubles(H)[i].real = h[i].re;
+                mxGetComplexDoubles(H)[i].imag = h[i].im;
+            }
+            *res = H;
+            return CTRL_OK;
+        } else {
+            double tol = (nargs >= 2 && mxGetNumberOfElements(args[1]) > 0) ? scalar(args[1]) : -1.0;
+            r.cls = x.cls;
+            if (!strcmp(op, "sminreal")) {
+                if (x.cls != CTRL_CLS_SS) return CTRL_E_ARG;
+                st = ctrl_ss_sminreal(&r.ss, &x.ss, ar);
+            } else if (x.cls == CTRL_CLS_SS) st = ctrl_ss_minreal(&r.ss, &x.ss, tol, ar);
+            else if (x.cls == CTRL_CLS_TF) st = ctrl_tf_minreal(&r.tf, &x.tf, tol, ar);
+            else st = ctrl_zpk_minreal(&r.zpk, &x.zpk, tol, ar);
+        }
+        if (st) return st;
+        *res = write_sys(&r);
+        return CTRL_OK;
+    }
+    /* ---- binary (ss/tf/zpk/numeric) ---- */
+    if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "operation '%s' needs two models", op);
+    TRY(read_obj(args[1], &b, ar));
+    {
+        ctrl_sys x, y, r;
+        ctrl_class hint = (a.kind == 1 ? a.s.cls : CTRL_CLS_TF);
+        if (b.kind == 1 && (a.kind != 1 || b.s.cls > hint)) hint = b.s.cls;
+        TRY(to_sys(&x, &a, hint, ar));
+        TRY(to_sys(&y, &b, hint, ar));
+        if (!strcmp(op, "plus")) st = ctrl_sys_plus(&r, &x, &y, ar);
+        else if (!strcmp(op, "minus")) st = ctrl_sys_minus(&r, &x, &y, ar);
+        else if (!strcmp(op, "mtimes")) st = ctrl_sys_mtimes(&r, &x, &y, ar);
+        else if (!strcmp(op, "horzcat")) st = ctrl_sys_horzcat(&r, &x, &y, ar);
+        else if (!strcmp(op, "vertcat")) st = ctrl_sys_vertcat(&r, &x, &y, ar);
+        else if (!strcmp(op, "append")) st = ctrl_sys_append(&r, &x, &y, ar);
+        else if (!strcmp(op, "series") && nargs >= 4) {
+            /* series(a, b, outputs1, inputs2): ss only */
+            ctrl_sys sx, sy;
+            ctrl_int n1, n2, *o1 = idx_list(args[2], &n1, 1, ar), *i2 = idx_list(args[3], &n2, 1, ar);
+            if (!o1 || !i2) return CTRL_E_NOMEM;
+            if (n1 != n2) return CTRL_E_DIM;
+            TRY(ctrl_sys_convert(&sx, &x, CTRL_CLS_SS, ar));
+            TRY(ctrl_sys_convert(&sy, &y, CTRL_CLS_SS, ar));
+            r.cls = CTRL_CLS_SS;
+            st = ctrl_ss_series(&r.ss, &sx.ss, &sy.ss, n1, o1, i2, ar);
+        } else if (!strcmp(op, "parallel") && nargs >= 6) {
+            /* parallel(a, b, in1, in2, out1, out2): ss only */
+            ctrl_sys sx, sy;
+            ctrl_int na, nb, nc, nd;
+            ctrl_int *i1 = idx_list(args[2], &na, 1, ar), *i2 = idx_list(args[3], &nb, 1, ar);
+            ctrl_int *o1 = idx_list(args[4], &nc, 1, ar), *o2 = idx_list(args[5], &nd, 1, ar);
+            if (!i1 || !i2 || !o1 || !o2) return CTRL_E_NOMEM;
+            if (na != nb || nc != nd) return CTRL_E_DIM;
+            TRY(ctrl_sys_convert(&sx, &x, CTRL_CLS_SS, ar));
+            TRY(ctrl_sys_convert(&sy, &y, CTRL_CLS_SS, ar));
+            r.cls = CTRL_CLS_SS;
+            st = ctrl_ss_parallel(&r.ss, &sx.ss, &sy.ss, na, i1, i2, nc, o1, o2, ar);
+        }
+        else if (!strcmp(op, "series")) st = ctrl_sys_series(&r, &x, &y, ar);
+        else if (!strcmp(op, "parallel")) st = ctrl_sys_parallel(&r, &x, &y, ar);
+        else if (!strcmp(op, "feedback")) {
+            if (nargs >= 4) {
+                /* index form: ss only */
+                ctrl_sys sx, sy;
+                ctrl_int nfi, nfo, *fi = idx_list(args[2], &nfi, 1, ar), *fo = idx_list(args[3], &nfo, 1, ar);
+                TRY(ctrl_sys_convert(&sx, &x, CTRL_CLS_SS, ar));
+                TRY(ctrl_sys_convert(&sy, &y, CTRL_CLS_SS, ar));
+                r.cls = CTRL_CLS_SS;
+                st = ctrl_ss_feedback(&r.ss, &sx.ss, &sy.ss, nfi, fi, nfo, fo,
+                                      nargs >= 5 ? scalar(args[4]) : -1.0, ar);
+            } else {
+                st = ctrl_sys_feedback(&r, &x, &y, nargs >= 3 ? scalar(args[2]) : -1.0, ar);
+            }
+        } else if (!strcmp(op, "lft")) {
+            ctrl_sys sx, sy;
+            TRY(ctrl_sys_convert(&sx, &x, CTRL_CLS_SS, ar));
+            TRY(ctrl_sys_convert(&sy, &y, CTRL_CLS_SS, ar));
+            r.cls = CTRL_CLS_SS;
+            st = ctrl_ss_lft(&r.ss, &sx.ss, &sy.ss, nargs >= 4 ? (ctrl_int)scalar(args[2]) : -1,
+                             nargs >= 4 ? (ctrl_int)scalar(args[3]) : -1, ar);
+        } else {
+            mexErrMsgIdAndTxt("ctrl:op", "unknown operation '%s'", op);
+            return CTRL_E_ARG;
+        }
+        if (st) return st;
+        *res = write_sys(&r);
+        return CTRL_OK;
+    }
+}
+
+void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
+{
+    char op[64];
+    size_t size = (size_t)1 << 22;
+    int st = CTRL_E_NOMEM;
+    (void)nlhs;
+    if (nrhs < 1 || !mxIsChar(prhs[0]))
+        mexErrMsgIdAndTxt("ctrl:arg", "usage: R = ctrl_mex(op, args...)");
+    mxGetString(prhs[0], op, sizeof op);
+    while (st == CTRL_E_NOMEM && size <= ((size_t)1 << 30)) {
+        void *buf = mxMalloc(size);
+        ctrl_arena ar;
+        mxArray *res = NULL;
+        ctrl_arena_init(&ar, buf, size);
+        st = run(op, nrhs, prhs, &res, &ar);
+        mxFree(buf);
+        if (st == CTRL_OK) { plhs[0] = res; return; }
+        if (res) mxDestroyArray(res);
+        size *= 4;
+    }
+    fail(st, op);
+}

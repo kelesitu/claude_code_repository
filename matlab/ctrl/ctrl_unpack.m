@@ -1,0 +1,107 @@
+function x = ctrl_unpack(s, reg)
+%CTRL_UNPACK  ctrl_mex data -> MATLAB model.
+%
+%   x = ctrl_unpack(s)        numeric, ss, tf, zpk data
+%   x = ctrl_unpack(s, reg)   also genss/uss data; reg is the block registry
+%                             used when the operands were packed (names and
+%                             block objects)
+%
+%   genss/uss data (M, blocks with offsets) are rebuilt as
+%   lft(M', blkdiag(blocks)), where M' folds the offsets back into M, so
+%   that getValue / NominalValue and the block values are those of the C
+%   result. The state order is that of M.
+
+if ~isstruct(s)
+    x = s;
+    return;
+end
+switch s.cls
+    case 'ss'
+        x = unpack_ss(s);
+    case 'tf'
+        x = tf(s.num, s.den, s.Ts);
+    case 'zpk'
+        x = zpk(s.z, s.p, s.k, s.Ts);
+    case {'genss', 'uss'}
+        if nargin < 2
+            error('ctrl:arg', 'the block registry is needed to rebuild %s', s.cls);
+        end
+        x = unpack_lft(s, reg);
+    otherwise
+        error('ctrl:arg', 'unknown data class %s', s.cls);
+end
+end
+
+function x = unpack_ss(s)
+if isempty(s.E)
+    x = ss(s.A, s.B, s.C, s.D, s.Ts);
+else
+    x = dss(s.A, s.B, s.C, s.D, s.E, s.Ts);
+end
+end
+
+function x = unpack_lft(s, reg)
+M = unpack_ss(s.M);
+nocc = numel(s.occ);
+if nocc == 0
+    x = M;
+else
+    blocks = cell(1, nocc);
+    O = zeros(0, 0);
+    NW = 0;
+    NZ = 0;
+    anyoff = false;
+    for q = 1:nocc
+        b = s.blk(s.occ(q));
+        blocks{q} = make_block(b, reg);
+        if isempty(b.offset)
+            off = zeros(b.ny, b.nu);
+        else
+            off = b.offset;
+            anyoff = anyoff || any(off(:) ~= 0);
+        end
+        O = blkdiag(O, off);
+        NW = NW + b.ny;
+        NZ = NZ + b.nu;
+    end
+    if anyoff
+        % w = (value - offset) z  ->  w = w' - O z with w' = value z
+        K = ss([-O, eye(NW); eye(NZ), zeros(NZ, NW)]);
+        M = lft(M, K, NW, NZ);
+    end
+    x = lft(M, blkdiag(blocks{:}), NW, NZ);
+end
+if s.kind == 2 && ~isa(x, 'genss')
+    x = genss(x);
+elseif s.kind == 1 && isa(x, 'ss')
+    x = uss(x);
+end
+end
+
+function blk = make_block(b, reg)
+name = reg.names{b.id};
+obj = reg.objs{b.id};
+switch b.type
+    case 1
+        if isa(obj, 'tunableGain')
+            blk = obj;
+        else
+            blk = tunableGain(name, b.ny, b.nu);
+        end
+        blk.Gain.Value = b.value;
+    case 2
+        if isa(obj, 'AnalysisPoint')
+            blk = obj;
+        else
+            blk = AnalysisPoint(name, b.ny);
+        end
+    case 3
+        if isa(obj, 'ultidyn')
+            blk = obj;
+        else
+            blk = ultidyn(name, [b.ny b.nu]);
+        end
+    otherwise
+        error('ctrl:unsupported', 'block type %d cannot be rebuilt', b.type);
+end
+end
