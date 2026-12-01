@@ -7,7 +7,8 @@
  *   ss : cls='ss',  A, B, C, D, E ([] = explicit), Ts
  *   tf : cls='tf',  num, den (ny-by-nu cells of row vectors), Ts
  *   zpk: cls='zpk', z, p (cells of column vectors), k, Ts
- *   lft: cls='genss'|'uss', M (ss struct), blk (struct array: type, id,
+ *   lft: cls='genss'|'uss' (or a lone block: 'tunableGain', 'AnalysisPoint',
+ *        'ultidyn', 'realp'), M (ss struct), blk (struct array: type, id,
  *        ny, nu, value, offset), occ (1-based block index per occurrence),
  *        kind
  * Numeric arrays are static gains. Results come back in the same form;
@@ -237,7 +238,11 @@ static int read_obj(const mxArray *a, obj *o, ctrl_arena *ar)
     if (!strcmp(cls, "ss")) { o->kind = 1; o->s.cls = CTRL_CLS_SS; return read_ss(a, &o->s.ss, ar); }
     if (!strcmp(cls, "tf")) { o->kind = 1; o->s.cls = CTRL_CLS_TF; return read_tf(a, &o->s.tf, ar); }
     if (!strcmp(cls, "zpk")) { o->kind = 1; o->s.cls = CTRL_CLS_ZPK; return read_zpk(a, &o->s.zpk, ar); }
-    if (!strcmp(cls, "genss") || !strcmp(cls, "uss")) { o->kind = 2; return read_lft(a, &o->l, ar); }
+    if (!strcmp(cls, "genss") || !strcmp(cls, "uss") || !strcmp(cls, "tunableGain") ||
+        !strcmp(cls, "AnalysisPoint") || !strcmp(cls, "ultidyn") || !strcmp(cls, "realp")) {
+        o->kind = 2;                    /* lone blocks are LFT data too */
+        return read_lft(a, &o->l, ar);
+    }
     mexErrMsgIdAndTxt("ctrl:arg", "unknown model class '%s'", cls);
     return CTRL_E_ARG;
 }

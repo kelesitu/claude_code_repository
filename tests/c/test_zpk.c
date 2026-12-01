@@ -71,6 +71,16 @@ int main(void)
         check_siso("complex pair, real zero", z, 1, p + 2, 2, 1.5, 2, &ar);
         check_siso("complex pair, complex zeros", z + 2, 2, p + 2, 2, 1.5, 2, &ar);
     }
+    {   /* first-fit by magnitude strands a complex zero pair (N4 finding):
+         * poles c(0.29), c(0.52), r(0.85); zeros r(0.36), c(1.77), c(5.7) */
+        ctrl_cplx p[5], z[5];
+        p[0] = cx(0.2676, 0.1141); p[1] = cx(0.2676, -0.1141);
+        p[2] = cx(-0.3218, 0.4091); p[3] = cx(-0.3218, -0.4091); p[4] = cx(-0.8511, 0);
+        z[0] = cx(0.3586, 0); z[1] = cx(-1.3332, 1.1629); z[2] = cx(-1.3332, -1.1629);
+        z[3] = cx(3.5704, 4.4400); z[4] = cx(3.5704, -4.4400);
+        check_siso("stranded complex zero pair", z, 5, p, 5, -0.022, 5, &ar);
+        check_siso("stranded, strictly proper", z, 3, p, 5, 0.7, 5, &ar);
+    }
     {   /* complex zeros on two real poles -> real-pair section */
         ctrl_cplx z[2], p[4];
         z[0] = cx(-2, 1); z[1] = cx(-2, -1);

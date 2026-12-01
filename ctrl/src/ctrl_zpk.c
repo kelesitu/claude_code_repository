@@ -243,7 +243,7 @@ static int zpk_siso(ctrl_ss *out, const ctrl_zpk *h, ctrl_int e, ctrl_arena *ar)
     zsec *secs;
     double k = h->k[e], nb, nc, c, sc, prodD;
     size_t mark;
-    int st = CTRL_OK;
+    int st = CTRL_OK, pass;
 
     if (k == 0.0) return ctrl_ss_alloc(out, 0, 1, 1, h->Ts, ar);   /* D = 0 */
     if (nzv > npv) return CTRL_E_NOTIMPL;
@@ -266,6 +266,8 @@ static int zpk_siso(ctrl_ss *out, const ctrl_zpk *h, ctrl_int e, ctrl_arena *ar)
     mz = entities(zv, nzv, ze, used);
     sort_ents(pe, mp);
     sort_ents(ze, mz);
+    pass = 0;
+retry:
     for (i = 0; i < mp; ++i) {
         cap[i] = pe[i].cplx ? 2 : 1;
         partner[i] = -1;
@@ -300,7 +302,26 @@ static int zpk_siso(ctrl_ss *out, const ctrl_zpk *h, ctrl_int e, ctrl_arena *ar)
             if (j == K) order[K++] = i;
             placed = 1;
         }
-        if (!placed) { ctrl_arena_release(ar, mark); return CTRL_E_NOTIMPL; }
+        if (!placed) {
+            /* First-fit by magnitude can strand a complex zero pair (e.g. a
+             * complex pole already holding a real zero and a lone real pole
+             * left). Fallback: place complex zero pairs first, then real
+             * zeros; this always fits when nz <= np. The realization is
+             * valid (order np, same I/O); MATLAB's exact section choice for
+             * this situation is still to be confirmed with reference data. */
+            if (pass == 0) {
+                zent t;
+                ctrl_int a2, b2;
+                for (a2 = 1; a2 < mz; ++a2)          /* stable: complex first */
+                    for (b2 = a2; b2 > 0 && ze[b2].cplx && !ze[b2 - 1].cplx; --b2) {
+                        t = ze[b2]; ze[b2] = ze[b2 - 1]; ze[b2 - 1] = t;
+                    }
+                pass = 1;
+                goto retry;
+            }
+            ctrl_arena_release(ar, mark);
+            return CTRL_E_NOTIMPL;
+        }
     }
     /* section sequence: zeroed sections in order, then the rest (sorted) */
     n = 0;

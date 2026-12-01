@@ -42,11 +42,14 @@ if ~isequal(size(out), [ny nu])
     return;
 end
 isl = isstruct(Rs) && isfield(Rs, 'M');
+blockcls = {'tunableGain', 'AnalysisPoint', 'ultidyn'};
 switch cm
     case 'genss'
         ref = getValue(out);
     case 'uss'
         ref = out.NominalValue;
+    case blockcls
+        ref = ss(getValue(out));
     otherwise
         ref = out;
 end
@@ -93,6 +96,21 @@ end
 switch cm
     case 'ss'
         info = joininfo(info, realiz(ref, val));
+    case blockcls
+        nc = reg.names{Rs.blk(1).id};
+        if ~strcmp(out.Name, nc)
+            status = 'FAIL';
+            detail = sprintf('blok adi %s / C %s', out.Name, nc);
+            return;
+        end
+        if strcmp(cm, 'AnalysisPoint')
+            [ok, detail] = aploc(out, reg.objs{Rs.blk(1).id});
+            if ~ok
+                status = 'FAIL';
+                return;
+            end
+        end
+        info = joininfo(info, realiz(ref, val));
     case {'genss', 'uss'}
         nm = sort(fieldnames(out.Blocks));
         if isempty(Rs.blk)
@@ -106,6 +124,16 @@ switch cm
             status = 'FAIL';
             detail = sprintf('bloklar {%s} / C {%s}', strjoin(nm, ','), strjoin(nc, ','));
             return;
+        end
+        for i = 1:numel(nm)
+            b = out.Blocks.(nm{i});
+            if isa(b, 'AnalysisPoint')
+                [ok, detail] = aploc(b, reg.objs{find(strcmp(reg.names, nm{i}), 1)});
+                if ~ok
+                    status = 'FAIL';
+                    return;
+                end
+            end
         end
         info = joininfo(info, realiz(ss(ref), val));
     case 'tf'
@@ -148,6 +176,25 @@ end
 end
 
 % ----------------------------------------------------------------------
+function [ok, detail] = aploc(b, obj)
+% Location of a MATLAB AnalysisPoint versus the registry entry
+ok = true;
+detail = '';
+if isa(obj, 'AnalysisPoint')
+    loc = obj.Location;
+elseif isstruct(obj) && isfield(obj, 'Location')
+    loc = obj.Location;
+else
+    return;
+end
+a = reshape(cellstr(b.Location), 1, []);
+c = reshape(cellstr(loc), 1, []);
+if ~isequal(a, c)
+    ok = false;
+    detail = sprintf('AP konumlari {%s} / C {%s}', strjoin(a, ','), strjoin(c, ','));
+end
+end
+
 function c = cls(Rs)
 if isstruct(Rs)
     c = Rs.cls;

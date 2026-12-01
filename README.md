@@ -48,6 +48,18 @@ MATLAB'ı açın ve depo kök klasörüne geçin.
 
 `n0_rapor.txt`, `matlab/ref/out/` klasörünü ve `n4_rapor.txt` dosyasını geri gönderin (ör. `dev` dalına ekleyerek).
 
+4. **N4 sonrası ek tur.** Ek referans kategorisi (`extra`) ve düzeltmelerden sonra N4'ün tekrarı:
+
+   ```matlab
+   delete(gcp('nocreate'))
+   addpath matlab/ref matlab/ctrl matlab/n4
+   ip_ref_run('extra')
+   ctrl_build
+   ip_n4_run('Parallel', true)
+   ```
+
+   Geri gönderilecekler: `matlab/ref/out/ref_extra.mat`, `matlab/ref/out/ref_ozet.txt`, `matlab/n4/out/n4_rapor.txt`, `matlab/n4/out/n4_sonuc.mat`.
+
 ### Kütüphaneyi MATLAB'dan kullanmak (deneme)
 
 ```matlab

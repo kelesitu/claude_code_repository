@@ -17,12 +17,12 @@ D = [zeros(ny, nu), eye(ny); eye(nu), zeros(nu, ny)];
 M = struct('cls', 'ss', 'A', zeros(0, 0), 'B', zeros(0, nu + ny), ...
     'C', zeros(ny + nu, 0), 'D', D, 'E', [], 'Ts', Ts);
 blk = struct('type', type, 'id', id, 'ny', ny, 'nu', nu, 'value', value, 'offset', []);
+names = {'tunableGain', 'AnalysisPoint', 'ultidyn', 'realp'};
+cls = names{type};          % MATLAB class of the lone block
 if type == 3
-    cls = 'uss';
-    kind = 1;
+    kind = 1;               % operations on it give uss
 else
-    cls = 'genss';
-    kind = 2;
+    kind = 2;               % ... or genss
 end
 s = struct('cls', cls, 'M', M, 'blk', {blk}, 'occ', 1, 'kind', kind);
 end

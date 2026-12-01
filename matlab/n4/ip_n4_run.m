@@ -32,7 +32,7 @@ if ~exist(outdir, 'dir')
 end
 
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
-    'sizes', 'names', 'descriptor', 'realize'};
+    'sizes', 'names', 'descriptor', 'realize', 'extra'};
 opts = struct('Parallel', false, 'Stress', true, 'Timing', true, 'Build', false, ...
     'StressRep', 20);
 optnames = fieldnames(opts);

@@ -4,8 +4,8 @@ function [P, nv, in_src, out_src, reg, vin, zout] = ctrl_connect_plan(a, reg)
 %
 %   [P, nv, in_src, out_src, reg, vin, zout] = ctrl_connect_plan(args, reg)
 %
-%   P       : packed blocks (ctrl_pack), plus one AnalysisPoint block per
-%             name in APs
+%   P       : packed blocks (ctrl_pack), plus one AnalysisPoint block
+%             'AnalysisPoints_' holding every location in APs (as MATLAB)
 %   nv      : number of external inputs (numel(vin))
 %   in_src  : for every block input channel (blocks in order), 0-based
 %             source: j >= 0 block output channel j, -2-k external input
@@ -45,23 +45,27 @@ universe = unique([ins{:}, outs{:}]);
 universe = universe(~strcmp(universe, ''));
 
 if numel(rest) == 3
+    % MATLAB puts all locations into one AnalysisPoint block named
+    % 'AnalysisPoints_', locations in sorted order (R2019b reference data)
     Ts = blocks{1}.Ts;
-    aps = row(rest{3});
+    aps = unique(row(rest{3}));
+    locs = {};
     for i = 1:numel(aps)
         sig = expand(aps{i}, universe);
         if isempty(sig)
             error('ctrl:arg', 'connect: unknown analysis point location "%s"', aps{i});
         end
-        for k = 1:numel(outs)
-            hit = ismember(outs{k}, sig);
-            outs{k}(hit) = strcat(outs{k}(hit), '#ap');
-        end
-        [id, reg] = ctrl_reg(reg, aps{i}, []);
-        n = numel(sig);
-        P{end+1} = ctrl_lftblock(2, id, eye(n), Ts); %#ok<AGROW>
-        ins{end+1} = strcat(sig, '#ap'); %#ok<AGROW>
-        outs{end+1} = sig; %#ok<AGROW>
+        locs = [locs, sig]; %#ok<AGROW>
     end
+    for k = 1:numel(outs)
+        hit = ismember(outs{k}, locs);
+        outs{k}(hit) = strcat(outs{k}(hit), '#ap');
+    end
+    [id, reg] = ctrl_reg(reg, 'AnalysisPoints_', struct('Location', {locs}));
+    n = numel(locs);
+    P{end+1} = ctrl_lftblock(2, id, eye(n), Ts);
+    ins{end+1} = strcat(locs, '#ap');
+    outs{end+1} = locs;
 end
 
 vin = expand_all(row(rest{1}), universe);

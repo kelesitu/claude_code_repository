@@ -27,6 +27,14 @@ switch s.cls
             error('ctrl:arg', 'the block registry is needed to rebuild %s', s.cls);
         end
         x = unpack_lft(s, reg);
+    case {'tunableGain', 'AnalysisPoint', 'ultidyn'}
+        if nargin < 2
+            error('ctrl:arg', 'the block registry is needed to rebuild %s', s.cls);
+        end
+        x = make_block(s.blk(1), reg);
+        if s.M.Ts ~= 0
+            x.Ts = s.M.Ts;
+        end
     otherwise
         error('ctrl:arg', 'unknown data class %s', s.cls);
 end
@@ -94,6 +102,9 @@ switch b.type
             blk = obj;
         else
             blk = AnalysisPoint(name, b.ny);
+            if isstruct(obj) && isfield(obj, 'Location')
+                blk.Location = obj.Location;
+            end
         end
     case 3
         if isa(obj, 'ultidyn')
