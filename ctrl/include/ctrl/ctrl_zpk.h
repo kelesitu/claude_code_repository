@@ -9,6 +9,7 @@
 
 #include "ctrl/ctrl.h"
 #include "ctrl/ctrl_ss.h"
+#include "ctrl/ctrl_tf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,6 +31,9 @@ int ctrl_zpk_create(ctrl_zpk *h, ctrl_int ny, ctrl_int nu,
                     const ctrl_int *np, const ctrl_cplx *p,
                     const double *k, double Ts, ctrl_arena *ar);
 
+/* tf(sys): num = k*poly(z), den = poly(p) for every entry */
+int ctrl_zpk_to_tf(ctrl_tf *g, const ctrl_zpk *h, ctrl_arena *ar);
+
 /* 1 if some entry with nonzero gain has more zeros than poles */
 int ctrl_zpk_is_improper(const ctrl_zpk *h);
 
@@ -41,7 +45,8 @@ int ctrl_zpk_is_improper(const ctrl_zpk *h);
  *    of a column that share an identical pole set share states (same
  *    order as MATLAB, same I/O behaviour) but MATLAB's state scaling for
  *    such groups is not reproduced yet.
- *  - Improper models: CTRL_E_NOTIMPL for now. */
+ *  - Improper models: descriptor model with MATLAB's order and I/O
+ *    (through the tf form). */
 int ctrl_zpk_to_ss(ctrl_ss *out, const ctrl_zpk *h, ctrl_arena *ar);
 
 #ifdef __cplusplus

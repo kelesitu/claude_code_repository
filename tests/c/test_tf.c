@@ -38,7 +38,26 @@ static void test_storage(ctrl_arena *ar)
         L = ctrl_tf_entry(&g, 0, 0, &n, &d);
         CHECK(L == 4 && d[0] == 0 && d[1] == 0 && d[2] == 1 && d[3] == 2, "pad den of improper tf");
         CHECK(ctrl_tf_is_improper(&g), "improper detected");
-        CHECK(ctrl_tf_order(&g) == -1, "order of improper not computed yet");
+        CHECK(ctrl_tf_order(&g) == 4, "order of improper tf (MATLAB: 4)");
+        {
+            ctrl_ss s; ctrl_cplx z, H; int t;
+            OK(ctrl_tf_to_ss(&s, &g, ar));
+            CHECK(s.nx == 4 && s.E != NULL, "improper -> descriptor of order 4");
+            for (t = 0; t < 3; ++t) {
+                double w = 0.4 + t, re, im, dre, dim, den;
+                z.re = 0.1; z.im = w;
+                ctrl_ss_evalfr(&H, &s, z, ar);
+                /* (s^3+2s^2+3s+4)/(s+2) at s = 0.1 + jw */
+                {
+                    double sr = 0.1, si = w, s2r = sr*sr - si*si, s2i = 2*sr*si,
+                           s3r = s2r*sr - s2i*si, s3i = s2r*si + s2i*sr;
+                    re = s3r + 2*s2r + 3*sr + 4; im = s3i + 2*s2i + 3*si;
+                    dre = sr + 2; dim = si; den = dre*dre + dim*dim;
+                    CHECK(fabs(H.re - (re*dre + im*dim)/den) < 1e-10 &&
+                          fabs(H.im - (im*dre - re*dim)/den) < 1e-10, "improper I/O");
+                }
+            }
+        }
     }
     /* zero numerator: tf(0,[1 1]) -> num [0 0] */
     {

@@ -204,17 +204,38 @@ static int choose(const ctrl_tf *g, ctrl_int *order, ctrl_arena *ar)
     return 0;
 }
 
+static int split_improper(const ctrl_tf *g, ctrl_tf *gp, double **poly, ctrl_int *rmax_out,
+                          ctrl_int *rcol, ctrl_arena *ar);
+
+ctrl_int ctrl_tf_order_ar(const ctrl_tf *g, ctrl_arena *ar)
+{
+    ctrl_int order = -1, j, extra = 0, rmax;
+    size_t mark = ctrl_arena_mark(ar);
+    if (!ctrl_tf_is_improper(g)) {
+        if (choose(g, &order, ar) < 0) order = -1;
+    } else {
+        ctrl_tf gp;
+        double *poly;
+        ctrl_int *rcol = ctrl_arena_ints(ar, g->nu);
+        if (rcol && split_improper(g, &gp, &poly, &rmax, rcol, ar) == CTRL_OK &&
+            choose(&gp, &order, ar) >= 0) {
+            for (j = 0; j < g->nu; ++j) if (rcol[j] > 0) extra += rcol[j] + 1;
+            order += extra;
+        } else {
+            order = -1;
+        }
+    }
+    ctrl_arena_release(ar, mark);
+    return order;
+}
+
 ctrl_int ctrl_tf_order(const ctrl_tf *g)
 {
-    /* order without an arena: grouping needs scratch; use a small local
-     * buffer on the stack for typical sizes, else report -1 */
-    unsigned char buf[16384];
+    /* convenience: scratch from a local buffer (typical model sizes) */
+    unsigned char buf[32768];
     ctrl_arena ar;
-    ctrl_int order = -1;
-    if (ctrl_tf_is_improper(g)) return -1;
     ctrl_arena_init(&ar, buf, sizeof buf);
-    if (choose(g, &order, &ar) < 0) return -1;
-    return order;
+    return ctrl_tf_order_ar(g, &ar);
 }
 
 /* ======================================================================
@@ -344,12 +365,11 @@ static int build_block(ctrl_ss *out, const ctrl_tf *g, ctrl_int nm,
     return CTRL_OK;
 }
 
-int ctrl_tf_to_ss(ctrl_ss *out, const ctrl_tf *g, ctrl_arena *ar)
+static int tf_to_ss_proper(ctrl_ss *out, const ctrl_tf *g, ctrl_arena *ar)
 {
     ctrl_int order, j, i, q, nrows, ncols, *grp, *mi, *mj, off = 0, s, ng;
     int rowwise, st = CTRL_OK, tr;
     size_t mark;
-    if (ctrl_tf_is_improper(g)) return CTRL_E_NOTIMPL;
     rowwise = choose(g, &order, ar);
     if (rowwise < 0) return CTRL_E_NOMEM;
     CTRL_TRY(ctrl_ss_alloc(out, order, g->ny, g->nu, g->Ts, ar));
@@ -382,4 +402,137 @@ int ctrl_tf_to_ss(ctrl_ss *out, const ctrl_tf *g, ctrl_arena *ar)
     }
     ctrl_arena_release(ar, mark);
     return st;
+}
+
+/* ======================================================================
+ * improper models: proper part + polynomial part (descriptor chains)
+ *
+ * MATLAB's state count for an improper tf is (order of the proper part) +
+ * sum over columns of (highest polynomial degree in the column + 1); the
+ * polynomial part of a column is realized here by one nilpotent chain of
+ * that length (E = shift, A = I). The realization itself is not MATLAB's
+ * (only class, size, order and I/O are required for descriptor results).
+ * ==================================================================== */
+
+/* gp: proper part (remainders r/den of improper entries, other entries
+ * unchanged); poly: ny*nu*(rmax+1) polynomial coefficients, entry k holds
+ * P_m (coefficient of s^m) at poly[k*(rmax+1) + m], m = 0..rmax;
+ * rcol[j]: highest polynomial degree in column j (0 if none). */
+static int split_improper(const ctrl_tf *g, ctrl_tf *gp, double **poly, ctrl_int *rmax_out,
+                          ctrl_int *rcol, ctrl_arena *ar)
+{
+    ctrl_int ne = g->ny * g->nu, k, rmax = 0, tot = 0, m, i, j;
+    ctrl_int *nl, *dl;
+    double *nc, *dc, *P, *rem;
+    for (k = 0; k < ne; ++k) {
+        const double *n = g->num + g->off[k], *d = g->den + g->off[k];
+        ctrl_int L = g->len[k], fn = first_nz(n, L), fd = first_nz(d, L);
+        if (!num_is_zero(n, L) && fn < fd && fd - fn > rmax) rmax = fd - fn;
+        tot += L;
+    }
+    nl = ctrl_arena_ints(ar, ne);
+    dl = ctrl_arena_ints(ar, ne);
+    nc = ctrl_arena_doubles(ar, tot);
+    dc = ctrl_arena_doubles(ar, tot);
+    P = ctrl_arena_doubles(ar, ne * (rmax + 1));
+    rem = ctrl_arena_doubles(ar, tot > 0 ? tot : 1);
+    if (!nl || !dl || !nc || !dc || !P || !rem) return CTRL_E_NOMEM;
+    memset(P, 0, (size_t)(ne * (rmax + 1)) * sizeof(double));
+    for (j = 0; j < g->nu; ++j) rcol[j] = 0;
+    {
+        ctrl_int pn = 0, pd = 0;
+        for (j = 0; j < g->nu; ++j)
+            for (i = 0; i < g->ny; ++i) {
+                k = i + j * g->ny;
+                {
+                    const double *n = g->num + g->off[k], *d = g->den + g->off[k];
+                    ctrl_int L = g->len[k], fn = first_nz(n, L), fd = first_nz(d, L);
+                    ctrl_int a = L - fn, b = L - fd, r = fd - fn, t2;
+                    if (num_is_zero(n, L) || r <= 0) {
+                        nl[k] = L; dl[k] = L;
+                        memcpy(nc + pn, n, (size_t)L * sizeof(double));
+                        memcpy(dc + pd, d, (size_t)L * sizeof(double));
+                        pn += L; pd += L;
+                        continue;
+                    }
+                    /* long division of n(fn..) by d(fd..) */
+                    memcpy(rem, n + fn, (size_t)a * sizeof(double));
+                    for (m = 0; m <= r; ++m) {
+                        double qm = rem[m] / d[fd];
+                        for (t2 = 0; t2 < b; ++t2) rem[m + t2] -= qm * d[fd + t2];
+                        P[k * (rmax + 1) + (r - m)] = qm;      /* coefficient of s^(r-m) */
+                    }
+                    if (r > rcol[j]) rcol[j] = r;
+                    /* proper part: remainder (degree < deg den) over den */
+                    if (b > 1) {
+                        nl[k] = b - 1;
+                        memcpy(nc + pn, rem + (a - (b - 1)), (size_t)(b - 1) * sizeof(double));
+                    } else {
+                        nl[k] = 1;
+                        nc[pn] = 0.0;
+                    }
+                    dl[k] = b;
+                    memcpy(dc + pd, d + fd, (size_t)b * sizeof(double));
+                    pn += nl[k]; pd += dl[k];
+                }
+            }
+    }
+    *poly = P;
+    *rmax_out = rmax;
+    return ctrl_tf_create(gp, g->ny, g->nu, nl, nc, dl, dc, g->Ts, ar);
+}
+
+int ctrl_tf_to_ss(ctrl_ss *out, const ctrl_tf *g, ctrl_arena *ar)
+{
+    ctrl_tf gp;
+    ctrl_ss sp;
+    double *P;
+    ctrl_int *rcol, rmax, extra = 0, j, i, m, N, np, off;
+    size_t mark;
+    int st;
+    if (!ctrl_tf_is_improper(g)) return tf_to_ss_proper(out, g, ar);
+    /* sizes first, so the result is allocated below the scratch */
+    {
+        ctrl_int order = ctrl_tf_order_ar(g, ar);
+        if (order < 0) return CTRL_E_NOMEM;
+        CTRL_TRY(ctrl_ss_alloc_e(out, order, g->ny, g->nu, g->Ts, 1, ar));
+    }
+    mark = ctrl_arena_mark(ar);
+    rcol = ctrl_arena_ints(ar, g->nu);
+    if (!rcol) { ctrl_arena_release(ar, mark); return CTRL_E_NOMEM; }
+    st = split_improper(g, &gp, &P, &rmax, rcol, ar);
+    if (st == CTRL_OK) st = tf_to_ss_proper(&sp, &gp, ar);
+    if (st != CTRL_OK) { ctrl_arena_release(ar, mark); return st; }
+    N = out->nx;
+    np = sp.nx;
+    for (j = 0; j < g->nu; ++j) if (rcol[j] > 0) extra += rcol[j] + 1;
+    if (np + extra != N) { ctrl_arena_release(ar, mark); return CTRL_E_DIM; }
+    /* proper part: E = I */
+    for (j = 0; j < np; ++j) {
+        for (i = 0; i < np; ++i) out->A[i + j * N] = sp.A[i + j * np];
+        out->E[j + j * N] = 1.0;
+    }
+    for (j = 0; j < g->nu; ++j)
+        for (i = 0; i < np; ++i) out->B[i + j * N] = sp.B[i + j * np];
+    for (j = 0; j < np; ++j)
+        for (i = 0; i < g->ny; ++i) out->C[i + j * g->ny] = sp.C[i + j * g->ny];
+    memcpy(out->D, sp.D, (size_t)(g->ny * g->nu) * sizeof(double));
+    /* polynomial chains, one per column with an improper entry */
+    off = np;
+    for (j = 0; j < g->nu; ++j) {
+        ctrl_int L = rcol[j] + 1;
+        for (i = 0; i < g->ny; ++i) out->D[i + j * g->ny] += P[(i + j * g->ny) * (rmax + 1)];
+        if (rcol[j] == 0) continue;
+        for (m = 0; m < L; ++m) {
+            out->A[(off + m) + (off + m) * N] = 1.0;
+            if (m + 1 < L) out->E[(off + m) + (off + m + 1) * N] = 1.0;
+        }
+        out->B[(off + L - 1) + j * N] = 1.0;
+        for (i = 0; i < g->ny; ++i)
+            for (m = 1; m <= rcol[j]; ++m)
+                out->C[i + (off + L - 1 - m) * g->ny] = -P[(i + j * g->ny) * (rmax + 1) + m];
+        off += L;
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
 }

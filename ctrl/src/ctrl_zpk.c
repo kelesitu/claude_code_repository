@@ -437,14 +437,71 @@ static void place(ctrl_ss *out, const ctrl_ss *b, ctrl_int off, const ctrl_int *
             out->D[rows[i] + cols[j] * out->ny] = b->D[i + j * b->ny];
 }
 
+int ctrl_zpk_to_tf(ctrl_tf *g, const ctrl_zpk *h, ctrl_arena *ar)
+{
+    /* tf(zpk): num = k*poly(z), den = poly(p) per entry */
+    ctrl_int ne = h->ny * h->nu, e, tn = 0, td = 0, mx = 0, pn = 0, pd = 0;
+    ctrl_int *nl, *dl;
+    double *nc, *dc;
+    ctrl_cplx *wk;
+    for (e = 0; e < ne; ++e) {
+        tn += h->nz[e] + 1; td += h->np[e] + 1;
+        if (h->nz[e] > mx) mx = h->nz[e];
+        if (h->np[e] > mx) mx = h->np[e];
+    }
+    nl = ctrl_arena_ints(ar, ne);
+    dl = ctrl_arena_ints(ar, ne);
+    nc = ctrl_arena_doubles(ar, tn);
+    dc = ctrl_arena_doubles(ar, td);
+    wk = ctrl_arena_cplx(ar, mx + 1);
+    if (!nl || !dl || !nc || !dc || !wk) return CTRL_E_NOMEM;
+    for (e = 0; e < ne; ++e) {
+        nl[e] = h->nz[e] + 1;
+        dl[e] = h->np[e] + 1;
+        poly_from_roots(h->z + h->zoff[e], h->nz[e], h->k[e], nc + pn, wk);
+        poly_from_roots(h->p + h->poff[e], h->np[e], 1.0, dc + pd, wk);
+        pn += nl[e]; pd += dl[e];
+    }
+    return ctrl_tf_create(g, h->ny, h->nu, nl, nc, dl, dc, h->Ts, ar);
+}
+
 int ctrl_zpk_to_ss(ctrl_ss *out, const ctrl_zpk *h, ctrl_arena *ar)
 {
     ctrl_int ny = h->ny, nu = h->nu, oc = 0, orow = 0, s, ng, l, q, r, off = 0;
     ctrl_int grp[256], rows[256], cols[256];
     int rows_common = 1, rowwise, st = CTRL_OK;
     size_t mark;
-    if (ctrl_zpk_is_improper(h)) return CTRL_E_NOTIMPL;
     if (ny > 256 || nu > 256) return CTRL_E_ARG;
+    if (ctrl_zpk_is_improper(h)) {
+        /* descriptor result: only order and I/O must match MATLAB, so go
+         * through the tf form (proper part + polynomial chains). The tf is
+         * built twice so that the result can be allocated below the
+         * scratch memory. */
+        ctrl_tf g;
+        ctrl_ss tmp;
+        ctrl_int order;
+        mark = ctrl_arena_mark(ar);
+        st = ctrl_zpk_to_tf(&g, h, ar);
+        order = (st == CTRL_OK) ? ctrl_tf_order_ar(&g, ar) : -1;
+        ctrl_arena_release(ar, mark);
+        if (order < 0) return st != CTRL_OK ? st : CTRL_E_NOMEM;
+        CTRL_TRY(ctrl_ss_alloc_e(out, order, ny, nu, h->Ts, 1, ar));
+        mark = ctrl_arena_mark(ar);
+        st = ctrl_zpk_to_tf(&g, h, ar);
+        if (st == CTRL_OK) st = ctrl_tf_to_ss(&tmp, &g, ar);
+        if (st == CTRL_OK && tmp.nx == order) {
+            ctrl_int n = order;
+            memcpy(out->A, tmp.A, (size_t)(n * n) * sizeof(double));
+            memcpy(out->E, tmp.E, (size_t)(n * n) * sizeof(double));
+            memcpy(out->B, tmp.B, (size_t)(n * nu) * sizeof(double));
+            memcpy(out->C, tmp.C, (size_t)(ny * n) * sizeof(double));
+            memcpy(out->D, tmp.D, (size_t)(ny * nu) * sizeof(double));
+        } else if (st == CTRL_OK) {
+            st = CTRL_E_DIM;
+        }
+        ctrl_arena_release(ar, mark);
+        return st;
+    }
     for (l = 0; l < nu; ++l) { if (line_groups(h, l, 0, grp, &s) < 0) return CTRL_E_ARG; oc += s; }
     for (l = 0; l < ny; ++l) {
         ng = line_groups(h, l, 1, grp, &s);

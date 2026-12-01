@@ -41,13 +41,18 @@ ctrl_int ctrl_tf_entry(const ctrl_tf *g, ctrl_int i, ctrl_int j,
 /* 1 if some entry has a numerator of higher degree than its denominator */
 int ctrl_tf_is_improper(const ctrl_tf *g);
 
-/* Number of states of MATLAB's realization (order(sys) for proper tf). */
+/* Number of states of MATLAB's realization (order(sys)), -1 on error.
+ * ctrl_tf_order uses a 32 KB stack buffer as scratch; ctrl_tf_order_ar
+ * takes the scratch from an arena (large models). */
 ctrl_int ctrl_tf_order(const ctrl_tf *g);
+ctrl_int ctrl_tf_order_ar(const ctrl_tf *g, ctrl_arena *ar);
 
 /* ss(sys): MATLAB R2019b realization, element-wise identical for proper
  * models (companion blocks per column - or per row when every row shares
  * one denominator and that gives fewer states - balanced by LAPACK dgebal
- * and a power-of-2 B/C shift). Improper models: CTRL_E_NOTIMPL for now. */
+ * and a power-of-2 B/C shift). Improper models give a descriptor model
+ * with MATLAB's order and I/O behaviour (proper part as above plus one
+ * nilpotent chain per column for the polynomial part). */
 int ctrl_tf_to_ss(ctrl_ss *out, const ctrl_tf *g, ctrl_arena *ar);
 
 #ifdef __cplusplus
