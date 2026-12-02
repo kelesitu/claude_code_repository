@@ -12,15 +12,73 @@ Bu dosyayı doldurmanın iki yolu var:
 
 | # | Fonksiyon | Çağrı biçimi | Girdi nesnesi | Zaman | Uygun olmayan girdi olabilir mi? | Kullandığınız çıktılar | Seçenek / tolerans | Frekans döngüsü içinde mi? | Not |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | 'tunableGain' | 'K = tunableGain('k', gain1_numeric);' | 'double' | her ikisi | evet | 'K' | - | - | 'connect' ile kullanabilmek için input ve output isimleri eklenebilir.  |
-| 2 | 'getLoopTransfer' |'L =  getLoopTransfer(T,{'inp1', 'inp2', 'inp3'}, -1);'| 'genss'|her ikisi|evet|'L'|-|-|-|
-| 3 | 'getIOTransfer' |'H =  getIOTransfer(T,{'inp1', 'inp2', 'inp3'}, {'out1', 'out2', 'out3'});'| 'genss'|her ikisi|evet|'H'|-|-|-|
-| 4 | `freqresp` | `H = freqresp(G, w)` | 'ss', 'tf', 'zpk', 'genss', 'dss' | her ikisi | evet | `H` | — | evet | `w` 200 veya daha fazla noktalı `logspace` veya tek nokta |
-| 5 |'getBlockValue'| 'val = getBlockValue(M,blockname)'|'genss','uss' | - | evet |'val'|-|-| şimdilik sadece scaler nümerik değer döndürelim|
-| 6 |'setBlockValue'| 'M = setBlockValue(M0,blockname,val)'|'genss','uss' | - | evet |'M'|-|-| modifiye edilmiş 'genss' nesnesi döndürülecek. |
-| 7 |'getValue'| 'blk = setValue(blk0,val)'|'ss', 'tf', 'zpk', 'genss', 'dss' | - | evet |'blk'|-|-| blk0 girdi tipi val ile modifiye edilmiş hali ile çıktı olarak döndürülecek.|
-| 8 | | | | | | | | | |
-| 9 | | | | | | | | | |
+| 1 | 'tunableGain' | |  |  |  |  | - | - | 'connect' ile kullanabilmek için input ve output isimleri eklenebilir.  |
+| 2 | 'getLoopTransfer' || ||||-|-|-|
+| 3 | 'getIOTransfer' || ||||-|-|-|
+| 4 | `freqresp` | |  |  |  |  | — |  | `w` 200 veya daha fazla noktalı `logspace` veya tek nokta |
+| 5 |'getBlockValue'| | | - |  ||-|-| |
+| 6 |'setBlockValue'| | | - |  ||-|-|  |
+| 7 |'getValue'| | | - |  ||-|-| |
+| 8 |'setValue' | | | | | | | | |
+| 9 | 'pade'| | | | | | | | |
+| 10 | 'tfdata'| | | | | | | | |
+| 11 | 'zpkdata'| | | | | | | | |
+| 12 | 'ssdata'| | | | | | | | |
+| 13 | 'isempty'| | | | | | | | |
+| 14 | 'isfinite'| | | | | | | | |
+| 15 | 'isreal'| | | | | | | | |
+| 16 | 'istable'| | | | | | | | |
+| 17 | 'order'| | | | | | | | |
+| 18 | 'size'| | | | | | | | |
+| 19 | 'permute'| | | | | | | | |
+| 20 | 'reshape'| | | | | | | | |
+| 21 | 'feedback'| | | | | | | | |
+| 22 | 'connect'| | | | | | | | |
+| 23 | 'sumblk'| | | | | | | | |
+| 24 | 'series'| | | | | | | | |
+| 25 | 'parallel'| | | | | | | | |
+| 26 | 'append'| | | | | | | | |
+| 27 | 'blkdiag'| | | | | | | | |
+| 28 | 'inv'| | | | | | | | |
+| 29 | 'lft'| | | | | | | | |
+| 30 | 'c2d'| | | | | | | | |
+| 31 | 'd2c'| | | | | | | | |
+| 32 | 'd2d'| | | | | | | | |
+| 33 | 'prescale'| | | | | | | | Bildiğim kadarı ile bazı fonksiyonların içinde otomatik olarak prescale kullanılıyor |
+| 34 | 'minreal'| | | | | | | | |
+| 35 | 'sminreal'| | | | | | | | |
+| 36 | 'step'| | | | | | | | |
+| 37 | 'stepinfo'| | | | | | | | |
+| 38 | 'sigma'| | | | | | | | Plot özellikleri dışındaki kullanım|
+| 39 | 'evalfr'| | | | | | | | |
+| 40 | 'dcgain'| | | | | | | | |
+| 41 | 'bandwidth'| | | | | | | | |
+| 42 | 'getPeakGain'| | | | | | | | |
+| 43 | 'getGainCrossover'| | | | | | | | Mimo sistemler için bütün sv kesişim değerlerinin listelemesi olsun(haeig). |
+| 44 | 'norm'| | | | | | | | |
+| 45 | 'db2mag'| | | | | | | | |
+| 46 | 'mag2db'| | | | | | | | |
+| 47 | 'pole'| | | | | | | | |
+| 48 | 'zero'| | | | | | | | |
+| 49 | 'damp'| | | | | | | | |
+| 50 | 'tzero'| | | | | | | | |
+| 51 | 'allmargin'| | | | | | | | |
+| 52 | 'margin'| | | | | | | | |
+| 53 | 'lqr'| | | | | | | | |
+| 54 | 'dlqr'| | | | | | | | |
+| 55 | 'gram'| | | | | | | | |
+| 56 | 'ctrb'| | | | | | | | |
+| 57 | 'obsv'| | | | | | | | |
+| 58 | 'isinf'| | | | | | | | |
+| 59 | 'isnan'| | | | | | | | |
+| 60 | 'any'| | | | | | | | |
+| 61 | 'all'| | | | | | | | |
+| 62 | 'min'| | | | | | | | |
+| 63 | 'max'| | | | | | | | |
+| 64 | 'svd'| | | | | | | | |
+| 65 | 'eig'| | | | | | | | |
+
+
 
 **Sütunların anlamı:**
 - **Girdi nesnesi:** `ss`, `dss`, `tf`, `zpk`, `genss`, `uss` ya da sayısal matris.
