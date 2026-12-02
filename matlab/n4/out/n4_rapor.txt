@@ -1,70 +1,51 @@
-ip_n4 raporu - 2026-12-01 23:05
+ip_n4 raporu - 2026-12-03 00:50
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev4\matlab\ctrl\ctrl_mex.mexw64 (01-Ara-2026 23:05:25)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev6\matlab\ctrl\ctrl_mex.mexw64 (03-Ara-2026 00:50:00)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-construct      77     55      0        4     18      0 |      3.25      0.26
-convert       154    144      1        0      9      0 |      1.65      0.85
-arith         249    239      3        7      0      0 |      2.59      2.01
-intercon      100     92      6        2      0      0 |      4.93      2.06
-gen            99     85      5        0      9      0 |      3.17      2.32
-minreal       102     99      3        0      0      0 |      1.16      0.59
-sizes         117    102      2        0     13      0 |      0.16      1.12
-names          26     19      0        0      7      0 |      0.45      0.29
-descriptor    196    171      3        6     16      0 |      1.86      1.94
-realize       146    146      0        0      0      0 |      1.03      0.62
-toplam       1266   1152     23       19     72      0 |     20.24     12.05
+construct      77     72      0        4      1      0 |      1.99      0.29
+convert       154    145      0        0      9      0 |      1.26      0.52
+arith         249    242      0        7      0      0 |      2.02      1.52
+intercon      100     98      0        2      0      0 |      3.27      1.46
+gen            99     95      0        0      4      0 |      2.50      1.88
+minreal       102     99      3        0      0      0 |      0.76      0.38
+sizes         117    103      0        1     13      0 |      0.13      0.85
+names          26     19      0        0      7      0 |      0.35      0.22
+descriptor    196    178      0        6     12      0 |      1.49      1.46
+realize       146    146      0        0      0      0 |      0.61      0.35
+extra          92     82      8        0      2      0 |      0.87      0.66
+toplam       1358   1279     11       20     48      0 |     15.24      9.58
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
-     542  realizasyon ayni
-     183  kok sirasi ayni
-     166  tf katsayilari ayni
-      78  realizasyon farkli
-      24  kok sirasi farkli
+     634  realizasyon ayni
+     187  kok sirasi ayni
+     177  tf katsayilari ayni
+      95  realizasyon farkli
+      26  kok sirasi farkli
        7  minreal: yakin iptal, G/C 1e-4 icinde
 -- FAIL:
-   convert/tf2zpk/siso_n5_strict0_monic0/Ts0.1 : derece 5 / C -1
-   arith/mrdivide/tf-double/Ts0 : tf katsayilari bagil hata 5.00e-01
-   arith/plus/tf22-zpk22/Ts0 : derece 12 / C -1
-   arith/mrdivide/tf-double/Ts0.1 : tf katsayilari bagil hata 5.00e-01
-   intercon/connect/APs/Ts0 : bloklar {AnalysisPoints_} / C {u}
-   intercon/connect/APs2/Ts0 : bloklar {AnalysisPoints_} / C {e,u}
-   intercon/connect/mimo_vector_AP/Ts0 : bloklar {AnalysisPoints_} / C {u}
-   intercon/connect/APs/Ts0.1 : bloklar {AnalysisPoints_} / C {u}
-   intercon/connect/APs2/Ts0.1 : bloklar {AnalysisPoints_} / C {e,u}
-   intercon/connect/mimo_vector_AP/Ts0.1 : bloklar {AnalysisPoints_} / C {u}
-   gen/connect/tunable_siso_AP/Ts0 : bloklar {AnalysisPoints_,K} / C {K,u}
-   gen/connect/tunable_mimo_AP/Ts0 : bloklar {AnalysisPoints_,Km} / C {Km,u}
-   gen/connect/tunable_siso_AP/Ts0.1 : bloklar {AnalysisPoints_,K} / C {K,u}
-   gen/connect/tunable_mimo_AP/Ts0.1 : bloklar {AnalysisPoints_,Km} / C {Km,u}
-   gen/uss/connect_uss_tunable_AP : bloklar {AnalysisPoints_,K,delta} / C {K,delta,u}
    minreal/ss/near_unctrb_0.001/tol1e-4/Ts0 : derece 2 / C 3
    minreal/ss/near_unctrb_1e-07/Ts0 : derece 3 / C 4
    minreal/ss/near_unctrb_0.001/tol1e-4/Ts0.1 : derece 2 / C 3
-   sizes/numel/genmat : deger farki 8.89e-01
-   sizes/order/genmat : MATLAB hata verdi, C basarili
-   descriptor/genss/connect_tunable_pd/Ts0 : bloklar {AnalysisPoints_,K} / C {K,u}
-   descriptor/dss2zpk/E_nonsingular/Ts0.1 : derece 3 / C -1
-   descriptor/genss/connect_tunable_pd/Ts0.1 : bloklar {AnalysisPoints_,K} / C {K,u}
+   extra/ap_order/on_input_r/Ts0 : MATLAB hata verdi, C basarili
+   extra/ap_order/vector11/Ts0 : AP konumlari {u(1),u(10),u(11),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9)} / C {u(1),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9),u(10),u(11)}
+   extra/ap_order/vector11_two/Ts0 : AP konumlari {e(1),e(10),e(11),e(2),e(3),e(4),e(5),e(6),e(7),e(8),e(9),u(1),u(10),u(11),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9)} / C {e(1),e(2),e(3),e(4),e(5),e(6),e(7),e(8),e(9),e(10),e(11),u(1),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9),u(10),u(11)}
+   extra/ap_order/on_input_r/Ts0.1 : MATLAB hata verdi, C basarili
+   extra/ap_order/vector11/Ts0.1 : AP konumlari {u(1),u(10),u(11),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9)} / C {u(1),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9),u(10),u(11)}
+   extra/ap_order/vector11_two/Ts0.1 : AP konumlari {e(1),e(10),e(11),e(2),e(3),e(4),e(5),e(6),e(7),e(8),e(9),u(1),u(10),u(11),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9)} / C {e(1),e(2),e(3),e(4),e(5),e(6),e(7),e(8),e(9),e(10),e(11),u(1),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9),u(10),u(11)}
+   extra/inject/internal_u_as_input : derece 3 / C 2
+   extra/inject/internal_u_in_out : frekans yaniti bagil hata 2.71e-01
 -- betik hatalari:
 -- atlanan durumlarin nedenleri:
       32  birden cok cikis
        7  operation setnames is not supported
        6  operation deal is not supported
-       5  operation sumblk is not supported
-       3  operation tunableGain is not supported
-       3  ss of genss/uss models is not supported
-       3  tf: only numeric constructor arguments are supported
-       2  getBlockValue of genss/uss models is not supported
-       2  lft is supported for ss operands only
-       2  operation AnalysisPoint is not supported
-       2  operation ultidyn is not supported
-       2  ss: only numeric constructor arguments are supported
-       2  zpk: only numeric constructor arguments are supported
+       1  getBlockValue: only tunableGain and AnalysisPoint blocks
        1  setgainK of genss/uss models is not supported
+       1  ss of uncertain models is not supported
 
 == 2. parfor testi
    340 cagri: seri sonucla bit duzeyinde ayni 340, ayni iterasyonda tekrar ayni 340, en buyuk bagil fark 0.00e+00, hata 0
@@ -88,20 +69,20 @@ toplam       1266   1152     23       19     72      0 |     20.24     12.05
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1880.5         38.5     48.9
-   ss(zpk)                    1003.5         31.1     32.3
-   zpk(ss 6)                  4896.9        193.2     25.3
-   tf(ss 6)                   5863.0        196.3     29.9
-   tf(zpk)                    1045.9         33.3     31.4
-   feedback ss                1333.8         51.9     25.7
-   mtimes tf*ss               3889.3         47.1     82.6
-   plus zpk+zpk               7642.2         68.0    112.4
-   inv ss (disc.)                NaN         32.1      NaN
-   minreal ss                 3360.0         51.2     65.7
-   ss(improper tf)             991.0         29.6     33.5
-   freqresp 200 pt            2304.8        329.4      7.0
-   freqresp disc.             1485.7        104.5     14.2
-   connect + AP              28106.3         73.9    380.2
-   getValue genss             1210.0         38.9     31.1
-   setBlockValue               977.1         55.8     17.5
-   NominalValue uss           5454.9         43.6    125.1
+   ss(tf 2x2)                 1635.5         31.8     51.4
+   ss(zpk)                    1076.7         33.5     32.1
+   zpk(ss 6)                  2528.1        208.8     12.1
+   tf(ss 6)                   4576.2        143.1     32.0
+   tf(zpk)                     879.9         38.5     22.9
+   feedback ss                1165.1         56.2     20.7
+   mtimes tf*ss               3590.0         43.8     82.0
+   plus zpk+zpk               6190.7         56.6    109.3
+   inv ss (disc.)                NaN         30.6      NaN
+   minreal ss                 2830.0         45.5     62.2
+   ss(improper tf)             922.4         29.5     31.3
+   freqresp 200 pt            1816.3        173.2     10.5
+   freqresp disc.             1780.3        147.0     12.1
+   connect + AP              22675.0         84.8    267.4
+   getValue genss             1185.0         33.6     35.3
+   setBlockValue               846.2         42.2     20.1
+   NominalValue uss           2257.4         33.0     68.4
