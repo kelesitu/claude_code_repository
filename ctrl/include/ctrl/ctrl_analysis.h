@@ -17,6 +17,9 @@
  *   ctrl_lqr           lqr / dlqr (Riccati via ordered Schur / QZ)
  *   ctrl_expm          expm (scaling and squaring, Pade 13; Higham 2005)
  *   ctrl_ss_c2d        c2d: zoh, foh, impulse, tustin (prewarp)
+ *   ctrl_ss_tzero      tzero(sys): invariant zeros, normal rank (ctrl_zeros.c)
+ *   ctrl_ss_damp       damp(sys) (ctrl_zeros.c)
+ *   ctrl_ss_peakgain   norm(sys, Inf), getPeakGain (ctrl_hinf.c)
  */
 #ifndef CTRL_ANALYSIS_H
 #define CTRL_ANALYSIS_H
@@ -87,6 +90,29 @@ typedef enum {
  * models with an invertible E are made explicit first. */
 int ctrl_ss_c2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method method,
                 double prewarp, ctrl_arena *ar);
+
+/* Invariant zeros (finite values where the system pencil loses rank below
+ * its normal rank). z: room for nx entries; *nz count; *nrank normal rank
+ * of the transfer matrix (NULL allowed). Descriptor models with singular E
+ * are supported for square systems only (CTRL_E_NOTIMPL otherwise). */
+int ctrl_ss_tzero(ctrl_cplx *z, ctrl_int *nz, ctrl_int *nrank, const ctrl_ss *s,
+                  ctrl_arena *ar);
+
+/* Natural frequency wn, damping zeta and poles p (nx entries each), sorted
+ * by increasing wn. Discrete poles use s = log(z)/Ts (Ts = 1 if
+ * unspecified). */
+int ctrl_ss_damp(double *wn, double *zeta, ctrl_cplx *p, ctrl_int *np, const ctrl_ss *s,
+                 ctrl_arena *ar);
+
+/* Peak gain of the frequency response over all frequencies, or over
+ * band = [wmin, wmax] (rad/TimeUnit; NULL = all), and a frequency where it
+ * is attained (Inf: at infinite frequency). tol: relative accuracy of the
+ * search (the result is polished to near machine precision); <= 0 gives
+ * MATLAB's default 0.01. A pole on the stability boundary gives Inf at its
+ * frequency. Unstable models give the L-infinity norm, as MATLAB does.
+ * Descriptor models need an invertible E (CTRL_E_NOTIMPL otherwise). */
+int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
+                     const double *band, ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

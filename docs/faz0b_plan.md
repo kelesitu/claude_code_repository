@@ -45,19 +45,19 @@ Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır.
 | 38 | `sigma` | frekans | Verilen `w` ile **yazıldı** (tip 0–3); otomatik ızgara **soru 2** |
 | 39–40 | `evalfr`, `dcgain` | frekans | **Yazıldı** |
 | 41 | `bandwidth` | frekans | Referans bekleniyor |
-| 42 | `getPeakGain` | frekans | Referans bekleniyor (Hamilton matrisli L∞ normu, Bruinsma–Steinbuch) |
+| 42 | `getPeakGain` | frekans | **Yazıldı** (tol, `[fmin fmax]` bandı, 2 çıktı); Bruinsma–Steinbuch + tepe cilalama |
 | 43 | `getGainCrossover` | frekans | Referans bekleniyor; MIMO'da tüm tekil değer kesişimleri (Hamilton özdeğerleri) |
-| 44 | `norm` | frekans | H2 **yazıldı**; H∞ `getPeakGain` ile birlikte |
+| 44 | `norm` | frekans | H2 ve `Inf` (`'inf'`, tol, `[ninf, fpeak]`) **yazıldı** |
 | 45–46 | `db2mag`, `mag2db` | sayısal | **Yazıldı** |
 | 47 | `pole` | kök | **Yazıldı** |
-| 48–50 | `zero`, `damp`, `tzero` | kök | Referans bekleniyor (değişmez sıfırlar, SLICOT AB08ND yöntemi) |
+| 48–50 | `zero`, `damp`, `tzero` | kök | **Yazıldı**: `tzero` (2 çıktı, `(A,B,C,D[,E])` biçimi), `zero` (SISO'da kazanç), `damp` (3 çıktı) |
 | 51–52 | `allmargin`, `margin` | frekans | Referans bekleniyor |
 | 53–54 | `lqr`, `dlqr` | tasarım | **Yazıldı** (Riccati: sıralı Schur / QZ) |
 | 55 | `gram` | tasarım | **Yazıldı** (`c`, `o`, `cf`, `of`) |
 | 56–57 | `ctrb`, `obsv` | tasarım | **Yazıldı** |
 | 58–65 | `isinf`, `isnan`, `any`, `all`, `min`, `max`, `svd`, `eig` | sayısal | Sayısal dizilerde Faz1 dönüştürücüsünün işi; `eig(sys)` referansla kontrol ediliyor |
 
-"Yazıldı": C'de var, SciPy'ye karşı birim testi geçti (`tests/py/test_analysis.py`, 990 kontrol), MATLAB'a karşı N4 doğrulaması bekleniyor.
+"Yazıldı": C'de var, SciPy/NumPy'ye karşı birim testi geçti (`tests/py/test_analysis.py`, 1230 kontrol), MATLAB'a karşı N4 doğrulaması bekleniyor.
 
 ## Sorular
 
@@ -72,3 +72,5 @@ Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır.
 - **Riccati (`lqr`, `dlqr`):** Sürekli: Hamilton matrisinin kararlı Schur alt uzayı (`dgees` + `dtrsen`). Ayrık: simplektik demetin birim çember içindeki öz alt uzayı (`dgges` + `dtgsen`). Kararlı çözüm yoksa hata.
 - **`expm`:** Ölçekleme ve kareleme, Padé 3/5/7/9/13 (Higham 2005).
 - **`c2d`:** zoh/foh/impulse genişletilmiş matrisin üsteli ile; tustin (ön bükmeli) kapalı formülle. Sonuç sınıfı girdinin sınıfıdır.
+- **`tzero`:** Emami-Naeini & Van Dooren indirgemesi (SVD ile rank kararları), ardından ikili sistemde aynısı; kalan kare demetin sonlu genelleştirilmiş özdeğerleri. Normal rank ikinci çıktıdır.
+- **`norm(sys, Inf)`, `getPeakGain`:** Bruinsma–Steinbuch (Hamilton matrisinin sanal eksen özdeğerleri), sonra altın oran aramasıyla tepe frekansında cilalama; ayrık modeller çift doğrusal dönüşümle. Kararsız modelde MATLAB gibi L∞ normu; kararlılık sınırındaki kutupta `Inf`. MATLAB sonucu yalnızca kendi toleransı (%1) kadar doğru olduğundan N4 bu fonksiyonlarda %1'e kadar farkı ayrıca bildirir.

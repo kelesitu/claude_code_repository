@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-test_analysis.py - check ctrl_analysis.c (Faz0b) against SciPy on random
-systems (independent implementations; MATLAB comparison is done by N4).
+test_analysis.py - check the Faz0b analysis functions (ctrl_analysis.c,
+ctrl_zeros.c, ctrl_hinf.c) against SciPy / NumPy on random systems
+(independent implementations; MATLAB comparison is done by N4).
 
     python3 tests/py/test_analysis.py [--lib build/libctrl.so]
 """
@@ -200,10 +201,66 @@ def main():
                         Hw = [sd[3] + sd[2] @ np.linalg.solve(z * np.eye(n) - sd[0], sd[1]) for z in zz]
                     check(f"c2d {meth}", np.array(Hg), np.array(Hw), 1e-9, fails); n_checks += 1
 
+    n_checks += check_zeros_peak(lib, rng, fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
     for f in fails[:40]:
         print("  FAIL", f)
     return 1 if fails else 0
+
+
+def check_zeros_peak(lib, rng, fails):
+    """tzero (normal rank, rank drop, square pencil), damp, peak gain"""
+    L = lib.L
+    nc = 0
+    for trial in range(60):
+        n = 1 + trial % 6; p = 1 + trial % 3; m = 1 + (trial // 3) % 3
+        A = rng.standard_normal((n, n)); B = rng.standard_normal((n, m))
+        C = rng.standard_normal((p, n)); D = rng.standard_normal((p, m)) * (trial % 2)
+        if trial % 4 == 1 and m >= 2:
+            B[:, 1] = B[:, 0]; D[:, 1] = D[:, 0]
+        lib.reset()
+        s = lib.mk(A, B, C, D)
+        z = (Cplx * n)(); nz = ct.c_ssize_t(); nr = ct.c_ssize_t()
+        assert L.ctrl_ss_tzero(z, ct.byref(nz), ct.byref(nr), ct.byref(s), ct.byref(lib.ar)) == 0
+        lam = complex(rng.standard_normal(), rng.standard_normal())
+        G = D + C @ np.linalg.solve(lam * np.eye(n) - A, B)
+        r = np.linalg.matrix_rank(G, tol=1e-9 * max(1, np.linalg.norm(G)))
+        nc += 1
+        if r != nr.value:
+            fails.append(f"tzero nrank {nr.value} != {r}")
+            continue
+        for zz in [complex(v.re, v.im) for v in z][:nz.value]:
+            sv = np.linalg.svd(np.block([[A - zz * np.eye(n), B], [C, D]]), compute_uv=False)
+            if sv[n + r - 1] > 1e-7 * sv[0]:
+                fails.append(f"tzero {zz} is not a zero")
+        # damp: sorted natural frequencies of the poles
+        wn = arr(n); ze = arr(n); pl = (Cplx * n)(); npl = ct.c_ssize_t()
+        assert L.ctrl_ss_damp(ptr(wn), ptr(ze), pl, ct.byref(npl), ct.byref(s), ct.byref(lib.ar)) == 0
+        ev = np.linalg.eigvals(A)
+        check("damp wn", wn, np.sort(np.abs(ev)), 1e-10, fails); nc += 1
+        # peak gain (stable continuous and discrete) against a dense sweep
+        for Ts in (0.0, 0.1):
+            A2, B2, C2, D2 = rss(rng, n, p, m, Ts)
+            lib.reset()
+            s2 = lib.mk(A2, B2, C2, D2, Ts)
+            g = ct.c_double(); f = ct.c_double()
+            assert L.ctrl_ss_peakgain(ct.byref(g), ct.byref(f), ct.byref(s2), ct.c_double(0.01),
+                                      None, ct.byref(lib.ar)) == 0
+            w = np.logspace(-3, 3, 3000) if Ts == 0 else np.linspace(0, np.pi / Ts, 3000)
+            zz = 1j * w if Ts == 0 else np.exp(1j * w * Ts)
+            sw = max(np.linalg.svd(D2 + C2 @ np.linalg.solve(x * np.eye(n) - A2, B2),
+                                   compute_uv=False)[0] for x in zz)
+            if Ts == 0:
+                sw = max(sw, np.linalg.svd(D2, compute_uv=False)[0])
+            nc += 1
+            if not (sw * (1 - 1e-9) <= g.value <= sw * 1.05):
+                fails.append(f"peakgain {g.value} vs sweep {sw} (Ts {Ts})")
+            if np.isfinite(f.value):
+                x = 1j * f.value if Ts == 0 else np.exp(1j * f.value * Ts)
+                gf = np.linalg.svd(D2 + C2 @ np.linalg.solve(x * np.eye(n) - A2, B2), compute_uv=False)[0]
+                if abs(gf - g.value) > 1e-9 * g.value:
+                    fails.append("peakgain not attained at fpeak")
+    return nc
 
 
 if __name__ == "__main__":

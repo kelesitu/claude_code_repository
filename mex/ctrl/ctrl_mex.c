@@ -27,7 +27,8 @@
  *   Faz0b: pole isstable dcgain ctrb obsv norm2 | sigma(w[,type]) |
  *          evalfr(re, im) | gram(type: 'c' 'o' 'C' 'O') | c2d(Ts, method, prewarp)
  *          (method 0 zoh 1 foh 2 impulse 3 tustin) | expm(A) |
- *          lqr(A, B, Q, R, N, discrete) -> {K, S, e}
+ *          lqr(A, B, Q, R, N, discrete) -> {K, S, e} | tzero -> {z, nrank} |
+ *          damp -> {wn, zeta, p} | peakgain(tol, band) -> {gpeak, fpeak}
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -448,7 +449,8 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
     if (strcmp(op, "pole") && strcmp(op, "isstable") && strcmp(op, "dcgain") &&
         strcmp(op, "ctrb") && strcmp(op, "obsv") && strcmp(op, "sigma") &&
         strcmp(op, "gram") && strcmp(op, "norm2") && strcmp(op, "c2d") &&
-        strcmp(op, "evalfr"))
+        strcmp(op, "evalfr") && strcmp(op, "tzero") && strcmp(op, "damp") &&
+        strcmp(op, "peakgain"))
         return -1000;
     TRY(to_ss_value(&x, a, ar));
     if (!strcmp(op, "pole")) {
@@ -526,6 +528,51 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         double v;
         TRY(ctrl_ss_norm2(&v, &x, ar));
         *res = mxCreateDoubleScalar(v);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "tzero")) {
+        /* tzero(sys) -> {z, nrank} */
+        ctrl_cplx *z = ctrl_arena_cplx(ar, x.nx > 0 ? x.nx : 1);
+        ctrl_int nz, nr;
+        mxArray *c;
+        if (!z) return CTRL_E_NOMEM;
+        TRY(ctrl_ss_tzero(z, &nz, &nr, &x, ar));
+        c = mxCreateCellMatrix(1, 2);
+        mxSetCell(c, 0, cmat(nz, z));
+        mxSetCell(c, 1, mxCreateDoubleScalar((double)nr));
+        *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "damp")) {
+        /* damp(sys) -> {wn, zeta, p} */
+        ctrl_int k = x.nx > 0 ? x.nx : 1, np;
+        double *wn = ctrl_arena_doubles(ar, k), *ze = ctrl_arena_doubles(ar, k);
+        ctrl_cplx *pl = ctrl_arena_cplx(ar, k);
+        mxArray *c;
+        if (!wn || !ze || !pl) return CTRL_E_NOMEM;
+        TRY(ctrl_ss_damp(wn, ze, pl, &np, &x, ar));
+        c = mxCreateCellMatrix(1, 3);
+        mxSetCell(c, 0, dmat(np, 1, wn));
+        mxSetCell(c, 1, dmat(np, 1, ze));
+        mxSetCell(c, 2, cmat(np, pl));
+        *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "peakgain")) {
+        /* peakgain(sys, tol, band) -> {gpeak, fpeak}; band [] = all */
+        double g, f, band[2];
+        const double *bp = NULL;
+        mxArray *c;
+        if (nargs >= 3 && mxGetNumberOfElements(args[2]) == 2) {
+            band[0] = dvals(args[2], "band")[0];
+            band[1] = dvals(args[2], "band")[1];
+            bp = band;
+        }
+        TRY(ctrl_ss_peakgain(&g, &f, &x, nargs >= 2 ? scalar(args[1]) : 0.01, bp, ar));
+        c = mxCreateCellMatrix(1, 2);
+        mxSetCell(c, 0, mxCreateDoubleScalar(g));
+        mxSetCell(c, 1, mxCreateDoubleScalar(f));
+        *res = c;
         return CTRL_OK;
     }
     {

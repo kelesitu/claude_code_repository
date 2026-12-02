@@ -35,7 +35,8 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'setBlockValue', 'setgain', 'getBlockValue', 'order', 'connect', 'genss', 'getprop', ...
     'size', 'length', 'numel', 'ndims', 'isempty', 'ss', 'tf', 'zpk', ...
     'pole', 'isstable', 'dcgain', 'evalfr', 'sigma', 'norm', 'gram', 'ctrb', 'obsv', ...
-    'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite'};
+    'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite', 'getPeakGain', ...
+    'tzero', 'zero', 'damp'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -417,9 +418,77 @@ switch op
         if numel(a) == 1 || (numel(a) == 2 && isequal(a{2}, 2))
             [p, reg] = ctrl_pack(a{1}, reg);
             Rs = ctrl_mex('norm2', p);
+        elseif numel(a) <= 3 && (isequal(a{2}, Inf) || (ischar(a{2}) && strcmpi(a{2}, 'inf')))
+            tol = 1e-2;
+            if numel(a) == 3
+                tol = double(a{3});
+            end
+            [p, reg] = ctrl_pack(a{1}, reg);
+            r = ctrl_mex('peakgain', p, tol, []);
+            Rs = r{1};
+            info.out = {r{2}};
         else
-            error('ctrl:unsupported', 'norm: only the H2 norm (norm(sys), norm(sys, 2)) so far');
+            error('ctrl:unsupported', 'norm: only norm(sys), norm(sys, 2), norm(sys, Inf[, tol])');
         end
+
+    case 'getPeakGain'
+        % getPeakGain(sys), (sys, tol), (sys, tol, [fmin fmax])
+        if numel(a) > 3
+            error('ctrl:unsupported', 'getPeakGain: unsupported argument form');
+        end
+        tol = 1e-2;  band = [];
+        if numel(a) >= 2 && ~isempty(a{2})
+            tol = double(a{2});
+        end
+        if numel(a) == 3
+            band = double(a{3});
+            if numel(band) ~= 2
+                error('ctrl:arg', 'getPeakGain: the band must be [fmin fmax]');
+            end
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        r = ctrl_mex('peakgain', p, tol, band);
+        Rs = r{1};
+        info.out = {r{2}};
+
+    case 'tzero'
+        % tzero(sys) or tzero(A, B, C, D[, E]); [z, nrank]
+        if numel(a) >= 4 && all(cellfun(@isnumeric, a))
+            A = full(double(a{1}));
+            p = struct('cls', 'ss', 'A', A, 'B', full(double(a{2})), 'C', full(double(a{3})), ...
+                'D', full(double(a{4})), 'E', [], 'Ts', 0);
+            if numel(a) == 5
+                p.E = full(double(a{5}));
+            end
+        else
+            one(a, op);
+            [p, reg] = ctrl_pack(a{1}, reg);
+        end
+        r = ctrl_mex('tzero', p);
+        Rs = real_if(r{1});
+        info.out = {r{2}};
+
+    case 'zero'
+        % SISO: zeros and gain of zpk(sys); MIMO: invariant zeros
+        one(a, op);
+        [p, reg] = ctrl_pack(a{1}, reg);
+        [ny, nu] = ctrl_dims(p);
+        if ny == 1 && nu == 1
+            h = ctrl_mex('zpk', p);
+            Rs = h.z{1};
+            info.out = {h.k};
+        else
+            r = ctrl_mex('tzero', p);
+            Rs = real_if(r{1});
+            info.out = {[]};
+        end
+
+    case 'damp'
+        one(a, op);
+        [p, reg] = ctrl_pack(a{1}, reg);
+        r = ctrl_mex('damp', p);
+        Rs = r{1};
+        info.out = {r{2}, real_if(r{3})};
 
     case {'lqr', 'dlqr'}
         if ctrl_ismodel(a{1})
@@ -552,6 +621,14 @@ switch op
 
     otherwise
         error('ctrl:unsupported', 'operation %s is not supported', op);
+end
+end
+
+% ----------------------------------------------------------------------
+function v = real_if(v)
+% complex column with no imaginary part -> real (as eig/pole do)
+if ~isreal(v) && ~any(imag(v(:)))
+    v = real(v);
 end
 end
 

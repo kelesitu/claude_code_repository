@@ -220,6 +220,12 @@ if any(strcmp(op, roots)) && isvector(out)
         return;
     end
 end
+if any(strcmp(op, {'norm', 'getPeakGain'})) && e <= 1e-2
+    % MATLAB computes the peak gain (and its frequency) only to within
+    % its tolerance (default 0.01); C polishes the peak to full accuracy
+    info = sprintf('tepe kazanci MATLAB toleransi icinde (%.1e)', e);
+    return;
+end
 status = 'FAIL';
 detail = sprintf('deger farki %.2e', e);
 end
@@ -291,7 +297,12 @@ if isempty(X)
     e = 0;
     return;
 end
-e = max(abs(X(:) - Y(:))) / max(1, max(abs(Y(:))));
+X = X(:);
+Y = Y(:);
+same = (X == Y) | (isnan(X) & isnan(Y));     % equal infinities / NaNs
+X(same) = 0;
+Y(same) = 0;
+e = max(abs(X - Y)) / max(1, max(abs(Y)));
 end
 
 function e = vrel(a, b)
