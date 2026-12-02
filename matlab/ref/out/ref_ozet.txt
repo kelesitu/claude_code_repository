@@ -9,3 +9,4 @@ sizes      toplam  117 | basarili  116 | MATLAB hatasi   1 | betik hatasi   0
 names      toplam   26 | basarili   25 | MATLAB hatasi   1 | betik hatasi   0
 descriptor toplam  196 | basarili  188 | MATLAB hatasi   8 | betik hatasi   0
 realize    toplam  146 | basarili  146 | MATLAB hatasi   0 | betik hatasi   0
+extra      toplam   92 | basarili   90 | MATLAB hatasi   2 | betik hatasi   0
