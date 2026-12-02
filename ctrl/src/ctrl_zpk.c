@@ -3,18 +3,23 @@
  * state-space realization (ss(zpk)).
  *
  * SISO realization (reverse-engineered from R2019b reference data,
- * element-wise identical on all 78 proper SISO cases):
+ * element-wise identical on all 136 proper SISO reference cases):
  *   1. Poles and zeros are grouped into entities (a real value, or a
  *      complex conjugate pair sigma +- j*omega) and sorted by magnitude
  *      (stable sort).
- *   2. Zeros are attached in that order, each to the first pole entity
- *      that can take it: a real pole takes one real zero, a complex pole
- *      pair takes up to two zeros (a real zero or a complex pair). A
- *      complex zero pair meeting a free real pole joins it with the next
- *      free real pole into a second-order "real pair" section.
- *   3. Sections, in the order they received zeros followed by the
- *      pole-only sections (sorted), form a cascade from the output (first
- *      states) to the input (last state):
+ *   2. Pole entities are visited in that order and each forms a section
+ *      that takes zeros from the front of the sorted zero list:
+ *      - a real pole takes the first zero if it is real; if it is a
+ *        complex pair, the pole joins the next unvisited real pole in a
+ *        second-order "real pair" section holding that pair; with no such
+ *        pole it waits (deferred) until the front zero is real again, and
+ *        the deferred sections are served first, in order, as soon as it is;
+ *      - a complex pole pair takes the first zero after which the rest can
+ *        still be placed (complex pairs need a complex pole or two real
+ *        poles); after a real zero it takes a second one (the first real
+ *        zero left) only when the rest would not fit otherwise.
+ *   3. Sections, in the order they were formed, make a cascade from the
+ *      output (first states) to the input (last state):
  *        real p:        A = p
  *        complex pair:  A = [s w; -w s] (w >= 1) or [s 1; -w^2 s] (w < 1)
  *        real pair:     A = [p1 1; 0 p2]
@@ -232,18 +237,125 @@ static double matlab_round(double x)
     return x >= 0.0 ? floor(x + 0.5) : -floor(-x + 0.5);
 }
 
+/* ---- section plan (step 2) ---------------------------------------- */
+
+typedef struct {
+    const zent *pe, *ze;
+    ctrl_int mp, mz;
+    ctrl_int *zused, *pused, *partner, *seqs, *defq;
+    ctrl_int ns, dq0, ndq;     /* sections formed; deferred queue [dq0, ndq) */
+    zdat *att;
+} zplan;
+
+/* can nc complex zero pairs and nr real zeros be placed on cf free complex
+ * poles, c1 complex sections with one real slot left and rf real poles? */
+static int zfit(ctrl_int nc, ctrl_int nr, ctrl_int cf, ctrl_int c1, ctrl_int rf)
+{
+    ctrl_int x;
+    for (x = 0; x <= nc && x <= cf; ++x) {
+        ctrl_int pairs = nc - x;
+        if (2 * pairs > rf) continue;
+        if (nr <= 2 * (cf - x) + c1 + (rf - 2 * pairs)) return 1;
+    }
+    return 0;
+}
+
+/* do the unused zeros (except skipz) fit on the unvisited and deferred
+ * poles plus c1 single real slots? */
+static int rest_fit(const zplan *P, ctrl_int skipz, ctrl_int c1)
+{
+    ctrl_int q, i, nc = 0, nr = 0, cf = 0, rf = P->ndq - P->dq0;
+    for (q = 0; q < P->mz; ++q) {
+        if (P->zused[q] || q == skipz) continue;
+        if (P->ze[q].cplx) ++nc; else ++nr;
+    }
+    for (i = 0; i < P->mp; ++i) {
+        if (P->pused[i]) continue;
+        if (P->pe[i].cplx) ++cf; else ++rf;
+    }
+    return zfit(nc, nr, cf, c1, rf);
+}
+
+static void attach(zdat *a, const zent *z)
+{
+    if (z->cplx)            { a->count = 2; a->cplx = 1; a->z1 = z->re; a->im = z->im; }
+    else if (a->count == 0) { a->count = 1; a->z1 = z->re; }
+    else                    { a->count = 2; a->z2 = z->re; }
+}
+
+/* first unused zero (real ones only if real_only); -1 if none */
+static ctrl_int zfront(const zplan *P, int real_only)
+{
+    ctrl_int q;
+    for (q = 0; q < P->mz; ++q)
+        if (!P->zused[q] && (!real_only || !P->ze[q].cplx)) return q;
+    return -1;
+}
+
+/* section for pole i with zero q (-1: none) */
+static void take(zplan *P, ctrl_int i, ctrl_int q)
+{
+    if (q >= 0) { P->zused[q] = 1; attach(&P->att[i], &P->ze[q]); }
+    P->seqs[P->ns++] = i;
+}
+
+static void serve_deferred(zplan *P)
+{
+    while (P->dq0 < P->ndq) {
+        ctrl_int q = zfront(P, 0);
+        if (q >= 0 && P->ze[q].cplx) return;
+        take(P, P->defq[P->dq0++], q);
+    }
+}
+
+static void zplan_run(zplan *P)
+{
+    ctrl_int i, j, q;
+    for (i = 0; i < P->mp; ++i) {
+        if (P->pused[i]) continue;
+        P->pused[i] = 1;
+        if (!P->pe[i].cplx) {
+            q = zfront(P, 0);
+            if (q >= 0 && P->ze[q].cplx) {
+                for (j = i + 1; j < P->mp; ++j)
+                    if (!P->pused[j] && !P->pe[j].cplx) break;
+                if (j == P->mp) { P->defq[P->ndq++] = i; continue; }
+                P->pused[j] = 1;
+                P->partner[i] = j;
+            }
+            take(P, i, q);
+        } else {
+            ctrl_int pick = -1;
+            for (q = 0; q < P->mz && pick < 0; ++q)
+                if (!P->zused[q] && rest_fit(P, q, P->ze[q].cplx ? 0 : 1)) pick = q;
+            if (pick >= 0) {
+                P->zused[pick] = 1;
+                attach(&P->att[i], &P->ze[pick]);
+                if (!P->ze[pick].cplx && !rest_fit(P, -1, 0)) {
+                    q = zfront(P, 1);
+                    if (q >= 0) { P->zused[q] = 1; attach(&P->att[i], &P->ze[q]); }
+                }
+            }
+            P->seqs[P->ns++] = i;
+        }
+        serve_deferred(P);
+    }
+    while (P->dq0 < P->ndq) take(P, P->defq[P->dq0++], zfront(P, 1));
+}
+
 /* Realize entry e of h as an explicit ss (allocated in ar). */
 static int zpk_siso(ctrl_ss *out, const ctrl_zpk *h, ctrl_int e, ctrl_arena *ar)
 {
-    ctrl_int nzv = h->nz[e], npv = h->np[e], mp, mz, i, j, q, K, n, off;
+    ctrl_int nzv = h->nz[e], npv = h->np[e], mp, mz, i, q, K, n, off;
     const ctrl_cplx *zv = h->z + h->zoff[e], *pv = h->p + h->poff[e];
     zent *pe, *ze;
-    ctrl_int *used, *cap, *partner, *order, *zcount, *seqs;
+    ctrl_int *used, *zused, *pused, *partner, *defq, *seqs;
     zdat *att;
     zsec *secs;
+    zplan P;
     double k = h->k[e], nb, nc, c, sc, prodD;
     size_t mark;
-    int st = CTRL_OK, pass;
+    int st = CTRL_OK;
 
     if (k == 0.0) return ctrl_ss_alloc(out, 0, 1, 1, h->Ts, ar);   /* D = 0 */
     if (nzv > npv) return CTRL_E_NOTIMPL;
@@ -251,14 +363,14 @@ static int zpk_siso(ctrl_ss *out, const ctrl_zpk *h, ctrl_int e, ctrl_arena *ar)
     pe = (zent *)ctrl_arena_alloc(ar, (size_t)(npv + 1) * sizeof(zent));
     ze = (zent *)ctrl_arena_alloc(ar, (size_t)(nzv + 1) * sizeof(zent));
     used = ctrl_arena_ints(ar, npv + nzv + 1);
-    cap = ctrl_arena_ints(ar, npv + 1);
-    partner = ctrl_arena_ints(ar, npv + 1);   /* -1 none, -2 taken, else index */
-    order = ctrl_arena_ints(ar, npv + 1);
-    zcount = ctrl_arena_ints(ar, npv + 1);
+    zused = ctrl_arena_ints(ar, nzv + 1);
+    pused = ctrl_arena_ints(ar, npv + 1);
+    partner = ctrl_arena_ints(ar, npv + 1);   /* -1 none, else real pair partner */
+    defq = ctrl_arena_ints(ar, npv + 1);
     seqs = ctrl_arena_ints(ar, npv + 1);
     att = (zdat *)ctrl_arena_alloc(ar, (size_t)(npv + 1) * sizeof(zdat));
     secs = (zsec *)ctrl_arena_alloc(ar, (size_t)(npv + 1) * sizeof(zsec));
-    if (!pe || !ze || !used || !cap || !partner || !order || !zcount || !seqs || !att || !secs) {
+    if (!pe || !ze || !used || !zused || !pused || !partner || !defq || !seqs || !att || !secs) {
         ctrl_arena_release(ar, mark);
         return CTRL_E_NOMEM;
     }
@@ -266,85 +378,30 @@ static int zpk_siso(ctrl_ss *out, const ctrl_zpk *h, ctrl_int e, ctrl_arena *ar)
     mz = entities(zv, nzv, ze, used);
     sort_ents(pe, mp);
     sort_ents(ze, mz);
-    pass = 0;
-retry:
     for (i = 0; i < mp; ++i) {
-        cap[i] = pe[i].cplx ? 2 : 1;
+        pused[i] = 0;
         partner[i] = -1;
         att[i].count = 0; att[i].cplx = 0; att[i].z1 = att[i].z2 = att[i].im = 0.0;
     }
-    K = 0;   /* number of sections in "order" */
-    for (q = 0; q < mz; ++q) {
-        int need = ze[q].cplx ? 2 : 1, placed = 0;
-        for (i = 0; i < mp && !placed; ++i) {
-            if (partner[i] == -2) continue;
-            if (ze[q].cplx && !pe[i].cplx) {
-                if (cap[i] < 1 || att[i].count) continue;
-                for (j = i + 1; j < mp; ++j)
-                    if (!pe[j].cplx && cap[j] == 1 && partner[j] == -1 && att[j].count == 0) break;
-                if (j == mp) continue;
-                partner[i] = j; partner[j] = -2; cap[i] = 0; cap[j] = 0;
-                att[i].count = 2; att[i].cplx = 1; att[i].z1 = ze[q].re; att[i].im = ze[q].im;
-                order[K++] = i;
-                placed = 1;
-                break;
-            }
-            if (cap[i] < need) continue;
-            if (ze[q].cplx) {
-                att[i].count = 2; att[i].cplx = 1; att[i].z1 = ze[q].re; att[i].im = ze[q].im;
-            } else if (att[i].count == 0) {
-                att[i].count = 1; att[i].z1 = ze[q].re;
-            } else {
-                att[i].count = 2; att[i].z2 = ze[q].re;
-            }
-            cap[i] -= need;
-            for (j = 0; j < K; ++j) if (order[j] == i) break;
-            if (j == K) order[K++] = i;
-            placed = 1;
-        }
-        if (!placed) {
-            /* First-fit by magnitude can strand a complex zero pair (e.g. a
-             * complex pole already holding a real zero and a lone real pole
-             * left). Fallback: place complex zero pairs first, then real
-             * zeros; this always fits when nz <= np. The realization is
-             * valid (order np, same I/O); MATLAB's exact section choice for
-             * this situation is still to be confirmed with reference data. */
-            if (pass == 0) {
-                zent t;
-                ctrl_int a2, b2;
-                for (a2 = 1; a2 < mz; ++a2)          /* stable: complex first */
-                    for (b2 = a2; b2 > 0 && ze[b2].cplx && !ze[b2 - 1].cplx; --b2) {
-                        t = ze[b2]; ze[b2] = ze[b2 - 1]; ze[b2 - 1] = t;
-                    }
-                pass = 1;
-                goto retry;
-            }
-            ctrl_arena_release(ar, mark);
-            return CTRL_E_NOTIMPL;
-        }
-    }
-    /* section sequence: zeroed sections in order, then the rest (sorted) */
+    for (q = 0; q < mz; ++q) zused[q] = 0;
+    P.pe = pe; P.ze = ze; P.mp = mp; P.mz = mz;
+    P.zused = zused; P.pused = pused; P.partner = partner; P.seqs = seqs; P.defq = defq;
+    P.ns = 0; P.dq0 = 0; P.ndq = 0; P.att = att;
+    zplan_run(&P);
+    for (q = 0; q < mz; ++q)
+        if (!zused[q]) { ctrl_arena_release(ar, mark); return CTRL_E_NOTIMPL; }
+    K = P.ns;
     n = 0;
-    {
-        ctrl_int ns = 0;
-        for (j = 0; j < K; ++j) seqs[ns++] = order[j];
-        for (i = 0; i < mp; ++i) {
-            int in = 0;
-            for (j = 0; j < K; ++j) if (order[j] == i) { in = 1; break; }
-            if (!in && partner[i] != -2) seqs[ns++] = i;
+    for (q = 0; q < K; ++q) {
+        i = seqs[q];
+        if (partner[i] >= 0) {
+            sec_realpair(&secs[q], pe[i].re, pe[partner[i]].re, &att[i]);
+        } else if (!pe[i].cplx) {
+            sec_real(&secs[q], pe[i].re, att[i].count, att[i].z1);
+        } else {
+            sec_complex(&secs[q], pe[i].re, pe[i].im, &att[i]);
         }
-        for (q = 0; q < ns; ++q) {
-            i = seqs[q];
-            if (partner[i] >= 0) {
-                sec_realpair(&secs[q], pe[i].re, pe[partner[i]].re, &att[i]);
-            } else if (!pe[i].cplx) {
-                sec_real(&secs[q], pe[i].re, att[i].count, att[i].z1);
-            } else {
-                sec_complex(&secs[q], pe[i].re, pe[i].im, &att[i]);
-            }
-            n += secs[q].n;
-        }
-        K = ns;
+        n += secs[q].n;
     }
     st = ctrl_ss_alloc(out, n, 1, 1, h->Ts, ar);
     if (st != CTRL_OK) { ctrl_arena_release(ar, mark); return st; }
