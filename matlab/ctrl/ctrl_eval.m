@@ -22,12 +22,20 @@ function [Rs, reg, info] = ctrl_eval(op, varargin)
 %   Anything else errors with identifier 'ctrl:unsupported'.
 
 reg = ctrl_reg();
-info = struct('InputName', {{}}, 'OutputName', {{}});
+info = struct('InputName', {{}}, 'OutputName', {{}}, 'out', {{}});
 a = varargin;
+nout = 1;                         % 'op:n' = call with n outputs
+k = find(op == ':', 1);
+if ~isempty(k)
+    nout = str2double(op(k+1:end));
+    op = op(1:k-1);
+end
 lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', ...
     'series', 'parallel', 'feedback', 'uminus', 'index', 'getValue', 'nominal', ...
     'setBlockValue', 'setgain', 'getBlockValue', 'order', 'connect', 'genss', 'getprop', ...
-    'size', 'length', 'numel', 'ndims', 'isempty', 'ss', 'tf', 'zpk'};
+    'size', 'length', 'numel', 'ndims', 'isempty', 'ss', 'tf', 'zpk', ...
+    'pole', 'isstable', 'dcgain', 'evalfr', 'sigma', 'norm', 'gram', 'ctrb', 'obsv', ...
+    'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -41,10 +49,11 @@ switch op
 
     case {'ss', 'tf', 'zpk'}
         if numel(a) == 1 && ctrl_ismodel(a{1})
-            if isa(a{1}, 'uss') || isa(a{1}, 'ultidyn')
+            % genss: current value; ss(uss): nominal value, class ss (R2019b)
+            if isa(a{1}, 'ultidyn') || (isa(a{1}, 'uss') && ~strcmp(op, 'ss'))
                 error('ctrl:unsupported', '%s of uncertain models is not supported', op);
             end
-            [p, reg] = ctrl_pack(a{1}, reg);     % genss: current value
+            [p, reg] = ctrl_pack(a{1}, reg);
             Rs = ctrl_mex(op, p);
         elseif ~isempty(a) && ischar(a{1})
             Rs = ctrl_mex(op, ctor_var(op, a));  % tf('s'), zpk('z', Ts), ...
@@ -306,6 +315,7 @@ switch op
 
     case 'getBlockValue'
         % val = getBlockValue(M, name): the block value as a static ss
+        % (tunableGain/realp: current value, AnalysisPoint: I, ultidyn: 0)
         [p, reg] = ctrl_pack(a{1}, reg);
         if numel(a) ~= 2 || ~ischar(a{2})
             error('ctrl:unsupported', 'getBlockValue: only getBlockValue(M, name)');
@@ -315,9 +325,6 @@ switch op
             error('ctrl:arg', 'getBlockValue: the model has no block named "%s"', a{2});
         end
         b = p.blk([p.blk.id] == id);
-        if b.type ~= 1 && b.type ~= 2
-            error('ctrl:unsupported', 'getBlockValue: only tunableGain and AnalysisPoint blocks');
-        end
         Rs = ctrl_mex('copy', struct('cls', 'ss', 'A', zeros(0), 'B', zeros(0, b.nu), ...
             'C', zeros(b.ny, 0), 'D', b.value, 'E', [], 'Ts', p.M.Ts));
 
@@ -330,7 +337,10 @@ switch op
         [ny, nu] = ctrl_dims(p);
         switch op
             case 'size'
-                if numel(a) == 1
+                if numel(a) == 1 && nout >= 2
+                    Rs = ny;
+                    info.out = [{nu}, num2cell(ones(1, nout - 2))];
+                elseif numel(a) == 1
                     Rs = [ny nu];
                 elseif numel(a) == 2 && isnumeric(a{2}) && isscalar(a{2}) && a{2} >= 1
                     d = [ny nu 1];
@@ -352,8 +362,215 @@ switch op
                 Rs = ny == 0 || nu == 0;
         end
 
+    % ---------------------------------------------------- Faz0b -----
+    case {'pole', 'isstable', 'dcgain'}
+        one(a, op);
+        [p, reg] = ctrl_pack(a{1}, reg);
+        Rs = ctrl_mex(op, p);
+
+    case 'evalfr'
+        if numel(a) ~= 2
+            error('ctrl:unsupported', 'evalfr: only evalfr(sys, s)');
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        z = double(a{2});
+        if ~isscalar(z)
+            error('ctrl:unsupported', 'evalfr: only a scalar point');
+        end
+        Rs = ctrl_mex('evalfr', p, real(z), imag(z));
+        if ~any(imag(Rs(:)))
+            Rs = real(Rs);
+        end
+
+    case {'ctrb', 'obsv'}
+        if numel(a) == 2 && isnumeric(a{1}) && isnumeric(a{2})
+            A = full(double(a{1}));
+            n = size(A, 1);
+            if strcmp(op, 'ctrb')
+                B = full(double(a{2}));
+                p = struct('cls', 'ss', 'A', A, 'B', B, 'C', zeros(0, n), ...
+                    'D', zeros(0, size(B, 2)), 'E', [], 'Ts', 0);
+            else
+                C = full(double(a{2}));
+                p = struct('cls', 'ss', 'A', A, 'B', zeros(n, 0), 'C', C, ...
+                    'D', zeros(size(C, 1), 0), 'E', [], 'Ts', 0);
+            end
+        else
+            one(a, op);
+            [p, reg] = ctrl_pack(a{1}, reg);
+        end
+        Rs = ctrl_mex(op, p);
+
+    case 'gram'
+        types = struct('c', 'c', 'o', 'o', 'cf', 'C', 'of', 'O');
+        if numel(a) ~= 2 || ~ischar(a{2}) || ~isfield(types, a{2})
+            error('ctrl:unsupported', 'gram: only gram(sys, ''c''|''o''|''cf''|''of'')');
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        Rs = ctrl_mex('gram', p, types.(a{2}));
+
+    case 'norm'
+        if isnumeric(a{1})
+            Rs = norm(a{:});
+            return;
+        end
+        if numel(a) == 1 || (numel(a) == 2 && isequal(a{2}, 2))
+            [p, reg] = ctrl_pack(a{1}, reg);
+            Rs = ctrl_mex('norm2', p);
+        else
+            error('ctrl:unsupported', 'norm: only the H2 norm (norm(sys), norm(sys, 2)) so far');
+        end
+
+    case {'lqr', 'dlqr'}
+        if ctrl_ismodel(a{1})
+            if strcmp(op, 'dlqr') || numel(a) < 3 || numel(a) > 4
+                error('ctrl:unsupported', '%s: unsupported argument form', op);
+            end
+            [p, reg] = ctrl_pack(a{1}, reg);
+            s = ctrl_mex('ss', p);
+            if ~isempty(s.E)
+                error('ctrl:unsupported', 'lqr of descriptor models is not supported');
+            end
+            A = s.A;  B = s.B;  q = a(2:end);  disc = s.Ts ~= 0;
+        else
+            if numel(a) < 4 || numel(a) > 5
+                error('ctrl:unsupported', '%s: unsupported argument form', op);
+            end
+            A = full(double(a{1}));  B = full(double(a{2}));  q = a(3:end);
+            disc = strcmp(op, 'dlqr');
+        end
+        N = [];
+        if numel(q) == 3
+            N = full(double(q{3}));
+        end
+        c = ctrl_mex('lqr', A, B, full(double(q{1})), full(double(q{2})), N, double(disc));
+        Rs = c{1};
+        info.out = c(2:3);
+
+    case 'c2d'
+        % c2d(sys, Ts) | c2d(sys, Ts, method) | c2d(sys, Ts, c2dOptions)
+        if numel(a) < 2 || numel(a) > 3 || ~ctrl_ismodel(a{1}) || islftlike(a{1})
+            error('ctrl:unsupported', 'c2d: only c2d(ss/tf/zpk, Ts[, method])');
+        end
+        method = 'zoh';  w0 = 0;
+        if numel(a) == 3
+            if ischar(a{3})
+                method = a{3};
+            else
+                method = a{3}.Method;
+                w0 = a{3}.PrewarpFrequency;
+            end
+        end
+        codes = struct('zoh', 0, 'foh', 1, 'impulse', 2, 'tustin', 3);
+        if ~isfield(codes, method)
+            error('ctrl:unsupported', 'c2d: method %s is not supported yet', method);
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        Rs = ctrl_mex('c2d', p, double(a{2}), codes.(method), double(w0));
+        if ~strcmp(p.cls, 'ss')
+            Rs = ctrl_mex(p.cls, Rs);
+        end
+
+    case 'sigma'
+        if numel(a) < 2 || ~isnumeric(a{2}) || numel(a) > 3
+            error('ctrl:unsupported', 'sigma: only sigma(sys, w[, type]) with a frequency vector');
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        type = 0;
+        if numel(a) == 3
+            type = a{3};
+        end
+        w = double(a{2}(:)');
+        Rs = ctrl_mex('sigma', p, w, type);
+        info.out = {w(:)};
+
+    case {'db2mag', 'mag2db'}
+        x = double(a{1});
+        if strcmp(op, 'db2mag')
+            Rs = 10 .^ (x / 20);
+        else
+            Rs = 20 * log10(x);
+            Rs(x < 0) = NaN;
+        end
+
+    case {'isreal', 'isfinite'}
+        if ~ctrl_ismodel(a{1})
+            Rs = feval(op, a{:});
+            return;
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        if strcmp(op, 'isreal')
+            Rs = true;                    % the C library has real data only
+        else
+            Rs = all(cellfun(@(v) all(isfinite(v(:))), model_data(p)));
+        end
+
+    case {'ssdata', 'dssdata'}
+        one(a, op);
+        [p, reg] = ctrl_pack(a{1}, reg);
+        s = ctrl_mex('ss', p);
+        if strcmp(op, 'ssdata')
+            if ~isempty(s.E)
+                error('ctrl:unsupported', 'ssdata of descriptor models is not supported yet');
+            end
+            Rs = s.A;
+            info.out = {s.B, s.C, s.D, s.Ts};
+        else
+            E = s.E;
+            if isempty(E)
+                E = eye(size(s.A, 1));
+            end
+            Rs = s.A;
+            info.out = {s.B, s.C, s.D, E, s.Ts};
+        end
+
+    case 'tfdata'
+        [p, reg] = ctrl_pack(a{1}, reg);
+        g = ctrl_mex('tf', p);
+        num = g.num;  den = g.den;
+        if numel(a) == 2 && strcmp(a{2}, 'v')
+            if numel(num) ~= 1
+                error('ctrl:arg', 'tfdata: ''v'' needs a SISO model');
+            end
+            num = num{1};  den = den{1};
+        end
+        Rs = num;
+        info.out = {den, g.Ts};
+
+    case 'zpkdata'
+        [p, reg] = ctrl_pack(a{1}, reg);
+        h = ctrl_mex('zpk', p);
+        z = h.z;  pp = h.p;
+        if numel(a) == 2 && strcmp(a{2}, 'v')
+            if numel(z) ~= 1
+                error('ctrl:arg', 'zpkdata: ''v'' needs a SISO model');
+            end
+            z = z{1};  pp = pp{1};
+        end
+        Rs = z;
+        info.out = {pp, h.k, h.Ts};
+
     otherwise
         error('ctrl:unsupported', 'operation %s is not supported', op);
+end
+end
+
+% ----------------------------------------------------------------------
+function c = model_data(p)
+% numeric arrays of a packed model (ctrl_pack)
+switch p.cls
+    case 'ss'
+        c = {p.A, p.B, p.C, p.D, p.E};
+    case 'tf'
+        c = [p.num(:); p.den(:)]';
+    case 'zpk'
+        c = [p.z(:); p.p(:); {p.k}]';
+    otherwise
+        if isfield(p, 'M')
+            c = {p.M.A, p.M.B, p.M.C, p.M.D, p.M.E};
+        else
+            c = {};
+        end
 end
 end
 

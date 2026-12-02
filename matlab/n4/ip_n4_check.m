@@ -25,37 +25,55 @@ end
 r = struct('id', id, 'op', op, 'status', '', 'detail', '', 'info', '', ...
     'tm', tm, 'tc', NaN);
 try
-    if nout ~= 1
+    opx = op;
+    if nout > 1
+        opx = sprintf('%s:%d', op, nout);
+    end
+    cid = '';
+    cmsg = '';
+    t = tic;
+    try
+        [Rs, reg, cinfo] = ctrl_eval(opx, args{:});
+        cok = true;
+    catch e
+        cok = false;
+        cid = e.identifier;
+        cmsg = e.message;
+    end
+    r.tc = toc(t);
+    if ~cok && strcmp(cid, 'ctrl:unsupported')
         r.status = 'skip';
-        r.detail = 'birden cok cikis';
-    else
-        cid = '';
-        cmsg = '';
-        t = tic;
-        try
-            [Rs, reg] = ctrl_eval(op, args{:});
-            cok = true;
-        catch e
-            cok = false;
-            cid = e.identifier;
-            cmsg = e.message;
-        end
-        r.tc = toc(t);
-        if ~cok && strcmp(cid, 'ctrl:unsupported')
-            r.status = 'skip';
-            r.detail = cmsg;
-        elseif ~ok
-            if cok
-                r.status = 'FAIL';
-                r.detail = 'MATLAB hata verdi, C basarili';
-            else
-                r.status = 'error agrees';
-            end
-        elseif ~cok
+        r.detail = cmsg;
+    elseif ~ok
+        if cok
             r.status = 'FAIL';
-            r.detail = ['C hatasi: ' cmsg];
+            r.detail = 'MATLAB hata verdi, C basarili';
         else
-            [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rs, reg);
+            r.status = 'error agrees';
+        end
+    elseif ~cok
+        r.status = 'FAIL';
+        r.detail = ['C hatasi: ' cmsg];
+    elseif nout == 1
+        [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rs, reg);
+    else
+        C = [{Rs}, cinfo.out];
+        if numel(C) < nout
+            r.status = 'skip';
+            r.detail = sprintf('%s: %d cikis destekleniyor', op, numel(C));
+        else
+            r.status = 'pass';
+            for k = 1:nout
+                [st1, det1, inf1] = ip_n4_compare(op, o{k}, C{k}, reg);
+                if ~isempty(inf1)
+                    r.info = inf1;
+                end
+                if ~strcmp(st1, 'pass')
+                    r.status = st1;
+                    r.detail = sprintf('cikis %d: %s', k, det1);
+                    break;
+                end
+            end
         end
     end
 catch e

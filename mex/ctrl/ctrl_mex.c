@@ -24,6 +24,10 @@
  *           lft(nu,ny) (ss)
  *   Index lists are 1-based (MATLAB).
  *   setBlockValue(lft, id, value)
+ *   Faz0b: pole isstable dcgain ctrb obsv norm2 | sigma(w[,type]) |
+ *          evalfr(re, im) | gram(type: 'c' 'o' 'C' 'O') | c2d(Ts, method, prewarp)
+ *          (method 0 zoh 1 foh 2 impulse 3 tustin) | expm(A) |
+ *          lqr(A, B, Q, R, N, discrete) -> {K, S, e}
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -37,6 +41,7 @@
 #include "ctrl/ctrl_lft.h"
 #include "ctrl/ctrl_minreal.h"
 #include "ctrl/ctrl_conv.h"
+#include "ctrl/ctrl_analysis.h"
 
 #define TRY(x) do { int st_ = (x); if (st_ != CTRL_OK) return st_; } while (0)
 
@@ -391,6 +396,148 @@ static int to_sys(ctrl_sys *out, obj *o, ctrl_class hint, ctrl_arena *ar)
     return CTRL_E_ARG;
 }
 
+/* any model (numeric, ss/tf/zpk, genss/uss current value) as an ss */
+static int to_ss_value(ctrl_ss *out, obj *o, ctrl_arena *ar)
+{
+    ctrl_sys x, r;
+    if (o->kind == 2) return ctrl_lft_value(out, &o->l, ar);
+    TRY(to_sys(&x, o, CTRL_CLS_SS, ar));
+    TRY(ctrl_sys_convert(&r, &x, CTRL_CLS_SS, ar));
+    *out = r.ss;
+    return CTRL_OK;
+}
+
+/* Faz0b analysis operations; returns -1000 when op is not one of them */
+static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
+                        mxArray **res, ctrl_arena *ar)
+{
+    ctrl_ss x;
+    int st;
+    if (!strcmp(op, "lqr")) {
+        /* lqr(A, B, Q, R, N, discrete) -> {K, S, e} */
+        ctrl_int n = (ctrl_int)mxGetM(args[0]), m = (ctrl_int)mxGetN(args[1]);
+        double *K = ctrl_arena_doubles(ar, m * n), *S = ctrl_arena_doubles(ar, n * n);
+        ctrl_cplx *e = ctrl_arena_cplx(ar, n);
+        const double *N = mxGetNumberOfElements(args[4]) ? dvals(args[4], "N") : NULL;
+        mxArray *c;
+        if (!K || !S || !e) return CTRL_E_NOMEM;
+        if ((ctrl_int)mxGetN(args[0]) != n || (ctrl_int)mxGetM(args[1]) != n ||
+            (ctrl_int)mxGetM(args[2]) != n || (ctrl_int)mxGetN(args[2]) != n ||
+            (ctrl_int)mxGetM(args[3]) != m || (ctrl_int)mxGetN(args[3]) != m ||
+            (N && ((ctrl_int)mxGetM(args[4]) != n || (ctrl_int)mxGetN(args[4]) != m)))
+            return CTRL_E_DIM;
+        st = ctrl_lqr(K, S, e, n, m, dvals(args[0], "A"), dvals(args[1], "B"),
+                      dvals(args[2], "Q"), dvals(args[3], "R"), N, scalar(args[5]) != 0.0, ar);
+        if (st) return st;
+        c = mxCreateCellMatrix(1, 3);
+        mxSetCell(c, 0, dmat(m, n, K));
+        mxSetCell(c, 1, dmat(n, n, S));
+        mxSetCell(c, 2, cmat(n, e));
+        *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "expm")) {
+        ctrl_int n = (ctrl_int)mxGetM(args[0]);
+        double *F = ctrl_arena_doubles(ar, n * n);
+        if (!F) return CTRL_E_NOMEM;
+        if ((ctrl_int)mxGetN(args[0]) != n) return CTRL_E_DIM;
+        TRY(ctrl_expm(F, n, dvals(args[0], "A"), ar));
+        *res = dmat(n, n, F);
+        return CTRL_OK;
+    }
+    if (strcmp(op, "pole") && strcmp(op, "isstable") && strcmp(op, "dcgain") &&
+        strcmp(op, "ctrb") && strcmp(op, "obsv") && strcmp(op, "sigma") &&
+        strcmp(op, "gram") && strcmp(op, "norm2") && strcmp(op, "c2d") &&
+        strcmp(op, "evalfr"))
+        return -1000;
+    TRY(to_ss_value(&x, a, ar));
+    if (!strcmp(op, "pole")) {
+        ctrl_cplx *p = ctrl_arena_cplx(ar, x.nx > 0 ? x.nx : 1);
+        ctrl_int np;
+        if (!p) return CTRL_E_NOMEM;
+        TRY(ctrl_ss_pole(p, &np, &x, ar));
+        *res = cmat(np, p);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "isstable")) {
+        int stable;
+        TRY(ctrl_ss_isstable(&stable, &x, ar));
+        *res = mxCreateLogicalScalar((mxLogical)(stable ? 1 : 0));
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "dcgain")) {
+        double *G = ctrl_arena_doubles(ar, x.ny * x.nu > 0 ? x.ny * x.nu : 1);
+        if (!G) return CTRL_E_NOMEM;
+        TRY(ctrl_ss_dcgain(G, &x, ar));
+        *res = dmat(x.ny, x.nu, G);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "ctrb") || !strcmp(op, "obsv")) {
+        int c = op[0] == 'c';
+        ctrl_int r = c ? x.nx : x.nx * x.ny, k = c ? x.nx * x.nu : x.nx;
+        double *M = ctrl_arena_doubles(ar, r * k > 0 ? r * k : 1);
+        if (!M) return CTRL_E_NOMEM;
+        TRY(c ? ctrl_ss_ctrb(M, &x, ar) : ctrl_ss_obsv(M, &x, ar));
+        *res = dmat(r, k, M);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "sigma")) {
+        /* sigma(sys, w, type) -> min(ny,nu)-by-nw */
+        ctrl_int nw = (ctrl_int)mxGetNumberOfElements(args[1]);
+        ctrl_int ns = x.ny < x.nu ? x.ny : x.nu;
+        int type = nargs >= 3 ? (int)scalar(args[2]) : 0;
+        double *sv = ctrl_arena_doubles(ar, ns * nw > 0 ? ns * nw : 1);
+        if (!sv) return CTRL_E_NOMEM;
+        TRY(ctrl_ss_sigma(sv, &x, nw, nw ? dvals(args[1], "frequency vector") : NULL, type, ar));
+        *res = dmat(ns, nw, sv);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "evalfr")) {
+        /* evalfr(sys, s) with complex s */
+        ctrl_cplx z, *H = ctrl_arena_cplx(ar, x.ny * x.nu > 0 ? x.ny * x.nu : 1);
+        mxArray *m;
+        ctrl_int i;
+        if (!H) return CTRL_E_NOMEM;
+        /* the point as two real scalars (re, im) */
+        if (nargs < 3) mexErrMsgIdAndTxt("ctrl:arg", "evalfr: usage evalfr(sys, re, im)");
+        z.re = scalar(args[1]);
+        z.im = scalar(args[2]);
+        st = ctrl_ss_evalfr(H, &x, z, ar);
+        if (st && st != CTRL_E_SINGULAR) return st;
+        m = mxCreateDoubleMatrix((mwSize)x.ny, (mwSize)x.nu, mxCOMPLEX);
+        for (i = 0; i < x.ny * x.nu; ++i) {
+            mxGetComplexDoubles(m)[i].real = H[i].re;
+            mxGetComplexDoubles(m)[i].imag = H[i].im;
+        }
+        *res = m;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "gram")) {
+        /* gram(sys, type) with type one of 'c' 'o' 'C' (cf) 'O' (of) */
+        char t[4];
+        double *W = ctrl_arena_doubles(ar, x.nx * x.nx > 0 ? x.nx * x.nx : 1);
+        if (!W) return CTRL_E_NOMEM;
+        mxGetString(args[1], t, sizeof t);
+        TRY(ctrl_ss_gram(W, &x, t[0], ar));
+        *res = dmat(x.nx, x.nx, W);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "norm2")) {
+        double v;
+        TRY(ctrl_ss_norm2(&v, &x, ar));
+        *res = mxCreateDoubleScalar(v);
+        return CTRL_OK;
+    }
+    {
+        /* c2d(sys, Ts, method, prewarp) -> ss */
+        ctrl_ss r;
+        TRY(ctrl_ss_c2d(&r, &x, scalar(args[1]), (ctrl_c2d_method)(int)scalar(args[2]),
+                        nargs >= 4 ? scalar(args[3]) : 0.0, ar));
+        *res = write_ss(&r);
+        return CTRL_OK;
+    }
+}
+
 static ctrl_int *idx_list(const mxArray *a, ctrl_int *n, int one_based, ctrl_arena *ar)
 {
     ctrl_int i, m = (ctrl_int)mxGetNumberOfElements(a);
@@ -441,7 +588,14 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         return CTRL_OK;
     }
     if (nargs < 1) mexErrMsgIdAndTxt("ctrl:arg", "missing model argument");
+    if (!strcmp(op, "lqr") || !strcmp(op, "expm")) {
+        if (nargs < (op[0] == 'l' ? 6 : 1)) mexErrMsgIdAndTxt("ctrl:arg", "%s: missing arguments", op);
+        return run_analysis(op, nargs, args, NULL, res, ar);
+    }
     TRY(read_obj(args[0], &a, ar));
+    st = run_analysis(op, nargs, args, &a, res, ar);
+    if (st != -1000) return st;
+    st = CTRL_OK;
 
     if (!strcmp(op, "copy")) {          /* read + write back (normalized) */
         if (a.kind == 0) *res = dmat(a.r, a.c, a.num);

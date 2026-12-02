@@ -293,3 +293,15 @@ int ctrl_ss_to_tf(ctrl_tf *g, const ctrl_ss *s, ctrl_arena *ar)
     CTRL_TRY(ctrl_ss_to_zpk(&h, s, ar));
     return ctrl_zpk_to_tf(g, &h, ar);
 }
+
+/* shared with ctrl_analysis.c (see ctrl_internal.h) */
+int ctrl__eig(const double *A, ctrl_int n, ctrl_cplx *ev, ctrl_arena *ar)
+{
+    return eig_general(A, n, ev, ar);
+}
+
+int ctrl__eig_pencil_finite(const double *A, const double *E, ctrl_int n, ctrl_cplx *ev,
+                            ctrl_int *nf, ctrl_arena *ar)
+{
+    return eig_pencil_finite(A, E, n, ev, nf, ar);
+}

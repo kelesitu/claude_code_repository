@@ -14,9 +14,13 @@ function [P, nv, in_src, out_src, reg, vin, zout] = ctrl_connect_plan(a, reg)
 %   vin/zout: expanded external input / output names
 %
 %   Names are expanded as MATLAB does for vector signals: 'u' matches 'u'
-%   or 'u(1)', 'u(2)', ... An external input takes precedence over a block
-%   output of the same name. This is the job the converter will do once,
-%   at conversion time; ctrl_mex('connect') then only follows indices.
+%   or 'u(1)', 'u(2)', ... An external input with the name of a block
+%   output is injected additively (R2019b reference data): every block
+%   input reading that signal gets (block output + external input), while
+%   an external output of that name still measures the block output. This
+%   is done with one static sum block appended after the other blocks.
+%   This is the job the converter will do once, at conversion time;
+%   ctrl_mex('connect') then only follows indices.
 
 if nargin < 2 || isempty(reg)
     reg = ctrl_reg();
@@ -46,9 +50,10 @@ universe = universe(~strcmp(universe, ''));
 
 if numel(rest) == 3
     % MATLAB puts all locations into one AnalysisPoint block named
-    % 'AnalysisPoints_', locations in sorted order (R2019b reference data)
+    % 'AnalysisPoints_', the expanded location names sorted as text:
+    % u(1), u(10), u(11), u(2), ... (R2019b reference data)
     Ts = blocks{1}.Ts;
-    aps = unique(row(rest{3}));
+    aps = row(rest{3});
     locs = {};
     for i = 1:numel(aps)
         sig = expand(aps{i}, universe);
@@ -56,6 +61,15 @@ if numel(rest) == 3
             error('ctrl:arg', 'connect: unknown analysis point location "%s"', aps{i});
         end
         locs = [locs, sig]; %#ok<AGROW>
+    end
+    locs = reshape(unique(locs), 1, []);
+    allins = [ins{:}];
+    allouts = [outs{:}];
+    for i = 1:numel(locs)
+        if ~any(strcmp(allins, locs{i})) || ~any(strcmp(allouts, locs{i}))
+            error('ctrl:arg', ['The analysis location "%s" must appear as both ' ...
+                'a block input and a block output.'], locs{i});
+        end
     end
     for k = 1:numel(outs)
         hit = ismember(outs{k}, locs);
@@ -71,6 +85,21 @@ end
 vin = expand_all(row(rest{1}), universe);
 zout = expand_all(row(rest{2}), universe);
 nv = numel(vin);
+
+% external inputs that are also block outputs: additive injection
+inj = vin(ismember(vin, [outs{:}]));
+inj = inj(:)';
+if ~isempty(inj)
+    m = numel(inj);
+    for k = 1:numel(ins)
+        hit = ismember(ins{k}, inj);
+        ins{k}(hit) = strcat(ins{k}(hit), '#inj');
+    end
+    [P{end+1}, reg] = ctrl_pack(ss([eye(m), eye(m)]), reg);
+    ins{end+1} = [inj, strcat(inj, '#ext')];
+    outs{end+1} = strcat(inj, '#inj');
+end
+
 flat = [outs{:}];
 allin = [ins{:}];
 in_src = -ones(1, numel(allin));
@@ -79,14 +108,17 @@ for i = 1:numel(allin)
     if isempty(n)
         continue;
     end
+    j = find(strcmp(flat, n), 1);
+    if ~isempty(j)
+        in_src(i) = j - 1;
+        continue;
+    end
+    if numel(n) > 4 && strcmp(n(end-3:end), '#ext')
+        n = n(1:end-4);
+    end
     k = find(strcmp(vin, n), 1);
     if ~isempty(k)
         in_src(i) = -1 - k;
-    else
-        j = find(strcmp(flat, n), 1);
-        if ~isempty(j)
-            in_src(i) = j - 1;
-        end
     end
 end
 out_src = zeros(1, numel(zout));

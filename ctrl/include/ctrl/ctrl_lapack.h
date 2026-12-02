@@ -115,6 +115,94 @@ void CTRL_F77(zgetrs)(const char *trans, const ctrl_lint *n,
                       const ctrl_lint *lda, const ctrl_lint *ipiv, void *b,
                       const ctrl_lint *ldb, ctrl_lint *info CTRL_SL_DECL1);
 
+/* ---- Faz0b: Schur forms, Sylvester/Lyapunov, Cholesky, complex SVD ---- */
+void CTRL_F77(dgehrd)(const ctrl_lint *n, const ctrl_lint *ilo, const ctrl_lint *ihi,
+                      double *a, const ctrl_lint *lda, double *tau, double *work,
+                      const ctrl_lint *lwork, ctrl_lint *info);
+
+void CTRL_F77(dorghr)(const ctrl_lint *n, const ctrl_lint *ilo, const ctrl_lint *ihi,
+                      double *a, const ctrl_lint *lda, const double *tau, double *work,
+                      const ctrl_lint *lwork, ctrl_lint *info);
+
+void CTRL_F77(dhseqr)(const char *job, const char *compz, const ctrl_lint *n,
+                      const ctrl_lint *ilo, const ctrl_lint *ihi, double *h,
+                      const ctrl_lint *ldh, double *wr, double *wi, double *z,
+                      const ctrl_lint *ldz, double *work, const ctrl_lint *lwork,
+                      ctrl_lint *info CTRL_SL_DECL2);
+
+/* dgees / dgges are only called with sort = 'N' (select unused, NULL);
+ * ordering is done afterwards with dtrsen / dtgsen and a LOGICAL array */
+void CTRL_F77(dgees)(const char *jobvs, const char *sort, void *select,
+                     const ctrl_lint *n, double *a, const ctrl_lint *lda, ctrl_lint *sdim,
+                     double *wr, double *wi, double *vs, const ctrl_lint *ldvs,
+                     double *work, const ctrl_lint *lwork, ctrl_lint *bwork,
+                     ctrl_lint *info CTRL_SL_DECL2);
+
+void CTRL_F77(dgges)(const char *jobvsl, const char *jobvsr, const char *sort,
+                     void *selctg, const ctrl_lint *n, double *a, const ctrl_lint *lda,
+                     double *b, const ctrl_lint *ldb, ctrl_lint *sdim, double *alphar,
+                     double *alphai, double *beta, double *vsl, const ctrl_lint *ldvsl,
+                     double *vsr, const ctrl_lint *ldvsr, double *work,
+                     const ctrl_lint *lwork, ctrl_lint *bwork, ctrl_lint *info CTRL_SL_DECL3);
+
+/* select: LOGICAL array; LOGICAL has the LAPACK integer size (ILP64) */
+void CTRL_F77(dtrsen)(const char *job, const char *compq, const ctrl_lint *select,
+                      const ctrl_lint *n, double *t, const ctrl_lint *ldt, double *q,
+                      const ctrl_lint *ldq, double *wr, double *wi, ctrl_lint *m,
+                      double *s, double *sep, double *work, const ctrl_lint *lwork,
+                      ctrl_lint *iwork, const ctrl_lint *liwork, ctrl_lint *info CTRL_SL_DECL2);
+
+void CTRL_F77(dtrsyl)(const char *trana, const char *tranb, const ctrl_lint *isgn,
+                      const ctrl_lint *m, const ctrl_lint *n, const double *a,
+                      const ctrl_lint *lda, const double *b, const ctrl_lint *ldb,
+                      double *c, const ctrl_lint *ldc, double *scale,
+                      ctrl_lint *info CTRL_SL_DECL2);
+
+void CTRL_F77(dgghrd)(const char *compq, const char *compz, const ctrl_lint *n,
+                      const ctrl_lint *ilo, const ctrl_lint *ihi, double *a,
+                      const ctrl_lint *lda, double *b, const ctrl_lint *ldb, double *q,
+                      const ctrl_lint *ldq, double *z, const ctrl_lint *ldz,
+                      ctrl_lint *info CTRL_SL_DECL2);
+
+void CTRL_F77(dhgeqz)(const char *job, const char *compq, const char *compz,
+                      const ctrl_lint *n, const ctrl_lint *ilo, const ctrl_lint *ihi,
+                      double *h, const ctrl_lint *ldh, double *t, const ctrl_lint *ldt,
+                      double *alphar, double *alphai, double *beta, double *q,
+                      const ctrl_lint *ldq, double *z, const ctrl_lint *ldz,
+                      double *work, const ctrl_lint *lwork, ctrl_lint *info CTRL_SL_DECL3);
+
+void CTRL_F77(dtgsen)(const ctrl_lint *ijob, const ctrl_lint *wantq, const ctrl_lint *wantz,
+                      const ctrl_lint *select, const ctrl_lint *n, double *a,
+                      const ctrl_lint *lda, double *b, const ctrl_lint *ldb,
+                      double *alphar, double *alphai, double *beta, double *q,
+                      const ctrl_lint *ldq, double *z, const ctrl_lint *ldz,
+                      ctrl_lint *m, double *pl, double *pr, double *dif, double *work,
+                      const ctrl_lint *lwork, ctrl_lint *iwork, const ctrl_lint *liwork,
+                      ctrl_lint *info);
+
+void CTRL_F77(dgeqrf)(const ctrl_lint *m, const ctrl_lint *n, double *a,
+                      const ctrl_lint *lda, double *tau, double *work,
+                      const ctrl_lint *lwork, ctrl_lint *info);
+
+void CTRL_F77(dormqr)(const char *side, const char *trans, const ctrl_lint *m,
+                      const ctrl_lint *n, const ctrl_lint *k, const double *a,
+                      const ctrl_lint *lda, const double *tau, double *c,
+                      const ctrl_lint *ldc, double *work, const ctrl_lint *lwork,
+                      ctrl_lint *info CTRL_SL_DECL2);
+
+void CTRL_F77(dpotrf)(const char *uplo, const ctrl_lint *n, double *a,
+                      const ctrl_lint *lda, ctrl_lint *info CTRL_SL_DECL1);
+
+void CTRL_F77(dsyev)(const char *jobz, const char *uplo, const ctrl_lint *n, double *a,
+                     const ctrl_lint *lda, double *w, double *work,
+                     const ctrl_lint *lwork, ctrl_lint *info CTRL_SL_DECL2);
+
+void CTRL_F77(zgesvd)(const char *jobu, const char *jobvt, const ctrl_lint *m,
+                      const ctrl_lint *n, void *a, const ctrl_lint *lda, double *s,
+                      void *u, const ctrl_lint *ldu, void *vt, const ctrl_lint *ldvt,
+                      void *work, const ctrl_lint *lwork, double *rwork,
+                      ctrl_lint *info CTRL_SL_DECL2);
+
 #ifdef __cplusplus
 }
 #endif

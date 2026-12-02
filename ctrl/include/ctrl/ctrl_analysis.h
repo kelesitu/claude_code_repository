@@ -1,0 +1,95 @@
+/*
+ * ctrl_analysis.h - model analysis for Faz0b (toolbox functions on ss).
+ *
+ * All functions take explicit or descriptor ss models; tf/zpk models are
+ * converted to ss by the caller (ctrl_sys_convert), as MATLAB does for
+ * these functions. Outputs are written to caller-provided arrays unless
+ * stated otherwise; work space comes from the arena and is released.
+ *
+ *   ctrl_ss_pole       pole(sys): eig(A) / finite eig(A, E)
+ *   ctrl_ss_isstable   isstable(sys)
+ *   ctrl_ss_dcgain     dcgain(sys)
+ *   ctrl_ss_ctrb/obsv  ctrb(sys), obsv(sys)
+ *   ctrl_ss_sigma      sigma(sys, w[, type])
+ *   ctrl_lyap          lyap / dlyap (Bartels-Stewart, real Schur form)
+ *   ctrl_ss_gram       gram(sys, 'c'|'o'|'cf'|'of')
+ *   ctrl_ss_norm2      norm(sys) = norm(sys, 2)
+ *   ctrl_lqr           lqr / dlqr (Riccati via ordered Schur / QZ)
+ *   ctrl_expm          expm (scaling and squaring, Pade 13; Higham 2005)
+ *   ctrl_ss_c2d        c2d: zoh, foh, impulse, tustin (prewarp)
+ */
+#ifndef CTRL_ANALYSIS_H
+#define CTRL_ANALYSIS_H
+
+#include "ctrl/ctrl_ss.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* p: room for nx entries; *np = number of finite poles */
+int ctrl_ss_pole(ctrl_cplx *p, ctrl_int *np, const ctrl_ss *s, ctrl_arena *ar);
+
+/* *stable = 1 if every finite pole is in the open left half plane
+ * (continuous) or the open unit disk (discrete) */
+int ctrl_ss_isstable(int *stable, const ctrl_ss *s, ctrl_arena *ar);
+
+/* G: ny-by-nu. Entries with a pole at s = 0 (z = 1) that is not
+ * cancelled are +-Inf. */
+int ctrl_ss_dcgain(double *G, const ctrl_ss *s, ctrl_arena *ar);
+
+/* Co = [B AB ... A^(n-1)B] (nx-by-nx*nu); Ob = [C; CA; ...] (nx*ny-by-nx).
+ * Descriptor models use E\A, E\B (CTRL_E_SINGULAR if E is singular). */
+int ctrl_ss_ctrb(double *Co, const ctrl_ss *s, ctrl_arena *ar);
+int ctrl_ss_obsv(double *Ob, const ctrl_ss *s, ctrl_arena *ar);
+
+/* singular values, min(ny,nu)-by-nw, descending per column.
+ * type 0: H, 1: inv(H), 2: I + H, 3: I + inv(H) (1-3 need ny == nu).
+ * Frequencies at a pole give Inf. */
+int ctrl_ss_sigma(double *sv, const ctrl_ss *s, ctrl_int nw, const double *w, int type,
+                  ctrl_arena *ar);
+
+/* Continuous: A X + X A' + Q = 0.  Discrete: A X A' - X + Q = 0.
+ * A, Q, X n-by-n; Q symmetric. CTRL_E_SINGULAR if the equation has no
+ * unique solution. */
+int ctrl_lyap(double *X, ctrl_int n, const double *A, const double *Q, int discrete,
+              ctrl_arena *ar);
+
+/* type: 'c' controllability, 'o' observability, 'C' Cholesky factor of
+ * the controllability Gramian ('cf'), 'O' of the observability one
+ * ('of'); factors are upper triangular R with W = R'*R.
+ * W: nx-by-nx. CTRL_E_ARG if the model is unstable. */
+int ctrl_ss_gram(double *W, const ctrl_ss *s, int type, ctrl_arena *ar);
+
+/* H2 norm; Inf for unstable models and for continuous models with D ~= 0 */
+int ctrl_ss_norm2(double *nrm, const ctrl_ss *s, ctrl_arena *ar);
+
+/* lqr / dlqr. A n-by-n, B n-by-m, Q n-by-n, R m-by-m, N n-by-m (NULL = 0).
+ * K m-by-n, S n-by-n, e n closed-loop eigenvalues eig(A - B K).
+ * Any of K, S, e may be NULL. CTRL_E_SINGULAR if there is no stabilizing
+ * solution. */
+int ctrl_lqr(double *K, double *S, ctrl_cplx *e, ctrl_int n, ctrl_int m, const double *A,
+             const double *B, const double *Q, const double *R, const double *N,
+             int discrete, ctrl_arena *ar);
+
+/* F = expm(A), n-by-n */
+int ctrl_expm(double *F, ctrl_int n, const double *A, ctrl_arena *ar);
+
+typedef enum {
+    CTRL_C2D_ZOH = 0,
+    CTRL_C2D_FOH = 1,
+    CTRL_C2D_IMPULSE = 2,
+    CTRL_C2D_TUSTIN = 3
+} ctrl_c2d_method;
+
+/* Discretize a continuous model with sample time Ts. prewarp > 0 gives
+ * Tustin with frequency prewarping at that frequency (rad/s). Descriptor
+ * models with an invertible E are made explicit first. */
+int ctrl_ss_c2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method method,
+                double prewarp, ctrl_arena *ar);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CTRL_ANALYSIS_H */

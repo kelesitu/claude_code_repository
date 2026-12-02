@@ -8,8 +8,8 @@ Hedef ortam: Windows 7+, MATLAB R2019b+, Visual Studio 2017 (MSVC), Parallel Com
 
 | Faz | İçerik | Durum |
 |---|---|---|
-| Faz0 Nesne | Desteklenecek nesneler (`ss`, `tf`, `zpk`, `genss`, `tunableGain`, `AnalysisPoint`, `ultidyn`/`uss`) ve C çekirdeği | C çekirdeği tamam; MATLAB içi doğrulama (N4) bekleniyor |
-| Faz0b | Toolbox fonksiyonlarının C çekirdeği ve MEX'leri (liste bekleniyor) | — |
+| Faz0 Nesne | Desteklenecek nesneler (`ss`, `tf`, `zpk`, `genss`, `tunableGain`, `AnalysisPoint`, `ultidyn`/`uss`) ve C çekirdeği | Tamam; N4'te MATLAB ile doğrulandı (2 tur) |
+| Faz0b | Toolbox fonksiyonlarının C çekirdeği ve MEX'leri | Sürüyor: ilk grup yazıldı, referans turu bekleniyor ([plan](docs/faz0b_plan.md)) |
 | Faz1 | MATLAB → C dönüştürücü ve kabul testleri | — |
 | Faz2 | Interior-point çözücü çekirdeği ve fmincon doğrulaması | — |
 | Faz3 | Kalan seçenekler, performans, dokümantasyon | — |
@@ -60,6 +60,18 @@ MATLAB'ı açın ve depo kök klasörüne geçin.
 
    Geri gönderilecekler: `matlab/ref/out/ref_extra.mat`, `matlab/ref/out/ref_ozet.txt`, `matlab/n4/out/n4_rapor.txt`, `matlab/n4/out/n4_sonuc.mat`.
 
+5. **Faz0b referans turu.** Listedeki toolbox fonksiyonları için MATLAB'ın davranışını ölçer (`query`, `freq`, `time`, `disc`, `loop`; yalnızca rastgele sistemler) ve yazılmış ilk grubu N4 ile doğrular:
+
+   ```matlab
+   delete(gcp('nocreate'))
+   addpath matlab/ref matlab/ctrl matlab/n4
+   ip_ref_run('query', 'freq', 'time', 'disc', 'loop', 'Parallel', true)
+   ctrl_build
+   ip_n4_run('Parallel', true)
+   ```
+
+   Geri gönderilecekler: `matlab/ref/out/` altındaki `ref_query.mat`, `ref_freq.mat`, `ref_time.mat`, `ref_disc.mat`, `ref_loop.mat` ve `ref_ozet.txt`; `matlab/n4/out/n4_rapor.txt` ve `n4_sonuc.mat`.
+
 ### Kütüphaneyi MATLAB'dan kullanmak (deneme)
 
 ```matlab
@@ -82,6 +94,10 @@ cmake -S . -B build-asan -DCTRL_SANITIZE=address && cmake --build build-asan && 
 
 ```bash
 python3 tests/py/ref_check.py matlab/ref/out/ref_*.mat
+```
+
+```bash
+python3 tests/py/test_analysis.py
 ```
 
 Gerekenler: gcc, cmake, ILP64 OpenBLAS (`libopenblas64`), Python 3 + numpy + scipy.

@@ -13,18 +13,9 @@ status = 'pass';
 detail = '';
 info = '';
 
-% ---- numeric results (queries, properties)
-if isnumeric(out) || islogical(out)
-    if ~(isnumeric(Rs) || islogical(Rs))
-        status = 'FAIL';
-        detail = sprintf('sinif double / C %s', cls(Rs));
-    elseif ~isequal(size(out), size(Rs))
-        status = 'FAIL';
-        detail = sprintf('boyut %s / C %s', mat2str(size(out)), mat2str(size(Rs)));
-    elseif relerr(double(Rs), double(out)) > 1e-12
-        status = 'FAIL';
-        detail = sprintf('deger farki %.2e', relerr(double(Rs), double(out)));
-    end
+% ---- numeric results (queries, properties, analysis) and cells of them
+if isnumeric(out) || islogical(out) || iscell(out)
+    [status, detail, info] = numcmp(op, out, Rs);
     return;
 end
 
@@ -173,6 +164,64 @@ switch cm
             info = joininfo(info, 'kok sirasi farkli');
         end
 end
+end
+
+% ----------------------------------------------------------------------
+function [status, detail, info] = numcmp(op, out, Rs)
+% numeric / logical / cell results. Exact queries 1e-12, computed results
+% (analysis functions) 1e-8; root sets may come in another order.
+status = 'pass';
+detail = '';
+info = '';
+if iscell(out)
+    if ~iscell(Rs) || ~isequal(size(out), size(Rs))
+        status = 'FAIL';
+        detail = sprintf('hucre boyutu %s / C %s', mat2str(size(out)), mat2str(size(Rs)));
+        return;
+    end
+    for i = 1:numel(out)
+        [status, detail, inf1] = numcmp(op, out{i}, Rs{i});
+        info = joininfo(info, inf1);
+        if ~strcmp(status, 'pass')
+            detail = sprintf('hucre %d: %s', i, detail);
+            return;
+        end
+    end
+    return;
+end
+if ~(isnumeric(Rs) || islogical(Rs))
+    status = 'FAIL';
+    detail = sprintf('sinif %s / C %s', class(out), cls(Rs));
+    return;
+end
+if ~isequal(size(out), size(Rs))
+    status = 'FAIL';
+    detail = sprintf('boyut %s / C %s', mat2str(size(out)), mat2str(size(Rs)));
+    return;
+end
+exact = {'size', 'length', 'numel', 'ndims', 'isempty', 'order', 'isproper', 'getprop', ...
+    'isstable', 'isreal', 'isfinite'};
+roots = {'pole', 'zero', 'tzero', 'eig', 'damp', 'lqr', 'dlqr', 'zpkdata'};
+tol = 1e-8;
+if any(strcmp(op, exact))
+    tol = 1e-12;
+end
+e = relerr(double(Rs), double(out));
+if e <= tol || (isempty(out) && isempty(Rs))
+    if any(strcmp(op, roots)) && ~isempty(out)
+        info = 'kok sirasi ayni';
+    end
+    return;
+end
+if any(strcmp(op, roots)) && isvector(out)
+    [e2, ~] = rootcmp(Rs(:), out(:));
+    if e2 <= tol
+        info = 'kok sirasi farkli';
+        return;
+    end
+end
+status = 'FAIL';
+detail = sprintf('deger farki %.2e', e);
 end
 
 % ----------------------------------------------------------------------

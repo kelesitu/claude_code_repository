@@ -198,12 +198,15 @@ Sizin makinenizde üretilen 995 referans durumundan elde edilen sonuçlar. C'nin
 | 27 | Sorgular | `size`, `length`, `numel`, `ndims`, `isempty`, `order`, `isproper` MATLAB ile aynı. |
 | 28 | Özet (Linux, 1266 durum) | Yapı+G/Ç 503, `tf` 171, `zpk` 212, LFT 105, sayısal 156 geçti; 18 durumda ikisi de hata verdi; 3 başarısız (madde 26). `ss` sonuçlarında 436 realizasyon birebir, 67 farklı ama yapı ve G/Ç aynı: çoğu tanımlayıcı (uygun olmayan) modeller (E okunmadığı için yeterli), `ss` `minreal` sonuçları (aynı derece, farklı durum dönüşümü) ve paylaşımlı MIMO `zpk` grupları. |
 | 29 | N4 (sizin makineniz, MSVC 2017, 2026-12-01) | 1266 durum: 1152 geçti, 19'unda ikisi de hata verdi, 72 atlandı (çok çıkışlı ya da o an kapsam dışı işlemler), 23 başarısız → 3 `minreal` sınır durumu dışında hepsi düzeltildi (30–35). parfor: 340 çağrının tamamı seri sonuçla bit düzeyinde aynı. Hız: MATLAB'a göre 7–380 kat (`connect` + AP 380, `freqresp` 7–14). |
-| 30 | `connect` ile `APs` | MATLAB tüm konumları **tek** `AnalysisPoint` bloğunda (`AnalysisPoints_`) toplar; konumlar sıralı tutulur (`{'u','e'}` → `Location = {'e','u'}`). Uygulandı; sıralama kuralı `extra` kategorisiyle doğrulanacak. |
+| 30 | `connect` ile `APs` | MATLAB tüm konumları **tek** `AnalysisPoint` bloğunda (`AnalysisPoints_`) toplar. Konumlar, vektör sinyaller açıldıktan sonra **metin olarak** sıralanır: `{'u','e'}` → `{'e','u'}`, 11 kanallı `u` → `u(1), u(10), u(11), u(2), …` (`extra` ile doğrulandı). Uygulandı. |
 | 31 | `sys / k`, `k \ sys` | `sys * inv(k)`: `k` önce `sys` sınıfında statik modele çevrilir; `tf`'de payda k ile çarpılır (pay değişmez). Uygulandı. |
 | 32 | `getBlockValue` | `tunableGain` için statik `ss` döner (Ts modelinki). Uygulandı. |
 | 33 | `sumblk` | `tf` döner; `sumblk('e = r - y', n)` girişleri `r(1..n), y(1..n)` sırasıyla, D = `[I, −I]`. Uygulandı. |
 | 34 | Blok kurucuları | `tunableGain(ad, ny, nu)` değeri 0, `tunableGain(ad, G)` değeri G; `AnalysisPoint(ad, N)` konumları `ad(1..N)`; `getValue` statik `ss`. `tf('s')`: Ts 0, `tf('z')`: Ts −1. Uygulandı. |
-| 35 | `zpk` → `ss`, sıkışan karmaşık sıfır çifti | Büyüklük sırasıyla ilk uyan yerleştirme bir karmaşık sıfır çiftini yerleştiremediğinde (karmaşık kutbun bir yeri gerçek sıfırla dolu, tek gerçek kutup kalmış) C artık karmaşık sıfırları önce yerleştiriyor: derece ve G/Ç doğru. MATLAB'ın bu durumdaki tam bölüm seçimi `extra` kategorisiyle öğrenilecek. |
+| 35 | `zpk` → `ss`, sıkışan karmaşık sıfır çifti | Büyüklük sırasıyla ilk uyan yerleştirme bir karmaşık sıfır çiftini yerleştiremediğinde C karmaşık sıfırları önce yerleştiriyor. `extra`: 70 durumun hepsinde derece ve G/Ç doğru; 57'sinde realizasyon da aynı. Kalan 13'te MATLAB sıfırları bölümlere farklı dağıtıyor (her bölüme en az bir sıfır düşecek biçimde); kural çıkarılıyor (madde 6). |
+| 36 | `connect`'te AP konumu | Konum hem bir blok girişi hem bir blok çıkışı olmalı; dış giriş `r` üzerine konan AP için MATLAB hata verir: *The analysis location "r" must appear as both a block input and a block output.* Uygulandı. |
+| 37 | `connect`'te iç sinyal giriş olarak | Bir blok çıkışıyla aynı adı taşıyan dış giriş **toplanarak** eklenir: o sinyali okuyan her blok girişi (blok çıkışı + dış giriş) alır. Aynı ad çıkış olarak istenirse **blok çıkışının kendisi** ölçülür (dış giriş eklenmeden). Durumlar korunur (`internal_u_as_input`: derece 3). C'de bir statik toplama bloğu ile uygulandı; A, B, C, D MATLAB ile aynı. |
+| 38 | `ss(uss)`, `getBlockValue` | `ss(uss)` nominal değeri `ss` olarak verir (`getValue(uss)` ile aynı). `getBlockValue`: `AnalysisPoint` → birim matris, `ultidyn` → 0 (statik `ss`). Uygulandı. |
 
 ## 6. İş paketleri
 
@@ -213,12 +216,12 @@ Sizin makinenizde üretilen 995 referans durumundan elde edilen sonuçlar. C'nin
 | N1 Spesifikasyon | Bu doküman; N2 bulguları işlendi |
 | N2 Referans paketi | **Üretildi** (995 durum, 1 betik hatası: `genss(A,B,C,D)`) |
 | N3 C çekirdeği | **Tamam**: `ss`/`dss`, `tf`, `zpk`, dönüşümler, aritmetik, LFT (`genss`/`uss`), `connect`, `minreal`, sorgular. Linux referans karşılaştırması madde 28'de. |
-| N4 MEX + doğrulama | **Çalıştırıldı** (madde 29); bulunan sorunlar düzeltildi. Ek referans kategorisi `extra` ve yeniden N4 bekleniyor. |
+| N4 MEX + doğrulama | **Çalıştırıldı** (madde 29). İkinci tur (`extra` dahil, 1358 durum): 1279 geçti, 20 hata-uyumlu, 48 atlandı, 11 FAIL (3'ü bilinen `minreal` sınır durumu, 8'i madde 30, 36, 37; hepsi düzeltildi). parfor 340/340 bit düzeyinde aynı. |
 
 Açık maddeler (davranışı etkilemeyen ya da sınır durumlar):
 1. Aynı kutupları paylaşan MIMO `zpk` gruplarında MATLAB'ın durum ölçeklemesi (durum sayısı ve G/Ç aynı).
 2. `ss` → `zpk` ve `zpk +` sonuçlarında kök sırası (değerler aynı).
 3. `ss` `minreal`'da 3 sınır durum (madde 26).
 4. Aynı paydalı `tf` toplamında sadeleştirme yapılmadığı varsayıldı (test edilmedi); MIMO*SISO genişletmesi simetri ile varsayıldı.
-5. Sıkışan karmaşık sıfır çiftli `zpk` → `ss` (madde 35) ve `AnalysisPoints_` konum sırası (madde 30): `extra` referans kategorisi bekleniyor.
-6. `connect`'te giriş olarak verilen iç sinyal (ör. `u` hem blok çıkışı hem giriş): C şu an dış girişi öncelikli sayıyor; MATLAB davranışı `extra` ile öğrenilecek.
+5. (Kapandı) `AnalysisPoints_` konum sırası (madde 30) ve iç sinyalin giriş olması (madde 37).
+6. Sıkışan karmaşık sıfır çiftli `zpk` → `ss`'de 13 durumda realizasyon farkı (madde 35). G/Ç aynı; ama `lqr(tf/zpk)`, `ctrb`, `gram` gibi realizasyona bağlı Faz0b fonksiyonları için önemli, kural çıkarılıyor.

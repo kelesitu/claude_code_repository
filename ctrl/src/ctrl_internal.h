@@ -31,4 +31,10 @@ int ctrl__solve(ctrl_int n, ctrl_int nrhs, double *A, ctrl_int lda, double *B,
 int ctrl__zsolve(ctrl_int n, ctrl_int nrhs, ctrl_cplx *A, ctrl_int lda,
                  ctrl_cplx *B, ctrl_int ldb, ctrl_arena *ar);
 
+/* eigenvalues of A (dgeev, LAPACK order) / finite eigenvalues of (A, E)
+ * (dggev; *nf = count). Inputs are copied. (ctrl_conv.c) */
+int ctrl__eig(const double *A, ctrl_int n, ctrl_cplx *ev, ctrl_arena *ar);
+int ctrl__eig_pencil_finite(const double *A, const double *E, ctrl_int n, ctrl_cplx *ev,
+                            ctrl_int *nf, ctrl_arena *ar);
+
 #endif

@@ -94,6 +94,13 @@ s = tryset(s, 'order', @() order(x));
 s = tryset(s, 'Ts', @() x.Ts);
 s = tryset(s, 'InputName', @() x.InputName);
 s = tryset(s, 'OutputName', @() x.OutputName);
+s = tryset(s, 'InputDelay', @() x.InputDelay);
+s = tryset(s, 'OutputDelay', @() x.OutputDelay);
+if isa(x, 'tf') || isa(x, 'zpk')
+    s = tryset(s, 'IODelay', @() x.IODelay);
+elseif isa(x, 'ss')
+    s = tryset(s, 'InternalDelay', @() x.InternalDelay);
+end
 if depth == 0
     s = tryset(s, 'length', @() length(x));
     s = tryset(s, 'numel', @() numel(x));
