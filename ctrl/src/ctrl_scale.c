@@ -133,6 +133,12 @@ int ctrl_ss_prescale(ctrl_ss *out, double *SL, double *SR, const ctrl_ss *s, ctr
     st = ctrl_ss_copy(out, s, ar);
     if (st) return st;
     if (n == 0) return CTRL_OK;
+    if (n == 1) {
+        /* MATLAB leaves a first-order model as it is (round-7 probe2) */
+        SL[0] = 1.0;
+        SR[0] = 1.0;
+        return CTRL_OK;
+    }
     if (!s->E) {
         scale_explicit(SR, out, out->A, out->B, out->C);
         for (i = 0; i < n; ++i) SL[i] = 1.0 / SR[i];

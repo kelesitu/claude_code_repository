@@ -78,7 +78,8 @@ if isreal(r)
 end
 a = sortrows([real(r), imag(r)]);
 b = sortrows([real(r), -imag(r)]);
-ok = isequal(size(a), size(b)) && all(abs(a(:) - b(:)) <= 1e-12 * max(1, abs(r(:))'));
+d = abs(a - b);
+ok = all(d(:) <= 1e-12 * max(1, max(abs(r))));
 end
 
 % ----------------------------------------------------------------------

@@ -1,6 +1,6 @@
 /* ctrl_fgrid.c - MATLAB's automatic frequency grid: freqresp(sys), sigma(sys)
- * and sigma(sys, {wmin, wmax}) (measured: round-5 freq/*_auto and round-6
- * probe/freqgrid).
+ * and sigma(sys, {wmin, wmax}) (measured: round-5 freq/freqresp_auto and
+ * freq/sigma_auto, round-6 probe/freqgrid, round-7 probe2/freqgrid).
  *
  * Dynamics: sigma of an ss model uses its poles and invariant zeros;
  * sigma of tf/zpk and freqresp of any model the zeros and poles of every
