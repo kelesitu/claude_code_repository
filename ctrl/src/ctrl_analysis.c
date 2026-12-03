@@ -765,6 +765,29 @@ static int pade_eval(ctrl_int n, const double *A, int mdeg, double *F, ctrl_aren
     return st;
 }
 
+int ctrl_pade(double *num, double *den, double T, ctrl_int N)
+{
+    /* a(k+1) = -fact a(k), b(k+1) = fact b(k), fact = T(n-k+1)/(2n-k+1)/k;
+     * both divided by b(n+1) and reversed */
+    ctrl_int k;
+    double bn;
+    if (!num || !den || N < 0 || !(T > 0.0)) return CTRL_E_ARG;
+    num[0] = 1.0;
+    den[0] = 1.0;
+    for (k = 1; k <= N; ++k) {
+        double fact = T * (double)(N - k + 1) / (double)(2 * N - k + 1) / (double)k;
+        num[k] = (-fact) * num[k - 1];
+        den[k] = fact * den[k - 1];
+    }
+    bn = den[N];
+    for (k = 0; k <= N; ++k) { num[k] /= bn; den[k] /= bn; }
+    for (k = 0; k < (N + 1) / 2; ++k) {
+        double t = num[k]; num[k] = num[N - k]; num[N - k] = t;
+        t = den[k]; den[k] = den[N - k]; den[N - k] = t;
+    }
+    return CTRL_OK;
+}
+
 int ctrl_expm(double *F, ctrl_int n, const double *A, ctrl_arena *ar)
 {
     static const double theta[] = {1.495585217958292e-2, 2.539398330063230e-1,

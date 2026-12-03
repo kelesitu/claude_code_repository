@@ -92,6 +92,12 @@ int ctrl_lqr(double *K, double *S, ctrl_cplx *e, ctrl_int n, ctrl_int m, const d
 /* F = expm(A), n-by-n */
 int ctrl_expm(double *F, ctrl_int n, const double *A, ctrl_arena *ar);
 
+/* [num, den] = pade(T, N): N-th order Pade approximation of exp(-s T),
+ * coefficients in descending powers (N+1 each, den monic), computed in
+ * the order of MATLAB's pade.m. T > 0, N >= 0. ([A,B,C,D] = pade(T, N) is
+ * the ss realization of this tf, ctrl_tf_to_ss.) */
+int ctrl_pade(double *num, double *den, double T, ctrl_int N);
+
 typedef enum {
     CTRL_C2D_ZOH = 0,
     CTRL_C2D_FOH = 1,

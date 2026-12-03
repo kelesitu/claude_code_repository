@@ -32,7 +32,8 @@
  *          | explicit (ss(sys, 'explicit'))
  *          (method 0 zoh 1 foh 2 impulse 3 tustin) | expm(A) |
  *          lqr(A, B, Q, R, N, discrete) -> {K, S, e} | tzero -> {z, nrank} |
- *          damp -> {wn, zeta, p} | peakgain(tol, band) -> {gpeak, fpeak}
+ *          damp -> {wn, zeta, p} | peakgain(tol, band) -> {gpeak, fpeak} |
+ *          pade(T, N) -> {num, den}
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -441,6 +442,22 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         *res = c;
         return CTRL_OK;
     }
+    if (!strcmp(op, "pade")) {
+        /* pade(T, N) -> {num, den} */
+        ctrl_int N = (ctrl_int)scalar(args[1]);
+        double *nm, *dn;
+        mxArray *c;
+        if (N < 0 || (double)N != scalar(args[1])) return CTRL_E_ARG;
+        nm = ctrl_arena_doubles(ar, N + 1);
+        dn = ctrl_arena_doubles(ar, N + 1);
+        if (!nm || !dn) return CTRL_E_NOMEM;
+        TRY(ctrl_pade(nm, dn, scalar(args[0]), N));
+        c = mxCreateCellMatrix(1, 2);
+        mxSetCell(c, 0, dmat(1, N + 1, nm));
+        mxSetCell(c, 1, dmat(1, N + 1, dn));
+        *res = c;
+        return CTRL_OK;
+    }
     if (!strcmp(op, "expm")) {
         ctrl_int n = (ctrl_int)mxGetM(args[0]);
         double *F = ctrl_arena_doubles(ar, n * n);
@@ -700,8 +717,9 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         return CTRL_OK;
     }
     if (nargs < 1) mexErrMsgIdAndTxt("ctrl:arg", "missing model argument");
-    if (!strcmp(op, "lqr") || !strcmp(op, "expm")) {
-        if (nargs < (op[0] == 'l' ? 6 : 1)) mexErrMsgIdAndTxt("ctrl:arg", "%s: missing arguments", op);
+    if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "pade")) {
+        if (nargs < (op[0] == 'l' ? 6 : (op[0] == 'p' ? 2 : 1)))
+            mexErrMsgIdAndTxt("ctrl:arg", "%s: missing arguments", op);
         return run_analysis(op, nargs, args, NULL, res, ar);
     }
     TRY(read_obj(args[0], &a, ar));

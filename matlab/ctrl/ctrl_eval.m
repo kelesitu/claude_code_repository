@@ -547,6 +547,23 @@ switch op
         Rs = r{1};
         info.out = {r{2}, real_if(r{3})};
 
+    case 'pade'
+        % [num, den] = pade(T, N) | [A, B, C, D] = pade(T, N) | pade(T, N)
+        % with one output (MATLAB's pade.m: the numerator). Models with
+        % delays do not exist here (no delay properties).
+        if numel(a) ~= 2 || ~isnumeric(a{1}) || ~isnumeric(a{2}) || ~isscalar(a{1}) || ~isscalar(a{2})
+            error('ctrl:unsupported', 'pade: only pade(T, N) with numeric T, N');
+        end
+        c = ctrl_mex('pade', double(a{1}), double(a{2}));
+        if nout <= 2
+            Rs = c{1};
+            info.out = c(2);
+        else
+            s = ctrl_mex('ss', struct('cls', 'tf', 'num', {c(1)}, 'den', {c(2)}, 'Ts', 0));
+            Rs = s.A;
+            info.out = {s.B, s.C, s.D};
+        end
+
     case {'lqr', 'dlqr'}
         if any(strcmp(class(a{1}), {'tf', 'zpk'}))
             % no tf/zpk method: MATLAB calls the matrix form lqr(A,B,Q,R)
