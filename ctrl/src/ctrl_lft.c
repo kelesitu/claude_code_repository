@@ -326,10 +326,12 @@ int ctrl_lft_value(ctrl_ss *out, const ctrl_lft *g, ctrl_arena *ar)
     return st;
 }
 
-int ctrl_lft_set_value(ctrl_lft *out, const ctrl_lft *g, ctrl_int id, const double *value,
-                       ctrl_arena *ar)
+int ctrl_lft_set_value(ctrl_lft *out, const ctrl_lft *g, ctrl_int id, ctrl_int vny, ctrl_int vnu,
+                       const double *value, ctrl_arena *ar)
 {
     ctrl_int b, found = 0;
+    for (b = 0; b < g->nblk; ++b)
+        if (g->blk[b].id == id && (g->blk[b].ny != vny || g->blk[b].nu != vnu)) return CTRL_E_DIM;
     *out = *g;
     out->blk = (ctrl_block *)ctrl_arena_alloc(ar, (size_t)(g->nblk > 0 ? g->nblk : 1) * sizeof(ctrl_block));
     if (!out->blk) return CTRL_E_NOMEM;
@@ -538,4 +540,198 @@ int ctrl_lft_connect(ctrl_lft *out, ctrl_int nb, const ctrl_lft *blocks, ctrl_in
         }
     }
     return lft_link(out, nb, blocks, nv, nz, Mx, Nx, Qx, Rx, simplify, ar);
+}
+
+/* ---- analysis-point transfers --------------------------------------------- */
+
+/* global w / z channel index of AP channel (blk, ch); the block must be an
+ * analysis point that occurs exactly once */
+static int ap_channel(const ctrl_lft *g, const ctrl_sig *s, ctrl_int *wi, ctrl_int *zi)
+{
+    ctrl_int q, nw = 0, nz = 0, hits = 0;
+    const ctrl_block *b;
+    if (s->blk < 0 || s->blk >= g->nblk) return CTRL_E_INDEX;
+    b = &g->blk[s->blk];
+    if (b->type != CTRL_BLK_AP || b->ny != b->nu) return CTRL_E_ARG;
+    if (s->ch < 0 || s->ch >= b->ny) return CTRL_E_INDEX;
+    for (q = 0; q < g->nocc; ++q) {
+        const ctrl_block *o = &g->blk[g->occ[q]];
+        if (g->occ[q] == s->blk) {
+            if (hits++ == 0) { *wi = nw + s->ch; *zi = nz + s->ch; }
+        }
+        nw += o->ny; nz += o->nu;
+    }
+    return hits == 1 ? CTRL_OK : CTRL_E_ARG;
+}
+
+int ctrl_lft_transfer(ctrl_lft *out, const ctrl_lft *g, ctrl_int nin, const ctrl_sig *in,
+                      ctrl_int nout, const ctrl_sig *outs, double out_gain, ctrl_int nopen,
+                      const ctrl_sig *open, ctrl_int nloop, const ctrl_sig *loop, ctrl_arena *ar)
+{
+    ctrl_int NW = ctrl_lft_nw(g), NZ = ctrl_lft_nz(g), nuP = g->nu + NW, nyP = g->ny + NZ;
+    ctrl_int nv = nin + NW, nz = nout + NZ, i, j, b, wi, zi;
+    ctrl_int *z_of_w, *closed, *inw;
+    double *Mx, *Nx, *Qx, *Rx;
+    ctrl_ss res;
+    size_t mark;
+    int st;
+    if (nin < 0 || nout < 0 || nopen < 0 || nloop < 0) return CTRL_E_ARG;
+    /* result: same blocks (AP values updated below), same occurrences */
+    *out = *g;
+    out->blk = (ctrl_block *)ctrl_arena_alloc(ar, (size_t)(g->nblk > 0 ? g->nblk : 1) * sizeof(ctrl_block));
+    if (!out->blk) return CTRL_E_NOMEM;
+    for (b = 0; b < g->nblk; ++b) CTRL_TRY(copy_block(&out->blk[b], &g->blk[b], ar));
+    out->occ = ctrl_arena_ints(ar, g->nocc);
+    if (!out->occ) return CTRL_E_NOMEM;
+    for (i = 0; i < g->nocc; ++i) out->occ[i] = g->occ[i];
+    CTRL_TRY(ctrl_ss_alloc_e(&out->M, g->M.nx, nz, nv, g->M.Ts, g->M.E != NULL, ar));
+    out->ny = nout;
+    out->nu = nin;
+    out->kind = ctrl_lft_class(g);
+
+    mark = ctrl_arena_mark(ar);
+    z_of_w = ctrl_arena_ints(ar, NW);
+    closed = ctrl_arena_ints(ar, NW);    /* 0 cut, 1 closed by the block, 2 closed in M */
+    inw = ctrl_arena_ints(ar, nin);      /* w index of each injection, -1 otherwise */
+    Mx = zeros(ar, nuP, nyP);
+    Nx = zeros(ar, nuP, nv);
+    Qx = zeros(ar, nz, nyP);
+    Rx = zeros(ar, nz, nv);
+    st = (!z_of_w || !closed || !inw || !Mx || !Nx || !Qx || !Rx) ? CTRL_E_NOMEM : CTRL_OK;
+    if (st != CTRL_OK) goto done;
+    {
+        /* w channel -> z channel of the same occurrence (AP: same offset) */
+        ctrl_int q, w0 = 0, z0 = 0;
+        for (q = 0; q < g->nocc; ++q) {
+            const ctrl_block *o = &g->blk[g->occ[q]];
+            for (i = 0; i < o->ny; ++i) {
+                z_of_w[w0 + i] = (o->type == CTRL_BLK_AP && i < o->nu) ? z0 + i : -1;
+                closed[w0 + i] = 1;
+            }
+            w0 += o->ny; z0 += o->nu;
+        }
+    }
+    /* block values: loop and open points become 0 (Open) */
+    for (i = 0; i < nloop + nopen; ++i) {
+        const ctrl_sig *s = i < nloop ? &loop[i] : &open[i - nloop];
+        ctrl_block *ob;
+        st = ap_channel(g, s, &wi, &zi);
+        if (st != CTRL_OK) goto done;
+        ob = &out->blk[s->blk];
+        ob->value[s->ch + s->ch * ob->ny] = 0.0;
+    }
+    /* state of every AP channel: open points cut, loop points closed in M,
+     * other channels as their (current) block value says */
+    {
+        ctrl_int q, w0 = 0;
+        for (q = 0; q < g->nocc; ++q) {
+            const ctrl_block *o = &out->blk[g->occ[q]];
+            if (o->type == CTRL_BLK_AP)
+                for (i = 0; i < o->ny && i < o->nu; ++i)
+                    closed[w0 + i] = o->value[i + i * o->ny] != 0.0 ? 1 : 0;
+            w0 += o->ny;
+        }
+    }
+    for (i = 0; i < nloop; ++i) {
+        ap_channel(g, &loop[i], &wi, &zi);
+        closed[wi] = 2;
+    }
+    for (i = 0; i < nopen; ++i) {
+        ap_channel(g, &open[i], &wi, &zi);
+        closed[wi] = 0;
+    }
+    /* loops kept closed inside M: w_c <- z_c */
+    for (j = 0; j < NW; ++j)
+        if (closed[j] == 2) Mx[(g->nu + j) + (g->ny + z_of_w[j]) * CTRL_LD(nuP)] = 1.0;
+    /* inputs */
+    for (i = 0; i < nin; ++i) {
+        inw[i] = -1;
+        if (in[i].kind == CTRL_SIG_EXT) {
+            if (in[i].ch < 0 || in[i].ch >= g->nu) { st = CTRL_E_INDEX; goto done; }
+            Nx[in[i].ch + i * CTRL_LD(nuP)] = 1.0;
+        } else if (in[i].kind == CTRL_SIG_W) {
+            st = ap_channel(g, &in[i], &wi, &zi);
+            if (st != CTRL_OK) goto done;
+            Nx[(g->nu + wi) + i * CTRL_LD(nuP)] = 1.0;
+            inw[i] = wi;
+        } else {
+            st = CTRL_E_ARG;
+            goto done;
+        }
+    }
+    /* block outputs pass through (a cut channel has block value 0) */
+    for (j = 0; j < NW; ++j) Nx[(g->nu + j) + (nin + j) * CTRL_LD(nuP)] = 1.0;
+    /* outputs */
+    for (i = 0; i < nout; ++i) {
+        const ctrl_sig *s = &outs[i];
+        if (s->kind == CTRL_SIG_EXT) {
+            if (s->ch < 0 || s->ch >= g->ny) { st = CTRL_E_INDEX; goto done; }
+            Qx[i + s->ch * CTRL_LD(nz)] = out_gain;
+            continue;
+        }
+        if (s->kind != CTRL_SIG_W && s->kind != CTRL_SIG_Z) { st = CTRL_E_ARG; goto done; }
+        st = ap_channel(g, s, &wi, &zi);
+        if (st != CTRL_OK) goto done;
+        if (s->kind == CTRL_SIG_Z || closed[wi]) Qx[i + (g->ny + zi) * CTRL_LD(nz)] = out_gain;
+        if (s->kind == CTRL_SIG_W)
+            for (j = 0; j < nin; ++j)
+                if (inw[j] == wi) Rx[i + j * CTRL_LD(nz)] += out_gain;
+    }
+    /* block inputs pass through */
+    for (j = 0; j < NZ; ++j) Qx[(nout + j) + (g->ny + j) * CTRL_LD(nz)] = 1.0;
+    st = ctrl_ss_icon(&res, &g->M, nv, nz, Mx, Nx, Qx, Rx, ar);
+    if (st == CTRL_OK) {
+        ctrl_int n = res.nx;
+        if (n != out->M.nx) { st = CTRL_E_DIM; goto done; }
+        memcpy(out->M.A, res.A, (size_t)(n * n) * sizeof(double));
+        memcpy(out->M.B, res.B, (size_t)(n * nv) * sizeof(double));
+        memcpy(out->M.C, res.C, (size_t)(nz * n) * sizeof(double));
+        memcpy(out->M.D, res.D, (size_t)(nz * nv) * sizeof(double));
+        if (res.E && out->M.E) memcpy(out->M.E, res.E, (size_t)(n * n) * sizeof(double));
+    }
+done:
+    ctrl_arena_release(ar, mark);
+    return st;
+}
+
+int ctrl_lft_iotransfer(ctrl_lft *out, const ctrl_lft *g, ctrl_int nin, const ctrl_sig *in,
+                        ctrl_int nout, const ctrl_sig *outs, ctrl_int nopen, const ctrl_sig *open,
+                        ctrl_arena *ar)
+{
+    return ctrl_lft_transfer(out, g, nin, in, nout, outs, 1.0, nopen, open, 0, NULL, ar);
+}
+
+/* locs as kind k, followed (optionally) by the openings */
+static ctrl_sig *sig_list(ctrl_int nloc, const ctrl_sig *locs, int k, ctrl_int nopen,
+                          const ctrl_sig *open, ctrl_arena *ar)
+{
+    ctrl_int i, n = nloc + nopen;
+    ctrl_sig *s = (ctrl_sig *)ctrl_arena_alloc(ar, (size_t)(n > 0 ? n : 1) * sizeof(ctrl_sig));
+    if (!s) return NULL;
+    for (i = 0; i < nloc; ++i) { s[i] = locs[i]; s[i].kind = k; }
+    for (i = 0; i < nopen; ++i) s[nloc + i] = open[i];
+    return s;
+}
+
+int ctrl_lft_looptransfer(ctrl_lft *out, const ctrl_lft *g, ctrl_int nloc, const ctrl_sig *locs,
+                          double sign, ctrl_int nopen, const ctrl_sig *open, ctrl_arena *ar)
+{
+    ctrl_sig *in, *zs, *op;
+    if (nloc < 1 || nopen < 0) return CTRL_E_ARG;
+    in = sig_list(nloc, locs, CTRL_SIG_W, 0, NULL, ar);
+    zs = sig_list(nloc, locs, CTRL_SIG_Z, 0, NULL, ar);
+    op = sig_list(nloc, locs, CTRL_SIG_W, nopen, open, ar);
+    if (!in || !zs || !op) return CTRL_E_NOMEM;
+    return ctrl_lft_transfer(out, g, nloc, in, nloc, zs, sign, nloc + nopen, op, 0, NULL, ar);
+}
+
+int ctrl_lft_sensitivity(ctrl_lft *out, const ctrl_lft *g, ctrl_int nloc, const ctrl_sig *locs,
+                         int comp, ctrl_int nopen, const ctrl_sig *open, ctrl_arena *ar)
+{
+    ctrl_sig *in, *ms;
+    if (nloc < 1 || nopen < 0) return CTRL_E_ARG;
+    in = sig_list(nloc, locs, CTRL_SIG_W, 0, NULL, ar);
+    ms = sig_list(nloc, locs, comp ? CTRL_SIG_Z : CTRL_SIG_W, 0, NULL, ar);
+    if (!in || !ms) return CTRL_E_NOMEM;
+    return ctrl_lft_transfer(out, g, nloc, in, nloc, ms, 1.0, nopen, open, nloc, in, ar);
 }

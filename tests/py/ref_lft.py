@@ -86,6 +86,7 @@ def to_lft(lib, p, nm):
         st = L.ctrl_lft_from_H(ct.byref(out), ct.byref(H), ct.c_ssize_t(len(Bl)), arr, ct.byref(lib.ar))
         assert st == 0, st
         out.kind = 2 if c == "genss" else 1
+        check_offsets(lib, p, out)
         return out
     if R.is_num(p):
         D = np.asfortranarray(R.numval(p))
@@ -103,6 +104,21 @@ def to_lft(lib, p, nm):
     st = L.ctrl_lft_from_ss(ct.byref(out), ct.byref(s), ct.byref(lib.ar))
     assert st == 0
     return out
+
+
+def check_offsets(lib, p, g):
+    """getLFTModel folds a tunable block value into H; after setBlockValue
+    that is the earlier value, not the current one, and the packed data
+    do not say which. Skip such arguments (getValue would differ)."""
+    ref = getattr(p, "value", None)
+    if ref is None or not hasattr(ref, "A") or not any(g.blk[b].type in (1, 4) for b in range(g.nblk)):
+        return
+    st, v = value(lib, g)
+    w = np.array([0.37])
+    _, H = lib.freqresp(v, w)
+    _, Hr = lib.freqresp(R.to_sys(lib, ref), w)
+    if not R.relerr(H, Hr) < 1e-8:
+        raise R.Skip("folded block value of the argument unknown (setBlockValue)")
 
 
 def lft_class(g):
@@ -188,6 +204,134 @@ def connect(lib, args, nm):
 
 
 # ---------------------------------------------------------------- replay ---
+# ------------------------------------------------- analysis-point transfers --
+class SIG(ct.Structure):
+    _fields_ = [("kind", ct.c_int), ("blk", ct.c_ssize_t), ("ch", ct.c_ssize_t)]
+
+
+LOOP_OPS = ("getLoopTransfer", "getIOTransfer", "getSensitivity", "getCompSensitivity")
+
+
+def ap_table(p):
+    """[(block index, [locations])] of the AP blocks of a packed genss,
+    block indices as ctrl_lft_from_H numbers them (first occurrence order)"""
+    Lp = p.lft
+    Bl = Lp.B if isinstance(Lp.B, np.ndarray) else ([Lp.B] if hasattr(Lp.B, "kind") else [])
+    seen, tab = [], []
+    for b in Bl:
+        nmb = R.s2(b.Name)
+        if nmb in seen:
+            continue
+        seen.append(nmb)
+        if R.s2(b.cls) == "AnalysisPoint":
+            tab.append((len(seen) - 1, names(b.Location)))
+    return tab
+
+
+def str_list(p):
+    if p.kind == "char":
+        return [R.s2(p.val)]
+    vals = p.val.ravel() if isinstance(p.val, np.ndarray) else [p.val]
+    return [R.s2(v.val) for v in vals]
+
+
+class Unknown(Exception):
+    pass
+
+
+def resolve(name, ext, aps, allow_ext, kind):
+    if allow_ext:
+        hits = expand(name, ext)
+        if hits:
+            return [SIG(0, 0, ext.index(h)) for h in hits]
+    for b, locs in aps:
+        hits = expand(name, locs)
+        if hits:
+            return [SIG(kind, b, locs.index(h)) for h in hits]
+    raise Unknown(name)
+
+
+def sig_array(lst):
+    return (SIG * max(1, len(lst)))(*lst), len(lst)
+
+
+def loop_replay(lib, op, args, nm):
+    p = args[0]
+    if R.s2(getattr(p, "cls", "")) != "genss":
+        raise R.Skip("%s of %s" % (op, R.s2(getattr(p, "cls", ""))))
+    g = to_lft(lib, p, nm)
+    ein, eout = names(p.InputName), names(p.OutputName)
+    aps = ap_table(p)
+    L = lib.L
+    out = LFT()
+    try:
+        if op == "getIOTransfer":
+            ins = [s for n in str_list(args[1]) for s in resolve(n, ein, aps, True, 1)]
+            outs = [s for n in str_list(args[2]) for s in resolve(n, eout, aps, True, 2)]
+            ops = [s for n in (str_list(args[3]) if len(args) > 3 else []) for s in resolve(n, [], aps, False, 1)]
+            a1, n1 = sig_array(ins); a2, n2 = sig_array(outs); a3, n3 = sig_array(ops)
+            st = L.ctrl_lft_iotransfer(ct.byref(out), ct.byref(g), ct.c_ssize_t(n1), a1, ct.c_ssize_t(n2), a2,
+                                       ct.c_ssize_t(n3), a3, ct.byref(lib.ar))
+            return st, out
+        locs = [s for n in str_list(args[1]) for s in resolve(n, [], aps, False, 1)]
+        if op == "getLoopTransfer":
+            sign = float(R.numval(args[2])[0, 0]) if len(args) > 2 else 1.0
+            opn = args[3] if len(args) > 3 else None
+        else:
+            sign = None
+            opn = args[2] if len(args) > 2 else None
+        ops = [s for n in (str_list(opn) if opn is not None else []) for s in resolve(n, [], aps, False, 1)]
+        a1, n1 = sig_array(locs); a3, n3 = sig_array(ops)
+        if op == "getLoopTransfer":
+            st = L.ctrl_lft_looptransfer(ct.byref(out), ct.byref(g), ct.c_ssize_t(n1), a1, ct.c_double(sign),
+                                         ct.c_ssize_t(n3), a3, ct.byref(lib.ar))
+        else:
+            st = L.ctrl_lft_sensitivity(ct.byref(out), ct.byref(g), ct.c_ssize_t(n1), a1,
+                                        ct.c_int(op == "getCompSensitivity"), ct.c_ssize_t(n3), a3,
+                                        ct.byref(lib.ar))
+        return st, out
+    except Unknown:
+        return -1, None
+
+
+def value_of(p):
+    """numeric value of a packed block-value argument"""
+    if R.is_num(p):
+        return R.numval(p)
+    c = R.s2(getattr(p, "cls", ""))
+    if c == "tunableGain":
+        return block_value(p)
+    if R.is_ss(p):
+        A, B, C, D, Ts, E = R.unpack_ss(p)
+        if A.shape[0] != 0:
+            raise R.Skip("dynamic block value")
+        return D
+    raise R.Skip("block value of class %s" % c)
+
+
+def struct_pairs(p):
+    f = names(p.fields)
+    vals = list(np.atleast_1d(p.val)) if isinstance(p.val, np.ndarray) else [p.val]
+    return list(zip(f, vals))
+
+
+def set_pairs(lib, g, nm, pairs, strict):
+    for name, v in pairs:
+        if name not in nm.ids or not any(g.blk[b].id == nm.ids[name] for b in range(g.nblk)):
+            if strict:
+                return -1, None
+            continue
+        val = np.asfortranarray(np.atleast_2d(value_of(v)), float)
+        out = LFT()
+        st = lib.L.ctrl_lft_set_value(ct.byref(out), ct.byref(g), ct.c_ssize_t(nm.ids[name]),
+                                      ct.c_ssize_t(val.shape[0]), ct.c_ssize_t(val.shape[1]),
+                                      val.ctypes.data_as(ct.POINTER(ct.c_double)), ct.byref(lib.ar))
+        if st:
+            return st, None
+        g = out
+    return 0, g
+
+
 def replay(lib, op, args):
     """returns (status, result) where result is LFT, SS or numpy array"""
     nm = Names()
@@ -195,6 +339,12 @@ def replay(lib, op, args):
     car = ct.byref
     if op == "connect":
         return connect(lib, args, nm)
+    if op == "getValue" and len(args) == 2 and is_lftish(args[0]):
+        g = to_lft(lib, args[0], nm)
+        st, g = set_pairs(lib, g, nm, struct_pairs(args[1]), False)
+        if st:
+            return st, None
+        return value(lib, g)
     if op in ("getValue", "ss", "nominal", "getprop") and is_lftish(args[0]):
         g = to_lft(lib, args[0], nm)
         st, s = value(lib, g)
@@ -205,13 +355,38 @@ def replay(lib, op, args):
             A, B, C, D, _, E = lib.get(s)
             return 0, {"A": A, "B": B, "C": C, "D": D}.get(prop)
         return st, s
+    if op in LOOP_OPS:
+        return loop_replay(lib, op, args, nm)
     if op in ("setBlockValue", "setgain"):
         g = to_lft(lib, args[0], nm)
+        if len(args) == 3 and args[1].kind == "char":
+            return set_pairs(lib, g, nm, [(R.s2(args[1].val), args[2])], True)
+        if len(args) == 2 and args[1].kind == "struct":
+            return set_pairs(lib, g, nm, struct_pairs(args[1]), False)
+        if len(args) == 2 and R.s2(getattr(args[1], "cls", "")) == "tunableGain":
+            return set_pairs(lib, g, nm, [(R.s2(args[1].Name), args[1])], True)
+        raise R.Skip("setBlockValue form (lft)")
+    if op == "getBlockValue" and len(args) == 2 and is_lftish(args[0]):
+        g = to_lft(lib, args[0], nm)
         name = R.s2(args[1].val)
-        val = np.asfortranarray(R.numval(args[2]))
+        for b in range(g.nblk):
+            if name in nm.ids and g.blk[b].id == nm.ids[name]:
+                ny, nu = g.blk[b].ny, g.blk[b].nu
+                v = np.asfortranarray(np.ctypeslib.as_array(g.blk[b].value, shape=(ny * nu,)).reshape((ny, nu), order="F"))
+                sres = R.SS()
+                L.ctrl_ss_static(car(sres), ct.c_ssize_t(ny), ct.c_ssize_t(nu),
+                                 v.ctypes.data_as(ct.POINTER(ct.c_double)), ct.c_double(float(g.M.Ts)), car(lib.ar))
+                return 0, sres
+        return -1, None
+    if op == "setValue" and len(args) == 2 and R.s2(getattr(args[0], "cls", "")) == "tunableGain":
+        ny, nu = R.dims(args[0])
+        val = np.asfortranarray(value_of(args[1]))
+        if val.shape != (ny, nu):
+            return -2, None
         out = LFT()
-        st = L.ctrl_lft_set_value(car(out), car(g), ct.c_ssize_t(nm.id(name)),
-                                  val.ctypes.data_as(ct.POINTER(ct.c_double)), car(lib.ar))
+        st = L.ctrl_lft_block(car(out), ct.c_int(1), ct.c_ssize_t(nm.id(R.s2(args[0].Name))), ct.c_ssize_t(ny),
+                              ct.c_ssize_t(nu), val.ctypes.data_as(ct.POINTER(ct.c_double)),
+                              ct.c_double(float(args[0].Ts)), car(lib.ar))
         return st, out
     if op in ("plus", "minus", "mtimes", "blkdiag", "append", "horzcat", "vertcat", "feedback"):
         if op == "feedback" and len(args) > 3:
@@ -239,6 +414,17 @@ def replay(lib, op, args):
 def compare(lib, cid, res, o, stats, verbose):
     """compare an LFT result with a packed genss/uss/ss reference"""
     oc = R.s2(getattr(o, "cls", ""))
+    if oc == "tunableGain":
+        # a lone block: name-free check of size and value
+        ny, nu = R.dims(o)
+        ok = res.nblk == 1 and res.blk[0].type == 1 and (res.blk[0].ny, res.blk[0].nu) == (ny, nu)
+        if ok:
+            v = np.ctypeslib.as_array(res.blk[0].value, shape=(ny * nu,)).reshape((ny, nu), order="F")
+            ok = R.relerr(v, block_value(o)) < 1e-14
+        stats["pass block value" if ok else "FAIL block value"] += 1
+        if not ok:
+            print("FAIL %-55s block value" % cid)
+        return
     mycls = lft_class(res) or "ss"
     st, val = value(lib, res)
     if st:

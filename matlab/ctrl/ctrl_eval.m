@@ -36,7 +36,8 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'size', 'length', 'numel', 'ndims', 'isempty', 'ss', 'tf', 'zpk', ...
     'pole', 'isstable', 'dcgain', 'evalfr', 'sigma', 'norm', 'gram', 'ctrb', 'obsv', ...
     'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite', 'getPeakGain', ...
-    'tzero', 'zero', 'damp'};
+    'tzero', 'zero', 'damp', 'setValue', 'getLoopTransfer', 'getIOTransfer', ...
+    'getSensitivity', 'getCompSensitivity'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -200,13 +201,41 @@ switch op
         Rs = ctrl_mex(op, p);
 
     case 'getValue'
-        one(a, op);
+        % getValue(M) | getValue(M, blockvalues struct)
+        if numel(a) < 1 || numel(a) > 2 || (numel(a) == 2 && ~isstruct(a{2}))
+            error('ctrl:unsupported', 'getValue: only getValue(M) and getValue(M, struct)');
+        end
         [p, reg] = ctrl_pack(a{1}, reg);
         if isstruct(p) && isfield(p, 'M')
+            if numel(a) == 2
+                p = set_values(p, reg, struct_pairs(a{2}), false);
+            end
             Rs = ctrl_mex('getValue', p);
         else
             Rs = ctrl_mex('copy', p);          % getValue of a numeric model
         end
+
+    case 'setValue'
+        % setValue(blk, value): a tunable block with a new current value
+        if numel(a) ~= 2
+            error('ctrl:unsupported', 'setValue: only setValue(blk, value)');
+        end
+        if ~isa(a{1}, 'tunableGain')
+            error('MATLAB:UndefinedFunction', ...
+                'Undefined function ''setValue'' for input arguments of type ''%s''.', class(a{1}));
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        v = block_value_of(a{2});
+        if ~isequal(size(v), size(p.blk(1).value))
+            error('Control:lftmodel:setValue2', ...
+                'I/O size of specified value for block "%s" does not match block I/O size.', a{1}.Name);
+        end
+        p.blk(1).value = v;
+        Rs = p;
+        Rs.value = ctrl_mex('getValue', Rs);
+
+    case {'getLoopTransfer', 'getIOTransfer', 'getSensitivity', 'getCompSensitivity'}
+        [Rs, reg] = ap_transfer(op, a, reg);
 
     case 'mpower'
         [p, reg] = ctrl_pack(a{1}, reg);
@@ -300,39 +329,50 @@ switch op
         end
 
     case {'setBlockValue', 'setgain'}
+        % setBlockValue(M, name, value) | (M, struct) | (M, blk)
         [p, reg] = ctrl_pack(a{1}, reg);
+        if ~isstruct(p) || ~isfield(p, 'M')
+            error('ctrl:unsupported', '%s: the model has no blocks', op);
+        end
         if numel(a) == 3 && ischar(a{2})
-            name = a{2};
-            val = a{3};
+            Rs = set_values(p, reg, {a{2}, a{3}}, true);
+        elseif numel(a) == 2 && isstruct(a{2})
+            Rs = set_values(p, reg, struct_pairs(a{2}), false);
         elseif numel(a) == 2 && isa(a{2}, 'tunableGain')
-            name = a{2}.Name;
-            val = a{2}.Gain.Value;
+            Rs = set_values(p, reg, {a{2}.Name, a{2}}, true);
         else
             error('ctrl:unsupported', '%s: unsupported argument form', op);
         end
-        if ~isnumeric(val)
-            error('ctrl:unsupported', '%s: only numeric values are supported', op);
-        end
-        id = find(strcmp(reg.names, name), 1);
-        if isempty(id) || ~isstruct(p) || ~isfield(p, 'M')
-            error('ctrl:arg', '%s: the model has no block named "%s"', op, name);
-        end
-        Rs = ctrl_mex('setBlockValue', p, id, double(val));
 
     case 'getBlockValue'
-        % val = getBlockValue(M, name): the block value as a static ss
-        % (tunableGain/realp: current value, AnalysisPoint: I, ultidyn: 0)
+        % val = getBlockValue(M, name) | [v1, v2, ...] = getBlockValue(M,
+        % n1, n2, ...) | S = getBlockValue(M) (struct, all blocks). Values
+        % are static ss (tunableGain: current value, AnalysisPoint: I with
+        % 0 on open channels, ultidyn: 0)
         [p, reg] = ctrl_pack(a{1}, reg);
-        if numel(a) ~= 2 || ~ischar(a{2})
-            error('ctrl:unsupported', 'getBlockValue: only getBlockValue(M, name)');
+        if ~isstruct(p) || ~isfield(p, 'M') || ~all(cellfun(@ischar, a(2:end)))
+            error('ctrl:unsupported', 'getBlockValue: only getBlockValue(M[, names...])');
         end
-        id = find(strcmp(reg.names, a{2}), 1);
-        if isempty(id) || ~isstruct(p) || ~isfield(p, 'M')
-            error('ctrl:arg', 'getBlockValue: the model has no block named "%s"', a{2});
+        if numel(a) == 1
+            nm = reg.names([p.blk.id]);
+            vals = cell(1, numel(p.blk));
+            for i = 1:numel(p.blk)
+                vals{i} = block_ss(p.blk(i), p.M.Ts);
+            end
+            Rs = struct('cls', 'fields', 'names', {nm}, 'vals', {vals});
+        else
+            vals = cell(1, numel(a) - 1);
+            for i = 2:numel(a)
+                k = block_index(p, reg, a{i});
+                if isempty(k)
+                    error('Control:lftmodel:BlockName3', ...
+                        'The character vector "%s" does not match any block name.', a{i});
+                end
+                vals{i - 1} = block_ss(p.blk(k), p.M.Ts);
+            end
+            Rs = vals{1};
+            info.out = vals(2:end);
         end
-        b = p.blk([p.blk.id] == id);
-        Rs = ctrl_mex('copy', struct('cls', 'ss', 'A', zeros(0), 'B', zeros(0, b.nu), ...
-            'C', zeros(b.ny, 0), 'D', b.value, 'E', [], 'Ts', p.M.Ts));
 
     case {'size', 'length', 'numel', 'ndims', 'isempty'}
         if isnumeric(a{1}) || islogical(a{1})
@@ -684,6 +724,205 @@ switch p.cls
             c = {};
         end
 end
+end
+
+% ---------------------------------------------------- block values ---
+function k = block_index(p, reg, name)
+% index into p.blk of the block called name ([] if none)
+k = [];
+id = find(strcmp(reg.names, name), 1);
+if ~isempty(id)
+    k = find([p.blk.id] == id, 1);
+end
+end
+
+function s = block_ss(b, Ts)
+s = ctrl_mex('copy', struct('cls', 'ss', 'A', zeros(0), 'B', zeros(0, b.nu), ...
+    'C', zeros(b.ny, 0), 'D', b.value, 'E', [], 'Ts', Ts));
+end
+
+function v = block_value_of(x)
+% numeric value of a block value argument: matrix, static model or
+% tunable block
+if isnumeric(x) || islogical(x)
+    v = full(double(x));
+    return;
+end
+if isa(x, 'tunableGain')
+    q = ctrl_pack(x);
+    v = q.blk(1).value;
+    return;
+end
+if ctrl_ismodel(x) && ~islftlike(x)
+    s = ctrl_mex('ss', ctrl_pack(x));
+    if size(s.A, 1) ~= 0 || ~isempty(s.E)
+        error('ctrl:unsupported', 'block values must be static');
+    end
+    v = s.D;
+    return;
+end
+error('ctrl:unsupported', 'block value of class %s is not supported', class(x));
+end
+
+function c = struct_pairs(st)
+f = fieldnames(st);
+c = cell(1, 2 * numel(f));
+for i = 1:numel(f)
+    c{2*i-1} = f{i};
+    c{2*i} = st.(f{i});
+end
+end
+
+function p = set_values(p, reg, pairs, strict)
+% setBlockValue for name/value pairs; unknown names error when strict
+% (MATLAB: setBlockValue(M, name, v)) and are ignored otherwise (struct)
+for i = 1:2:numel(pairs)
+    k = block_index(p, reg, pairs{i});
+    if isempty(k)
+        if strict
+            error('Control:lftmodel:BlockName3', ...
+                'The character vector "%s" does not match any block name.', pairs{i});
+        end
+        continue;
+    end
+    v = block_value_of(pairs{i + 1});
+    if ~isequal(size(v), [p.blk(k).ny, p.blk(k).nu])
+        error('Control:lftmodel:setValue2', ...
+            'I/O size of specified value for block "%s" does not match block I/O size.', pairs{i});
+    end
+    p = ctrl_mex('setBlockValue', p, p.blk(k).id, v);
+end
+end
+
+% ----------------------------------------------- analysis-point transfers --
+function [Rs, reg] = ap_transfer(op, a, reg)
+% getLoopTransfer(T, locs[, sign[, openings]]), getIOTransfer(T, in, out
+% [, openings]), getSensitivity / getCompSensitivity(T, locs[, openings])
+x = a{1};
+[p, reg] = ctrl_pack(x, reg);
+if ~isstruct(p) || ~isfield(p, 'M') || ~strcmp(p.cls, 'genss')
+    error('ctrl:unsupported', '%s is supported for genss models only', op);
+end
+switch op
+    case 'getIOTransfer'
+        if numel(a) < 3 || numel(a) > 4
+            error('ctrl:unsupported', 'getIOTransfer: only (T, in, out[, openings])');
+        end
+        IN = ap_signals(x, p, reg, a{2}, 'in');
+        OUT = ap_signals(x, p, reg, a{3}, 'out');
+        OPEN = ap_signals(x, p, reg, optarg(a, 4), 'ap');
+        Rs = ctrl_mex(op, p, IN, OUT, OPEN);
+    case 'getLoopTransfer'
+        if numel(a) < 2 || numel(a) > 4
+            error('ctrl:unsupported', 'getLoopTransfer: only (T, locs[, sign[, openings]])');
+        end
+        sg = 1;
+        if numel(a) >= 3 && ~isempty(a{3})
+            sg = a{3};
+            if ~isnumeric(sg) || ~isscalar(sg) || abs(sg) ~= 1
+                error('ctrl:unsupported', 'getLoopTransfer: sign must be +1 or -1');
+            end
+        end
+        LOC = ap_signals(x, p, reg, a{2}, 'ap');
+        OPEN = ap_signals(x, p, reg, optarg(a, 4), 'ap');
+        Rs = ctrl_mex(op, p, LOC, double(sg), OPEN);
+    otherwise
+        if numel(a) < 2 || numel(a) > 3
+            error('ctrl:unsupported', '%s: only (T, locs[, openings])', op);
+        end
+        LOC = ap_signals(x, p, reg, a{2}, 'ap');
+        OPEN = ap_signals(x, p, reg, optarg(a, 3), 'ap');
+        Rs = ctrl_mex(op, p, LOC, OPEN);
+end
+end
+
+function v = optarg(a, k)
+v = {};
+if numel(a) >= k
+    v = a{k};
+end
+end
+
+function S = ap_signals(x, p, reg, names, mode)
+% I/O and analysis-point names -> n-by-3 [kind blockid ch] for ctrl_mex
+%   'in'  : input names of x, else injection at an analysis point (kind 1)
+%   'out' : output names of x, else measurement at a point (kind 2: the
+%           signal arriving at the point)
+%   'ap'  : analysis-point locations only (kind 1)
+% A name selects one channel ('u', 'u(2)') or all channels of a vector
+% signal ('u' for 'u(1)', 'u(2)').
+if ischar(names)
+    names = {names};
+elseif isstring(names)
+    names = cellstr(names);
+end
+S = zeros(0, 3);
+kind = 1;
+if strcmp(mode, 'out')
+    kind = 2;
+end
+for i = 1:numel(names)
+    n = names{i};
+    hit = zeros(0, 3);
+    if ~strcmp(mode, 'ap')
+        if strcmp(mode, 'in')
+            ext = x.InputName;
+        else
+            ext = x.OutputName;
+        end
+        k = match_names(n, ext);
+        hit = [zeros(numel(k), 2), k(:)];
+    end
+    if isempty(hit)
+        for b = 1:numel(p.blk)
+            if p.blk(b).type ~= 2
+                continue;
+            end
+            k = match_names(n, ap_locations(reg, p.blk(b)));
+            if ~isempty(k)
+                hit = [repmat([kind, p.blk(b).id], numel(k), 1), k(:)];
+                break;
+            end
+        end
+    end
+    if isempty(hit)
+        error('Control:lftmodel:getTransfer91', ...
+            'The name "%s" does not match any analysis point location or I/O name of the model.', n);
+    end
+    S = [S; hit]; %#ok<AGROW>
+end
+end
+
+function locs = ap_locations(reg, b)
+obj = reg.objs{b.id};
+if isa(obj, 'AnalysisPoint') || (isstruct(obj) && isfield(obj, 'Location'))
+    locs = cellstr(obj.Location);
+elseif b.ny == 1
+    locs = reg.names(b.id);
+else
+    locs = arrayfun(@(i) sprintf('%s(%d)', reg.names{b.id}, i), 1:b.ny, 'UniformOutput', false);
+end
+locs = reshape(locs, 1, []);
+end
+
+function k = match_names(n, list)
+% exact name, else the channels n(1), n(2), ... in index order
+list = cellstr(list);
+k = find(strcmp(list, n));
+if ~isempty(k) || isempty(n)
+    return;
+end
+tok = regexp(list, ['^' regexptranslate('escape', n) '\((\d+)\)$'], 'tokens', 'once');
+idx = zeros(1, 0);
+k = zeros(1, 0);
+for i = 1:numel(tok)
+    if ~isempty(tok{i})
+        k(end+1) = i; %#ok<AGROW>
+        idx(end+1) = str2double(tok{i}{1}); %#ok<AGROW>
+    end
+end
+[~, o] = sort(idx);
+k = k(o);
 end
 
 % ----------------------------------------------------------------------

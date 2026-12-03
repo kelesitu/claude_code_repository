@@ -52,7 +52,7 @@ end
 
 % ----------------------------------------------------------------------
 function [s, reg] = pack_lft(x, reg)
-[H, B] = getLFTModel(x);
+[H, B, offs] = lft_model(x);
 if ~isa(H, 'ss')
     H = ss(H);
 end
@@ -66,9 +66,9 @@ for q = 1:numel(B)
     [id, reg] = ctrl_reg(reg, b.Name, b);
     k = find([blk.id] == id, 1);
     if isempty(k)
-        % getLFTModel folds the current value of tunable blocks into H
+        % getLFTModel folds a value of tunable blocks into H (lft_model)
         if folded
-            off = val;
+            off = offs{q};
         else
             off = [];
         end
@@ -93,11 +93,9 @@ switch class(b)
         val = double(b.Gain.Value);
         folded = true;
     case 'AnalysisPoint'
-        if any(b.Open)
-            error('ctrl:unsupported', 'open analysis points are not supported');
-        end
+        % value I, with 0 on the open channels (getValue of the model)
         t = 2;
-        val = full(eye(size(b, 1)));
+        val = full(double(diag(~b.Open(:))));
         folded = false;
     case 'ultidyn'
         t = 3;
@@ -109,5 +107,140 @@ switch class(b)
         folded = true;
     otherwise
         error('ctrl:unsupported', 'block class %s is not supported', class(b));
+end
+end
+
+% ----------------------------------------------------------------------
+function [H, B, offs] = lft_model(x)
+% getLFTModel and the block values folded into H. A tunable block is
+% folded at the value it had when the model was built; after setBlockValue
+% that is no longer its current value. Candidates (extra getLFTModel
+% outputs, the current values, zero) are checked against getValue at two
+% frequencies; the first that reproduces the model is used.
+outs = {};
+for n = 4:-1:2
+    try
+        outs = cell(1, n);
+        [outs{:}] = getLFTModel(x);
+        break;
+    catch
+        outs = {};
+    end
+end
+H = outs{1};
+B = outs{2};
+nb = numel(B);
+cur = cell(1, nb);
+zer = cell(1, nb);
+anyfold = false;
+for q = 1:nb
+    [~, v, folded] = block_info(B{q});
+    zer{q} = zeros(size(v));
+    if folded
+        cur{q} = v;
+        anyfold = true;
+    else
+        cur{q} = zer{q};
+    end
+end
+offs = cur;
+if ~anyfold || isa(x, 'uss')
+    return;
+end
+cands = {};
+for k = 3:numel(outs)
+    c = offsets_from(outs{k}, B);
+    if ~isempty(c)
+        cands{end+1} = c; %#ok<AGROW>
+    end
+end
+cands = [cands, {cur, zer}];
+for k = 1:numel(cands)
+    if lft_matches(x, H, B, cands{k})
+        offs = cands{k};
+        return;
+    end
+end
+error('ctrl:unsupported', ['the block values folded into the LFT data of this model ' ...
+    'could not be determined']);
+end
+
+function c = offsets_from(X, B)
+% a getLFTModel output read as per-occurrence offsets, or {}
+c = {};
+nb = numel(B);
+sz = zeros(nb, 2);
+for q = 1:nb
+    sz(q, :) = size(B{q});
+end
+try
+    if iscell(X) && numel(X) == nb
+        c = cell(1, nb);
+        for q = 1:nb
+            v = X{q};
+            if ~isnumeric(v)
+                v = getValue(v);
+            end
+            if ~isnumeric(v)
+                v = ss(v);
+                if order(v) ~= 0
+                    c = {};
+                    return;
+                end
+                v = v.D;
+            end
+            if ~isequal(size(v), sz(q, :))
+                c = {};
+                return;
+            end
+            c{q} = full(double(v));
+        end
+    elseif isnumeric(X) && isequal(size(X), sum(sz, 1))
+        c = cell(1, nb);
+        r = 0;
+        k = 0;
+        for q = 1:nb
+            c{q} = full(double(X(r + (1:sz(q, 1)), k + (1:sz(q, 2)))));
+            r = r + sz(q, 1);
+            k = k + sz(q, 2);
+        end
+    end
+catch
+    c = {};
+end
+end
+
+function ok = lft_matches(x, H, B, offs)
+% lft(H, blkdiag(value - offset)) == getValue(x) at two frequencies
+w = [0.37 1.7];
+if x.Ts > 0
+    w = w * min(1, 0.9 * pi / x.Ts / 1.7);
+end
+nb = numel(B);
+Dl = zeros(0, 0);
+for q = 1:nb
+    [~, v] = block_info(B{q});
+    Dl = blkdiag(Dl, v - offs{q});
+end
+[nw, nz] = size(Dl);
+try
+    Hf = freqresp(H, w);
+    Gf = freqresp(getValue(x), w);
+catch
+    ok = false;
+    return;
+end
+[p, m] = size(H);
+ny = p - nz;
+nu = m - nw;
+ok = true;
+for i = 1:numel(w)
+    P = Hf(:, :, i);
+    G = P(1:ny, 1:nu) + P(1:ny, nu+1:end) * Dl * ((eye(nz) - P(ny+1:end, nu+1:end) * Dl) \ P(ny+1:end, 1:nu));
+    R = Gf(:, :, i);
+    if ~(norm(G - R, 1) <= 1e-8 * max(1, norm(R, 1)))
+        ok = false;
+        return;
+    end
 end
 end

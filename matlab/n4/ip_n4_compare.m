@@ -17,6 +17,12 @@ status = 'pass';
 detail = '';
 info = '';
 
+% ---- struct results (getBlockValue(M)): field by field
+if isstruct(out)
+    [status, detail, info] = structcmp(op, out, Rs, reg);
+    return;
+end
+
 % ---- numeric results (queries, properties, analysis) and cells of them
 if isnumeric(out) || islogical(out) || iscell(out)
     [status, detail, info] = numcmp(op, out, Rs);
@@ -126,7 +132,11 @@ switch cm
         for i = 1:numel(nm)
             b = out.Blocks.(nm{i});
             if isa(b, 'AnalysisPoint')
-                [ok, detail] = aploc(b, reg.objs{find(strcmp(reg.names, nm{i}), 1)});
+                id = find(strcmp(reg.names, nm{i}), 1);
+                [ok, detail] = aploc(b, reg.objs{id});
+                if ok
+                    [ok, detail] = apopen(b, Rs.blk([Rs.blk.id] == id));
+                end
                 if ~ok
                     status = 'FAIL';
                     return;
@@ -254,6 +264,49 @@ detail = sprintf('deger farki %.2e', e);
 end
 
 % ----------------------------------------------------------------------
+function [status, detail, info] = structcmp(op, out, Rs, reg)
+% MATLAB struct versus ctrl data cls 'fields' (names, vals)
+status = 'pass';
+detail = '';
+info = '';
+if ~isstruct(Rs) || ~isfield(Rs, 'cls') || ~strcmp(Rs.cls, 'fields')
+    status = 'FAIL';
+    detail = sprintf('struct / C %s', cls(Rs));
+    return;
+end
+fm = reshape(sort(fieldnames(out)), 1, []);
+fc = reshape(sort(Rs.names), 1, []);
+if ~isequal(fm, fc)
+    status = 'FAIL';
+    detail = sprintf('alanlar {%s} / C {%s}', strjoin(fm, ','), strjoin(fc, ','));
+    return;
+end
+for i = 1:numel(fm)
+    k = find(strcmp(Rs.names, fm{i}), 1);
+    [status, detail, inf1] = ip_n4_compare(op, out.(fm{i}), Rs.vals{k}, reg);
+    info = joininfo(info, inf1);
+    if ~strcmp(status, 'pass')
+        detail = sprintf('alan %s: %s', fm{i}, detail);
+        return;
+    end
+end
+end
+
+function [ok, detail] = apopen(b, cb)
+% Open flags of a MATLAB AnalysisPoint versus the C block value (0 = open)
+ok = true;
+detail = '';
+if isempty(cb)
+    return;
+end
+oc = reshape(diag(cb(1).value) == 0, 1, []);
+om = reshape(logical(b.Open), 1, []);
+if ~isequal(om, oc)
+    ok = false;
+    detail = sprintf('AP Open %s / C %s', mat2str(om), mat2str(oc));
+end
+end
+
 function [ok, detail] = aploc(b, obj)
 % Location of a MATLAB AnalysisPoint versus the registry entry
 ok = true;

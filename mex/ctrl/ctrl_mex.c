@@ -24,6 +24,9 @@
  *           lft(nu,ny) (ss)
  *   Index lists are 1-based (MATLAB).
  *   setBlockValue(lft, id, value)
+ *   getIOTransfer(lft, IN, OUT, OPEN) | getLoopTransfer(lft, LOCS, sign, OPEN)
+ *   | getSensitivity / getCompSensitivity(lft, LOCS, OPEN): signal lists are
+ *   n-by-3 [kind blockid ch], kind 0 external / 1 w / 2 z, ch 1-based
  *   Faz0b: pole isstable dcgain ctrb obsv norm2 | sigma(w[,type]) |
  *          evalfr(re, im) | gram(type: 'c' 'o' 'C' 'O') | c2d(Ts, method, prewarp)
  *          | explicit (ss(sys, 'explicit'))
@@ -637,6 +640,31 @@ static ctrl_int *idx_list(const mxArray *a, ctrl_int *n, int one_based, ctrl_are
 }
 
 /* returns status; *res receives the MATLAB result */
+/* n-by-3 signal list [kind blockid ch] -> ctrl_sig (block id -> index) */
+static ctrl_sig *sig_list(const mxArray *m, const ctrl_lft *g, ctrl_int *n, ctrl_arena *ar)
+{
+    ctrl_int i, k, rows = (ctrl_int)mxGetM(m);
+    const double *v;
+    ctrl_sig *s;
+    if (mxGetNumberOfElements(m) == 0) rows = 0;
+    else if (mxGetN(m) != 3) mexErrMsgIdAndTxt("ctrl:arg", "signal lists must be n-by-3");
+    s = (ctrl_sig *)ctrl_arena_alloc(ar, (size_t)(rows > 0 ? rows : 1) * sizeof(ctrl_sig));
+    if (!s) return NULL;
+    v = rows ? dvals(m, "signal list") : NULL;
+    for (i = 0; i < rows; ++i) {
+        s[i].kind = (int)v[i];
+        s[i].ch = (ctrl_int)v[i + 2 * rows] - 1;
+        s[i].blk = -1;
+        if (s[i].kind != CTRL_SIG_EXT) {
+            for (k = 0; k < g->nblk; ++k)
+                if (g->blk[k].id == (ctrl_int)v[i + rows]) s[i].blk = k;
+            if (s[i].blk < 0) mexErrMsgIdAndTxt("ctrl:arg", "signal list: no block with id %d", (int)v[i + rows]);
+        }
+    }
+    *n = rows;
+    return s;
+}
+
 static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, ctrl_arena *ar)
 {
     obj a, b;
@@ -719,10 +747,43 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         for (k = 0; k < a.l.nblk; ++k)
             if (a.l.blk[k].id == id) break;
         if (k == a.l.nblk) mexErrMsgIdAndTxt("ctrl:arg", "setBlockValue: no block with id %d", (int)id);
-        if ((ctrl_int)mxGetNumberOfElements(args[2]) != a.l.blk[k].ny * a.l.blk[k].nu)
-            mexErrMsgIdAndTxt("ctrl:arg", "setBlockValue: value must be %d-by-%d",
-                              (int)a.l.blk[k].ny, (int)a.l.blk[k].nu);
-        st = ctrl_lft_set_value(&r, &a.l, id, dvals(args[2], "block value"), ar);
+        st = ctrl_lft_set_value(&r, &a.l, id, (ctrl_int)mxGetM(args[2]), (ctrl_int)mxGetN(args[2]),
+                                dvals(args[2], "block value"), ar);
+        if (st == CTRL_E_DIM)
+            mexErrMsgIdAndTxt("Control:lftmodel:setValue2",
+                              "I/O size of specified value for block does not match block I/O size.");
+        if (st) return st;
+        *res = write_lft(&r, ar);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "getIOTransfer") || !strcmp(op, "getLoopTransfer") ||
+        !strcmp(op, "getSensitivity") || !strcmp(op, "getCompSensitivity")) {
+        /* signals: n-by-3 [kind blockid ch] (kind 0 external, 1 w, 2 z;
+         * block id as in blk.id, channel 1-based)
+         *   getIOTransfer(lft, IN, OUT, OPEN)
+         *   getLoopTransfer(lft, LOCS, sign, OPEN)
+         *   getSensitivity / getCompSensitivity(lft, LOCS, OPEN) */
+        ctrl_lft r;
+        ctrl_sig *s1, *s2, *s3;
+        ctrl_int n1, n2 = 0, n3;
+        if (a.kind != 2 || nargs < 3) return CTRL_E_ARG;
+        s1 = sig_list(args[1], &a.l, &n1, ar);
+        if (!strcmp(op, "getIOTransfer")) {
+            if (nargs < 4) return CTRL_E_ARG;
+            s2 = sig_list(args[2], &a.l, &n2, ar);
+            s3 = sig_list(args[3], &a.l, &n3, ar);
+            if (!s1 || !s2 || !s3) return CTRL_E_NOMEM;
+            st = ctrl_lft_iotransfer(&r, &a.l, n1, s1, n2, s2, n3, s3, ar);
+        } else if (!strcmp(op, "getLoopTransfer")) {
+            if (nargs < 4) return CTRL_E_ARG;
+            s3 = sig_list(args[3], &a.l, &n3, ar);
+            if (!s1 || !s3) return CTRL_E_NOMEM;
+            st = ctrl_lft_looptransfer(&r, &a.l, n1, s1, scalar(args[2]), n3, s3, ar);
+        } else {
+            s3 = sig_list(args[2], &a.l, &n3, ar);
+            if (!s1 || !s3) return CTRL_E_NOMEM;
+            st = ctrl_lft_sensitivity(&r, &a.l, n1, s1, op[3] == 'C', n3, s3, ar);
+        }
         if (st) return st;
         *res = write_lft(&r, ar);
         return CTRL_OK;

@@ -204,6 +204,7 @@ def main():
     n_checks += check_zeros_peak(lib, rng, fails)
     n_checks += check_descriptor(lib, rng, fails)
     n_checks += check_minreal_zpk(lib, rng, fails)
+    n_checks += check_loop(lib, rng, fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
     for f in fails[:40]:
         print("  FAIL", f)
@@ -450,5 +451,89 @@ def check_minreal_zpk(lib, rng, fails):
     return nc
 
 
+
+def check_loop(lib, rng, fails):
+    """getLoopTransfer / getSensitivity / getCompSensitivity / getIOTransfer
+    on T = feedback(G*X*K, I) (X: analysis point, K: tunable gain) against
+    the closed-form transfers: with X opened, z = -K G d (L_raw)"""
+    from ref_lft import LFT, SIG
+    L = lib.L
+    nc = 0
+    for trial in range(12):
+        lib.reset()
+        m = 1 + trial % 3
+        Ts = 0.0 if trial % 2 == 0 else 0.1
+        A, B, C, D = rss(rng, 3, m, m, Ts)
+        D *= 0.3
+        Kv = np.asfortranarray(0.2 * rng.standard_normal((m, m)) + 0.5 * np.eye(m))
+        g = LFT(); x = LFT(); k = LFT(); gx = LFT(); gxk = LFT(); I = LFT(); T = LFT()
+        L.ctrl_lft_from_ss(ct.byref(g), ct.byref(lib.mk(A, B, C, D, Ts)), ct.byref(lib.ar))
+        L.ctrl_lft_block(ct.byref(x), ct.c_int(2), ct.c_ssize_t(1), ct.c_ssize_t(m), ct.c_ssize_t(m), None,
+                         ct.c_double(Ts), ct.byref(lib.ar))
+        L.ctrl_lft_block(ct.byref(k), ct.c_int(1), ct.c_ssize_t(2), ct.c_ssize_t(m), ct.c_ssize_t(m), ptr(Kv),
+                         ct.c_double(Ts), ct.byref(lib.ar))
+        L.ctrl_lft_mtimes(ct.byref(gx), ct.byref(g), ct.byref(x), ct.byref(lib.ar))
+        L.ctrl_lft_mtimes(ct.byref(gxk), ct.byref(gx), ct.byref(k), ct.byref(lib.ar))
+        L.ctrl_lft_from_ss(ct.byref(I), ct.byref(lib.mk(np.zeros((0, 0)), np.zeros((0, m)), np.zeros((m, 0)),
+                                                         np.eye(m), Ts)), ct.byref(lib.ar))
+        st = L.ctrl_lft_feedback(ct.byref(T), ct.byref(gxk), ct.byref(I), ct.c_double(-1.0), ct.byref(lib.ar))
+        assert st == 0, st
+        xb = [b for b in range(T.nblk) if T.blk[b].type == 2][0]
+        locs = (SIG * m)(*[SIG(1, xb, c) for c in range(m)])
+        none = (SIG * 1)()
+        w = np.array([0.3, 1.1, 2.7])
+        zz = np.exp(1j * w * Ts) if Ts else 1j * w
+
+        def resp(lft_obj):
+            v = SS()
+            assert L.ctrl_lft_value(ct.byref(v), ct.byref(lft_obj), ct.byref(lib.ar)) == 0
+            Av, Bv, Cv, Dv, _ = ss_out(v)
+            return [Cv @ np.linalg.solve(z * np.eye(Av.shape[0]) - Av, Bv) + Dv if Av.size else Dv for z in zz]
+
+        Gz = [C @ np.linalg.solve(z * np.eye(3) - A, B) + D for z in zz]
+        Lraw = [-Kv @ G for G in Gz]
+        Sz = [np.linalg.inv(np.eye(m) - Lr) for Lr in Lraw]
+        for sign in (1.0, -1.0):
+            r = LFT()
+            assert L.ctrl_lft_looptransfer(ct.byref(r), ct.byref(T), ct.c_ssize_t(m), locs, ct.c_double(sign),
+                                           ct.c_ssize_t(0), none, ct.byref(lib.ar)) == 0
+            check("getLoopTransfer", np.array(resp(r)), sign * np.array(Lraw), 1e-9, fails); nc += 1
+        for comp in (0, 1):
+            r = LFT()
+            assert L.ctrl_lft_sensitivity(ct.byref(r), ct.byref(T), ct.c_ssize_t(m), locs, ct.c_int(comp),
+                                          ct.c_ssize_t(0), none, ct.byref(lib.ar)) == 0
+            want = [S - np.eye(m) if comp else S for S in Sz]
+            check("getSensitivity" if comp == 0 else "getCompSensitivity", np.array(resp(r)), np.array(want),
+                  1e-9, fails); nc += 1
+            # the point is marked Open, the loop stays closed inside M
+            opened = all(T.blk[xb].value[c + c * m] == 1.0 for c in range(m)) and \
+                all(r.blk[xb].value[c + c * m] == 0.0 for c in range(m))
+            if not opened:
+                fails.append("getSensitivity: Open flags")
+            nc += 1
+        # getIOTransfer: external input r -> z at X (closed): (I + K G)^-1 K
+        ins = (SIG * m)(*[SIG(0, 0, c) for c in range(m)])
+        outs = (SIG * m)(*[SIG(2, xb, c) for c in range(m)])
+        r = LFT()
+        assert L.ctrl_lft_iotransfer(ct.byref(r), ct.byref(T), ct.c_ssize_t(m), ins, ct.c_ssize_t(m), outs,
+                                     ct.c_ssize_t(0), none, ct.byref(lib.ar)) == 0
+        want = [np.linalg.solve(np.eye(m) + Kv @ G, Kv) for G in Gz]
+        check("getIOTransfer r->X", np.array(resp(r)), np.array(want), 1e-9, fails); nc += 1
+        # ... with X opened: K
+        r = LFT()
+        assert L.ctrl_lft_iotransfer(ct.byref(r), ct.byref(T), ct.c_ssize_t(m), ins, ct.c_ssize_t(m), outs,
+                                     ct.c_ssize_t(m), locs, ct.byref(lib.ar)) == 0
+        check("getIOTransfer r->X open", np.array(resp(r)), np.array([Kv for _ in Gz]), 1e-9, fails); nc += 1
+        # setBlockValue with a wrong size is refused
+        r = LFT()
+        bad = arr(m * m + 1)
+        if L.ctrl_lft_set_value(ct.byref(r), ct.byref(T), ct.c_ssize_t(2), ct.c_ssize_t(m), ct.c_ssize_t(m + 1),
+                                ptr(bad), ct.byref(lib.ar)) != -2:
+            fails.append("setBlockValue wrong size not refused")
+        nc += 1
+    return nc
+
+
 if __name__ == "__main__":
     sys.exit(main())
+

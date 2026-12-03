@@ -35,6 +35,16 @@ switch s.cls
         if s.M.Ts ~= 0
             x.Ts = s.M.Ts;
         end
+    case 'fields'
+        % struct result (getBlockValue(M)): field names and ctrl data
+        x = struct();
+        for i = 1:numel(s.names)
+            if nargin < 2
+                x.(s.names{i}) = ctrl_unpack(s.vals{i});
+            else
+                x.(s.names{i}) = ctrl_unpack(s.vals{i}, reg);
+            end
+        end
     otherwise
         error('ctrl:arg', 'unknown data class %s', s.cls);
 end
@@ -106,6 +116,9 @@ switch b.type
                 blk.Location = obj.Location;
             end
         end
+        % open channels have value 0 (getLoopTransfer & co. open them)
+        op = diag(b.value) == 0;
+        blk.Open = reshape(op, size(blk.Open));
     case 3
         if isa(obj, 'ultidyn')
             blk = obj;

@@ -25,10 +25,10 @@ Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır.
 | # | Fonksiyon | Grup | Durum |
 |---|---|---|---|
 | 1 | `tunableGain` | nesne | Faz0'da hazır |
-| 2–3 | `getLoopTransfer`, `getIOTransfer` | döngü | Referans bekleniyor; analiz noktasının açılması (opening) C'ye eklenecek |
+| 2–3 | `getLoopTransfer`, `getIOTransfer` | döngü | **Yazıldı** (`getSensitivity`, `getCompSensitivity` dahil; açılışlar, işaret, çoklu konum); ref_loop'un 68 vakası Python'da birebir, N4 bekliyor |
 | 4 | `freqresp` | frekans | Verilen `w` ile hazır; otomatik ızgara ve `'Hz'` referans bekliyor |
-| 5–6 | `getBlockValue`, `setBlockValue` | blok | Tek blok biçimi hazır; diğer biçimler (struct, çoklu ad, blok nesnesi) referans bekliyor |
-| 7–8 | `getValue`, `setValue` | blok | `getValue(M)` hazır; `getValue(M, değerler)` ve `setValue` referans bekliyor |
+| 5–6 | `getBlockValue`, `setBlockValue` | blok | **Yazıldı**: çoklu ad (çoklu çıktı), adsız (struct), `ss`/struct/blok değerleri, boyut hatası `Control:lftmodel:setValue2`, bilinmeyen ad `Control:lftmodel:BlockName3` |
+| 7–8 | `getValue`, `setValue` | blok | **Yazıldı**: `getValue(M, struct)`, `setValue(blok, değer)` (sayı veya statik `ss`); `genss` üzerinde `setValue` MATLAB gibi `MATLAB:UndefinedFunction` |
 | 9 | `pade` | ayrıklaştırma | `[num, den] = pade(T, N)` ve `G*pade(T, N)` biçimi (cevap 1); tek çıktılı biçim round-6 `probe` ile ölçülüyor |
 | 10–12 | `tfdata`, `zpkdata`, `ssdata` | veri | **Yazıldı**; `ssdata` ve `ss(sys,'explicit')` tanımlayıcı modelde açık biçimi verir (tekil E'de MATLAB'ın tabanı round-6 `probe` ile ölçülüyor) |
 | 13 | `isempty` | sorgu | Faz0'da hazır |
@@ -57,7 +57,21 @@ Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır.
 | 56–57 | `ctrb`, `obsv` | tasarım | **Yazıldı** |
 | 58–65 | `isinf`, `isnan`, `any`, `all`, `min`, `max`, `svd`, `eig` | sayısal | Sayısal dizilerde Faz1 dönüştürücüsünün işi; `eig(sys)` referansla kontrol ediliyor |
 
-"Yazıldı": C'de var, SciPy/NumPy'ye karşı birim testi geçti (`tests/py/test_analysis.py`, 1560 kontrol); round-5 N4 farkları düzeltildi (aşağıda), tekrar N4 bekleniyor.
+"Yazıldı": C'de var, SciPy/NumPy'ye karşı birim testi geçti (`tests/py/test_analysis.py`, 1668 kontrol); round-5 N4 farkları düzeltildi (aşağıda), tekrar N4 bekleniyor.
+
+## Analiz noktası işlemleri (round-5 verisinden)
+
+AnalysisPoint kanalı c'nin girişi z_c (modelden gelen), çıkışı w_c (modele giren) olsun. Noktadaki sinyal w_c = (kapalıysa z_c, açıksa 0) + enjeksiyon.
+
+- **Sonuç:** Hepsi aynı blokları ve durumları koruyan `genss` döndürür; durum sayısı girdiyle aynıdır (sminreal yok). Açılan kanallar AP bloğunun `Open` bayrağıyla işaretlenir; bloğun değeri `diag(~Open)` olur. `getValue` de bunu kullanır.
+- **`getLoopTransfer(T, konum, işaret, açılışlar)`:** Konum ve açılışlar açılır, d w'ye eklenir, z ölçülür. `+1` (varsayılan) L = d→z, `-1` ise −L verir.
+- **`getSensitivity`:** d→w = (I − L)⁻¹. **`getCompSensitivity`:** d→z = S − I. İkisinde de konum blokta `Open` işaretlenir ama döngü M'nin içinde kapalı tutulur (MATLAB'ın H'si de böyle).
+- **`getIOTransfer(T, giriş, çıkış, açılışlar)`:**
+  - Adlar önce modelin giriş/çıkış adlarında aranır, yoksa AP konumunda.
+  - AP girişi w'ye enjeksiyondur; AP çıkışı noktaya gelen z sinyalini ölçer (açık olsa da).
+  - Yalnız açılışlar açılır.
+- **Adlar:** `'u'` tam ad, yoksa `u(1)`, `u(2)`… kanallarının hepsi. Bilinmeyen ad `Control:lftmodel:getTransfer91` hatası verir.
+- **Katlanmış değer:** `getLFTModel`, ayarlanabilir bloğun değerini modelin kurulduğu andaki haliyle H'ye katlar; `setBlockValue`'dan sonra bu güncel değer değildir. `ctrl_pack`, adayları (`getLFTModel`'in ek çıktıları, güncel değer, sıfır) iki frekansta `getValue` ile doğrular ve uyanı kullanır.
 
 ## Cevaplar (round 5)
 

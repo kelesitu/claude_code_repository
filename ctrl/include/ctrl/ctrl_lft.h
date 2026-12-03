@@ -78,9 +78,11 @@ int ctrl_lft_has_uncertain(const ctrl_lft *g);
 
 /* getValue / NominalValue: close all channels with the block values */
 int ctrl_lft_value(ctrl_ss *out, const ctrl_lft *g, ctrl_arena *ar);
-/* setBlockValue: copy of g with block id set to value (ny*nu) */
-int ctrl_lft_set_value(ctrl_lft *out, const ctrl_lft *g, ctrl_int id, const double *value,
-                       ctrl_arena *ar);
+/* setBlockValue: copy of g with block id set to value (vny-by-vnu, which
+ * must be the block size: CTRL_E_DIM otherwise, MATLAB
+ * Control:lftmodel:setValue2; CTRL_E_INDEX if no block has that id) */
+int ctrl_lft_set_value(ctrl_lft *out, const ctrl_lft *g, ctrl_int id, ctrl_int vny, ctrl_int vnu,
+                       const double *value, ctrl_arena *ar);
 
 int ctrl_lft_plus  (ctrl_lft *out, const ctrl_lft *a, const ctrl_lft *b, ctrl_arena *ar);
 int ctrl_lft_minus (ctrl_lft *out, const ctrl_lft *a, const ctrl_lft *b, ctrl_arena *ar);
@@ -93,6 +95,54 @@ int ctrl_lft_feedback(ctrl_lft *out, const ctrl_lft *a, const ctrl_lft *b, doubl
                       ctrl_arena *ar);
 int ctrl_lft_subsys(ctrl_lft *out, const ctrl_lft *a, ctrl_int nr, const ctrl_int *rows,
                     ctrl_int nc, const ctrl_int *cols, ctrl_arena *ar);
+
+/* ---- analysis-point transfers ----------------------------------------------
+ * getIOTransfer, getLoopTransfer, getSensitivity, getCompSensitivity.
+ *
+ * Channel c of an AnalysisPoint block has input z_c (from the model) and
+ * output w_c (into the model). The signal at the point is
+ *     w_c = (closed_c ? z_c : 0) + (injections at c)
+ * A signal is
+ *   CTRL_SIG_EXT  external input / output channel ch
+ *   CTRL_SIG_W    AP block blk, channel ch: as input an injection added at
+ *                 w_c, as output w_c
+ *   CTRL_SIG_Z    (outputs only) z_c, the signal before the point
+ * blk is an index into g->blk; an AP block used here must occur once.
+ *
+ * open : AP channels whose block value becomes 0 (MATLAB Open = true):
+ *        the loop is cut there
+ * loop : AP channels marked Open in the block whose loop is nevertheless
+ *        kept closed inside M (MATLAB's getSensitivity form)
+ * Every output is scaled by out_gain. The result keeps all blocks,
+ * occurrences and states of g (MATLAB: a genss with the same blocks). */
+#define CTRL_SIG_EXT 0
+#define CTRL_SIG_W 1
+#define CTRL_SIG_Z 2
+
+typedef struct {
+    int kind;               /* CTRL_SIG_*                         */
+    ctrl_int blk;           /* AP block index (CTRL_SIG_W / _Z)   */
+    ctrl_int ch;            /* channel                            */
+} ctrl_sig;
+
+int ctrl_lft_transfer(ctrl_lft *out, const ctrl_lft *g, ctrl_int nin, const ctrl_sig *in,
+                      ctrl_int nout, const ctrl_sig *outs, double out_gain, ctrl_int nopen,
+                      const ctrl_sig *open, ctrl_int nloop, const ctrl_sig *loop, ctrl_arena *ar);
+
+/* getIOTransfer(T, in, out, openings): injections at w, measurements at
+ * analysis points take z (CTRL_SIG_Z: the signal arriving at the point) */
+int ctrl_lft_iotransfer(ctrl_lft *out, const ctrl_lft *g, ctrl_int nin, const ctrl_sig *in,
+                        ctrl_int nout, const ctrl_sig *outs, ctrl_int nopen, const ctrl_sig *open,
+                        ctrl_arena *ar);
+/* getLoopTransfer(T, locs, sign, openings): the points are opened, d is
+ * injected at w and z is measured, times sign (+1: L = d -> z) */
+int ctrl_lft_looptransfer(ctrl_lft *out, const ctrl_lft *g, ctrl_int nloc, const ctrl_sig *locs,
+                          double sign, ctrl_int nopen, const ctrl_sig *open, ctrl_arena *ar);
+/* getSensitivity (comp = 0: d -> w = (I - L)^-1) and getCompSensitivity
+ * (comp = 1: d -> z = S - I) at locs; the points are marked Open with the
+ * loop closed inside M, as MATLAB does */
+int ctrl_lft_sensitivity(ctrl_lft *out, const ctrl_lft *g, ctrl_int nloc, const ctrl_sig *locs,
+                         int comp, ctrl_int nopen, const ctrl_sig *open, ctrl_arena *ar);
 
 /* ---- connect --------------------------------------------------------------
  * Blocks are appended in the given order (states in that order), their
