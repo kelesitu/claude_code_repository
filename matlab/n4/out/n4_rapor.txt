@@ -1,55 +1,62 @@
-ip_n4 raporu - 2026-12-03 21:54
+ip_n4 raporu - 2026-12-04 01:40
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev8\matlab\ctrl\ctrl_mex.mexw64 (03-Ara-2026 21:53:47)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev9\matlab\ctrl\ctrl_mex.mexw64 (04-Ara-2026 01:37:17)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-construct      77     72      0        4      1      0 |      2.15      0.35
-convert       154    154      0        0      0      0 |      1.30      0.62
-arith         249    242      0        7      0      0 |      1.69      1.59
-intercon      100     98      0        2      0      0 |      1.66      1.30
-gen            99     95      0        0      4      0 |      2.44      2.24
-minreal       102    102      0        0      0      0 |      0.83      0.47
-sizes         117    115      0        1      1      0 |      0.11      0.89
-names          26     19      0        0      7      0 |      0.22      0.27
-descriptor    196    182      0        8      6      0 |      2.86      1.99
-realize       146    146      0        0      0      0 |      0.53      0.42
-extra          92     90      0        2      0      0 |      0.75      0.72
-query        1099    911     18      138     32      0 |      3.30      6.42
-freq          838    707      1       24    106      0 |      6.13      4.22
-time          196    141      2        0     53      0 |      2.77      1.26
-disc          281    229      0       42     10      0 |      2.33      1.19
-loop          108    100      0        8      0      0 |      1.20      2.28
-probe         659    296    151        0    212      0 |      4.36      2.94
-toplam       4539   3699    172      236    432      0 |     34.62     29.17
+construct      77     69      0        4      4      0 |      1.97      0.31
+convert       154    138     16        0      0      0 |      1.23      0.63
+arith         249    160     82        7      0      0 |      1.75      1.55
+intercon      100     88     10        2      0      0 |      1.85      1.44
+gen            99     93      2        0      4      0 |      2.55      2.26
+minreal       102     98      4        0      0      0 |      0.83      0.46
+sizes         117    115      0        1      1      0 |      0.12      1.05
+names          26     19      0        0      7      0 |      0.21      0.25
+descriptor    196    166     16        8      6      0 |      2.96      2.10
+realize       146     94     52        0      0      0 |      0.47      0.42
+extra          92     21     69        2      0      0 |      0.71      0.73
+query        1099    851     72      140     36      0 |      3.39      6.64
+freq          838    658     86       24     70      0 |      6.09      4.81
+time          196    133     12        0     51      0 |      3.00      1.38
+disc          281    203     26       42     10      0 |      2.07      1.18
+loop          108    100      0        8      0      0 |      1.58      3.64
+probe         659    474     12        1    172      0 |      3.17      3.92
+probe2        325    109      6        0    210      0 |      2.18      1.09
+toplam       4864   3589    465      239    571      0 |     36.13     33.85
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
-     850  realizasyon ayni
-     483  kok sirasi ayni
-     299  realizasyon farkli
-     247  tf katsayilari ayni
+     712  realizasyon ayni
+     376  kok sirasi ayni
+     321  realizasyon farkli
+     238  tf katsayilari ayni
       93  minreal: yakin iptal, G/C 1e-4 icinde
-      79  kok sirasi farkli
-      50  tepe kazanci MATLAB toleransi icinde
+      59  kok sirasi farkli
+      46  durum tabani farkli (tekil E / uygun olmayan model): G/C ayni
+      42  durum tabani farkli (tekil E): Co_C = T Co_MATLAB
+      42  durum tabani farkli (tekil E): Ob_C = Ob_MATLAB T
+      38  tepe kazanci MATLAB toleransi icinde
       34  MATLAB marji yaklasik (0.0e+00)
        9  sonsuz-esdeger deger (>1e12, yuvarlama duzeyi)
        8  hata kimligi farkli: MATLAB Control:transformation:gramerror / C ctrl:status
-       7  tepe frekansi farkli (kazanc MATLAB toleransi icinde)
        7  tf katsayilari yakin
        6  hata kimligi farkli: MATLAB Control:general:NotSupportedImproperSys / C ctrl:status
        6  hata kimligi farkli: MATLAB Control:ltiobject:ssdata1 / C Control:ltiobject:ssExplicit
        4  hata kimligi farkli: MATLAB Control:combination:IncompatibleIODims / C ctrl:status
+       4  tepe frekansi farkli (kazanc MATLAB toleransi icinde)
+       3  MATLAB marji yaklasik (2.8e-04)
        3  MATLAB marji yaklasik (5.5e-04)
        3  RelAcc C/MATLAB orani 0.46..5.5
        3  hata kimligi farkli: MATLAB Control:combination:SampleTimeMismatch / C ctrl:status
        2  MATLAB marji yaklasik (1.8e-04)
-       2  MATLAB marji yaklasik (2.8e-04)
        2  MATLAB marji yaklasik (9.7e-04)
+       2  durum tabani farkli (tekil E): x_C = x_MATLAB T
+       2  hata kimligi farkli: MATLAB Control:analysis:zero3 / C MATLAB:nonLogicalConditional
        2  hata kimligi farkli: MATLAB Control:combination:connect13 / C ctrl:arg
        2  hata kimligi farkli: MATLAB Control:combination:connect7 / C ctrl:arg
        2  hata kimligi farkli: MATLAB Control:design:lqr1 / C ctrl:status
+       2  hata kimligi farkli: MATLAB Control:transformation:MatchedMethodRequiresSISOModel / C MATLAB:nonLogicalConditional
        2  hata kimligi farkli: MATLAB MATLAB:TooManyInputs / C ctrl:arg
        2  minreal: yaklasik indirgeme, C hatasi MATLAB hatasindan buyuk degil
        2  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 4.2e-08
@@ -60,14 +67,17 @@ toplam       4539   3699    172      236    432      0 |     34.62     29.17
        1  MATLAB marji yaklasik (1.6e-05)
        1  MATLAB marji yaklasik (1.9e-04)
        1  MATLAB marji yaklasik (2.0e-05)
+       1  MATLAB marji yaklasik (2.0e-06)
        1  MATLAB marji yaklasik (2.1e-04)
        1  MATLAB marji yaklasik (2.2e-05)
        1  MATLAB marji yaklasik (2.5e-04)
        1  MATLAB marji yaklasik (3.1e-04)
+       1  MATLAB marji yaklasik (4.0e-04)
        1  MATLAB marji yaklasik (4.4e-04)
        1  MATLAB marji yaklasik (4.6e-05)
        1  MATLAB marji yaklasik (4.8e-04)
        1  MATLAB marji yaklasik (5.3e-05)
+       1  MATLAB marji yaklasik (5.6e-04)
        1  MATLAB marji yaklasik (5.7e-04)
        1  MATLAB marji yaklasik (8.3e-05)
        1  MATLAB marji yaklasik (8.6e-04)
@@ -100,152 +110,459 @@ toplam       4539   3699    172      236    432      0 |     34.62     29.17
        1  RelAcc C/MATLAB orani 1.5..34
        1  hata kimligi farkli: MATLAB Control:general:InvalidSyntaxForCommand / C ctrl:arg
        1  hata kimligi farkli: MATLAB Control:ltiobject:ssProperties1 / C ctrl:arg
+       1  hata kimligi farkli: MATLAB Control:transformation:d2c04 / C MATLAB:nonLogicalConditional
        1  hata kimligi farkli: MATLAB MATLAB:UndefinedFunction / C ctrl:arg
        1  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 1.2e-09
        1  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 1.6e-09
        1  w = 0 yakininda kesisim (yuvarlama duzeyi)
 -- FAIL:
-   query/ssdata/dss1/Ts0 : cikis 1: deger farki 4.84e-01
-   query/ssdata5/dss1/Ts0 : cikis 1: deger farki 4.84e-01
-   query/dssdata/improper/Ts0 : cikis 1: deger farki 1.50e+00
-   query/isfinite/nan/Ts0 : MATLAB hata verdi, C basarili
-   query/isfinite/inf/Ts0 : derece 0 / C 1
-   query/isreal/complex_ss/Ts0 : C hatasi: A must be a real full double array
-   query/isreal/complex/Ts0 : deger farki 1.00e+00
-   query/ctrb/dss1/Ts0 : deger farki 1.05e+00
-   query/obsv/dss1/Ts0 : deger farki 2.24e+01
-   query/ssdata/dss1/Ts0.1 : cikis 1: deger farki 8.58e-01
-   query/ssdata5/dss1/Ts0.1 : cikis 1: deger farki 8.58e-01
-   query/dssdata/improper/Ts0.1 : cikis 1: deger farki 1.50e+00
-   query/isfinite/nan/Ts0.1 : MATLAB hata verdi, C basarili
-   query/isfinite/inf/Ts0.1 : derece 0 / C 1
-   query/isreal/complex_ss/Ts0.1 : C hatasi: A must be a real full double array
-   query/isreal/complex/Ts0.1 : deger farki 1.00e+00
-   query/ctrb/dss1/Ts0.1 : deger farki 9.97e-01
-   query/obsv/dss1/Ts0.1 : deger farki 3.92e+00
-   freq/getPeakGain_band/improper/Ts0 : cikis 1: deger farki Inf
-   time/step_x/dss1/Ts0 : cikis 3: deger farki 8.51e-01
-   time/step_x/dss1/Ts0.1 : cikis 3: deger farki 1.04e+00
-   probe/dss_explicit/diag110/Ts0/ssdata : cikis 1: deger farki 1.11e+00
-   probe/dss_explicit/diag110/Ts0/ctrb : deger farki 9.39e-01
-   probe/dss_explicit/diag110/Ts0/obsv : deger farki 8.49e-01
-   probe/dss_explicit/diag110_x10/Ts0/ssdata : cikis 1: deger farki 1.11e+00
-   probe/dss_explicit/diag110_x10/Ts0/ctrb : deger farki 9.39e-01
-   probe/dss_explicit/diag110_x10/Ts0/obsv : deger farki 8.49e-01
-   probe/dss_explicit/diag230/Ts0/ssdata : cikis 1: deger farki 9.48e-01
-   probe/dss_explicit/diag230/Ts0/ctrb : deger farki 1.36e+00
-   probe/dss_explicit/diag230/Ts0/obsv : deger farki 9.51e-01
-   probe/dss_explicit/diag230_x10/Ts0/ssdata : cikis 1: deger farki 9.48e-01
-   probe/dss_explicit/diag230_x10/Ts0/ctrb : deger farki 2.57e-01
-   probe/dss_explicit/diag230_x10/Ts0/obsv : deger farki 9.07e-01
-   probe/dss_explicit/diag101/Ts0/ssdata : cikis 1: deger farki 2.68e-01
-   probe/dss_explicit/diag101/Ts0/ctrb : deger farki 4.27e-01
-   probe/dss_explicit/diag101/Ts0/obsv : deger farki 6.06e-01
-   probe/dss_explicit/diag101_x10/Ts0/ssdata : cikis 1: deger farki 2.68e-01
-   probe/dss_explicit/diag101_x10/Ts0/ctrb : deger farki 4.24e-01
-   probe/dss_explicit/diag101_x10/Ts0/obsv : deger farki 1.04e+00
-   probe/dss_explicit/diag011/Ts0/ssdata : cikis 1: deger farki 1.90e-01
-   probe/dss_explicit/diag011/Ts0/ctrb : deger farki 4.98e-01
-   probe/dss_explicit/diag011/Ts0/obsv : deger farki 4.16e-01
-   probe/dss_explicit/diag011_x10/Ts0/ssdata : cikis 1: deger farki 1.90e-01
-   probe/dss_explicit/diag011_x10/Ts0/ctrb : deger farki 7.00e-01
-   probe/dss_explicit/diag011_x10/Ts0/obsv : deger farki 7.29e-01
-   probe/dss_explicit/rot_left/Ts0/ssdata : cikis 1: deger farki 9.17e-01
-   probe/dss_explicit/rot_left/Ts0/ctrb : deger farki 1.20e+00
-   probe/dss_explicit/rot_left/Ts0/obsv : deger farki 9.19e-01
-   probe/dss_explicit/rot_left_x10/Ts0/ssdata : cikis 1: deger farki 9.17e-01
-   probe/dss_explicit/rot_left_x10/Ts0/ctrb : deger farki 9.27e-01
-   probe/dss_explicit/rot_left_x10/Ts0/obsv : deger farki 8.67e-01
-   probe/dss_explicit/rot_right/Ts0/ssdata : cikis 1: deger farki 8.37e-01
-   probe/dss_explicit/rot_right/Ts0/ctrb : deger farki 1.49e+00
-   probe/dss_explicit/rot_right/Ts0/obsv : deger farki 4.74e+00
-   probe/dss_explicit/rot_right_x10/Ts0/ssdata : cikis 1: deger farki 8.37e-01
-   probe/dss_explicit/rot_right_x10/Ts0/ctrb : deger farki 9.32e-01
-   probe/dss_explicit/rot_right_x10/Ts0/obsv : deger farki 4.41e+00
-   probe/dss_explicit/rot_both/Ts0/ssdata : cikis 1: deger farki 1.35e+00
-   probe/dss_explicit/rot_both/Ts0/ctrb : deger farki 1.59e+00
-   probe/dss_explicit/rot_both/Ts0/obsv : deger farki 6.90e-01
-   probe/dss_explicit/rot_both_x10/Ts0/ssdata : cikis 1: deger farki 1.36e+00
-   probe/dss_explicit/rot_both_x10/Ts0/ctrb : deger farki 1.10e+00
-   probe/dss_explicit/rot_both_x10/Ts0/obsv : deger farki 8.11e-01
-   probe/dss_explicit/upper/Ts0/ssdata : cikis 1: deger farki 1.40e+00
-   probe/dss_explicit/upper/Ts0/ctrb : deger farki 1.41e+00
-   probe/dss_explicit/upper/Ts0/obsv : deger farki 3.39e+00
-   probe/dss_explicit/upper_x10/Ts0/ssdata : cikis 1: deger farki 1.40e+00
-   probe/dss_explicit/upper_x10/Ts0/ctrb : deger farki 1.21e+00
-   probe/dss_explicit/upper_x10/Ts0/obsv : deger farki 4.86e+00
-   probe/dss_explicit/mimo22/Ts0/ssdata : cikis 1: deger farki 5.88e-01
-   probe/dss_explicit/mimo22/Ts0/ctrb : deger farki 1.08e+00
-   probe/dss_explicit/mimo22/Ts0/obsv : deger farki 4.33e+00
-   probe/dss_explicit/rdss1/Ts0/ssdata : cikis 1: deger farki 1.08e+00
-   probe/dss_explicit/rdss1/Ts0/ctrb : deger farki 1.01e+00
-   probe/dss_explicit/rdss1/Ts0/obsv : deger farki 6.85e+00
-   probe/dss_explicit/rdss2/Ts0/ssdata : cikis 1: deger farki 1.95e+00
-   probe/dss_explicit/rdss2/Ts0/ctrb : deger farki 1.13e+00
-   probe/dss_explicit/rdss2/Ts0/obsv : deger farki 5.29e+00
-   probe/dss_explicit/rdss3/Ts0/ssdata : cikis 1: deger farki 2.14e+00
-   probe/dss_explicit/rdss3/Ts0/ctrb : deger farki 9.34e-01
-   probe/dss_explicit/rdss3/Ts0/obsv : deger farki 4.34e+00
-   probe/dss_explicit/diag110/Ts0.1/ssdata : cikis 1: deger farki 8.18e-01
-   probe/dss_explicit/diag110/Ts0.1/ctrb : deger farki 1.13e+00
-   probe/dss_explicit/diag110/Ts0.1/obsv : deger farki 4.25e-01
-   probe/dss_explicit/diag110_x10/Ts0.1/ssdata : cikis 1: deger farki 8.18e-01
-   probe/dss_explicit/diag110_x10/Ts0.1/ctrb : deger farki 1.40e-01
-   probe/dss_explicit/diag110_x10/Ts0.1/obsv : deger farki 4.29e-01
-   probe/dss_explicit/diag230/Ts0.1/ssdata : cikis 1: deger farki 6.68e-02
-   probe/dss_explicit/diag230/Ts0.1/ctrb : deger farki 5.02e-01
-   probe/dss_explicit/diag230/Ts0.1/obsv : deger farki 2.31e-01
-   probe/dss_explicit/diag230_x10/Ts0.1/ssdata : cikis 1: deger farki 6.68e-02
-   probe/dss_explicit/diag230_x10/Ts0.1/ctrb : deger farki 4.05e-01
-   probe/dss_explicit/diag230_x10/Ts0.1/obsv : deger farki 2.88e-01
-   probe/dss_explicit/diag101/Ts0.1/ssdata : cikis 1: deger farki 6.31e-02
-   probe/dss_explicit/diag101/Ts0.1/ctrb : deger farki 6.37e-02
-   probe/dss_explicit/diag101/Ts0.1/obsv : deger farki 7.03e-02
-   probe/dss_explicit/diag101_x10/Ts0.1/ssdata : cikis 1: deger farki 8.18e-01
-   probe/dss_explicit/diag101_x10/Ts0.1/ctrb : deger farki 4.97e-01
-   probe/dss_explicit/diag101_x10/Ts0.1/obsv : deger farki 1.05e+00
-   probe/dss_explicit/diag011/Ts0.1/ssdata : cikis 1: deger farki 5.47e-03
-   probe/dss_explicit/diag011/Ts0.1/ctrb : deger farki 4.86e-01
-   probe/dss_explicit/diag011/Ts0.1/obsv : deger farki 6.44e-01
-   probe/dss_explicit/diag011_x10/Ts0.1/ssdata : cikis 1: deger farki 5.47e-03
-   probe/dss_explicit/diag011_x10/Ts0.1/ctrb : deger farki 3.57e-01
-   probe/dss_explicit/diag011_x10/Ts0.1/obsv : deger farki 1.14e+00
-   probe/dss_explicit/rot_left/Ts0.1/ssdata : cikis 1: deger farki 4.74e-01
-   probe/dss_explicit/rot_left/Ts0.1/ctrb : deger farki 8.78e-01
-   probe/dss_explicit/rot_left/Ts0.1/obsv : deger farki 4.39e-01
-   probe/dss_explicit/rot_left_x10/Ts0.1/ssdata : cikis 1: deger farki 4.74e-01
-   probe/dss_explicit/rot_left_x10/Ts0.1/ctrb : deger farki 3.41e-01
-   probe/dss_explicit/rot_left_x10/Ts0.1/obsv : deger farki 5.95e-01
-   probe/dss_explicit/rot_right/Ts0.1/ssdata : cikis 1: deger farki 9.52e-01
-   probe/dss_explicit/rot_right/Ts0.1/ctrb : deger farki 9.50e-01
-   probe/dss_explicit/rot_right/Ts0.1/obsv : deger farki 2.48e+00
-   probe/dss_explicit/rot_right_x10/Ts0.1/ssdata : cikis 1: deger farki 9.52e-01
-   probe/dss_explicit/rot_right_x10/Ts0.1/ctrb : deger farki 7.14e-01
-   probe/dss_explicit/rot_right_x10/Ts0.1/obsv : deger farki 2.11e+00
-   probe/dss_explicit/rot_both/Ts0.1/ssdata : cikis 1: deger farki 1.12e+00
-   probe/dss_explicit/rot_both/Ts0.1/ctrb : deger farki 1.94e+00
-   probe/dss_explicit/rot_both/Ts0.1/obsv : deger farki 6.50e-01
-   probe/dss_explicit/rot_both_x10/Ts0.1/ssdata : cikis 1: deger farki 1.12e+00
-   probe/dss_explicit/rot_both_x10/Ts0.1/ctrb : deger farki 8.26e-01
-   probe/dss_explicit/rot_both_x10/Ts0.1/obsv : deger farki 4.00e-01
-   probe/dss_explicit/upper/Ts0.1/ssdata : cikis 1: deger farki 1.78e+00
-   probe/dss_explicit/upper/Ts0.1/ctrb : deger farki 1.60e+00
-   probe/dss_explicit/upper/Ts0.1/obsv : deger farki 2.01e+00
-   probe/dss_explicit/upper_x10/Ts0.1/ssdata : cikis 1: deger farki 1.78e+00
-   probe/dss_explicit/upper_x10/Ts0.1/ctrb : deger farki 7.76e-01
-   probe/dss_explicit/upper_x10/Ts0.1/obsv : deger farki 1.66e+00
-   probe/dss_explicit/mimo22/Ts0.1/ssdata : cikis 1: deger farki 9.32e-01
-   probe/dss_explicit/mimo22/Ts0.1/ctrb : deger farki 9.62e-01
-   probe/dss_explicit/mimo22/Ts0.1/obsv : deger farki 1.29e+00
-   probe/dss_explicit/rdss1/Ts0.1/ssdata : cikis 1: deger farki 9.69e-01
-   probe/dss_explicit/rdss1/Ts0.1/ctrb : deger farki 9.27e-01
-   probe/dss_explicit/rdss1/Ts0.1/obsv : deger farki 2.60e+00
-   probe/dss_explicit/rdss2/Ts0.1/ssdata : cikis 1: deger farki 7.09e-01
-   probe/dss_explicit/rdss2/Ts0.1/ctrb : deger farki 1.12e+00
-   probe/dss_explicit/rdss2/Ts0.1/obsv : deger farki 3.59e+00
-   probe/dss_explicit/rdss3/Ts0.1/ssdata : cikis 1: deger farki 5.71e-01
-   probe/dss_explicit/rdss3/Ts0.1/ctrb : deger farki 1.02e+00
-   probe/dss_explicit/rdss3/Ts0.1/obsv : deger farki 5.49e+00
+   convert/zpk2ss/siso_np3/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2tf/siso_np3/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2ss/siso_np4/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2tf/siso_np4/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2ss/mimo2x2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2tf/mimo2x2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2ss/siso_np2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2tf/siso_np2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2ss/siso_np3/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2tf/siso_np3/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2ss/siso_np4/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2tf/siso_np4/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2ss/mimo2x2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpk2tf/mimo2x2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpkdata/zpk : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   convert/zpkdata/v : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/zpk-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/zpk-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/ss-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/ss-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/ss-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/zpk-ss/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/zpk-ss/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk-ss/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/tf-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/tf-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/tf-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/zpk-tf/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/zpk-tf/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk-tf/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/double-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk-double/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/zpk-double/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/double-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/uminus/zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mrdivide/zpk-double/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-0/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-3/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mrdivide/zpk-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mldivide/zpk-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/tf22-zpk22/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk22-tf22/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/vertcat/ss-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/vertcat/zpk-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/horzcat/three/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/append/ss-tf-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/blkdiag/ss-tf-zpk/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_col2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_rows21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_repeat/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_logical/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/zpk-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/zpk-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/ss-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/ss-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/ss-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/zpk-ss/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/zpk-ss/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk-ss/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/zpk-tf/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/zpk-tf/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk-tf/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/double-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk-double/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/zpk-double/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/minus/double-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/uminus/zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mrdivide/zpk-double/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-0/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-3/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/inv/zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-m1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mpower/zpk-m2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mrdivide/zpk-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mldivide/zpk-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mrdivide/double-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/plus/tf22-zpk22/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/mtimes/zpk22-tf22/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/vertcat/ss-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/vertcat/zpk-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/horzcat/three/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/append/ss-tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/blkdiag/ss-tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_col2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_rows21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_repeat/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   arith/index/zpk_logical/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/series/tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/parallel/tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/feedback/tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/feedback_pos/tf-zpk/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/series/zpk-ss/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/parallel/zpk-ss/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/feedback/zpk-ss/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/feedback_pos/zpk-ss/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/feedback/zpk-1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   intercon/connect/zpk_tf/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   gen/plant_zpk/Ts0/connect : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   gen/plant_zpk/Ts0.1/connect : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   minreal/zpk/complex_pair/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   minreal/zpk/minimal/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   minreal/zpk/complex_pair/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   minreal/zpk/minimal/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/zpk2ss/deg2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/zpk2tf/deg2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/order/zpk_deg2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/plus/zpkimp-tfimp/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/mtimes/zpkimp-tfimp/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/plus/ss-zpkimp/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/mtimes/ss-zpkimp/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/minreal/zpkimp_cancel/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/zpk2ss/deg2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/zpk2tf/deg2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/order/zpk_deg2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/plus/zpkimp-tfimp/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/mtimes/zpkimp-tfimp/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/plus/ss-zpkimp/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/mtimes/ss-zpkimp/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   descriptor/minreal/zpkimp_cancel/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_noz_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_noz_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_zc_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_zc_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_zr1_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_zr1_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_noz_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_noz_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_rev_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_rev_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/two_pairs_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/two_pairs_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/two_pairs_rev_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/two_pairs_rev_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_zc_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_zc_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/biproper_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/biproper_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/conj_unsorted_k1.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/conj_unsorted_k-0.25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/improper/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/random_np4/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/random_np6/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/distinct_2x2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/col_shared_2x2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2tf/deg4/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_noz_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_noz_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_zc_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_zc_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_zr1_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/cplx_zr1_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_noz_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_noz_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_rev_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_rev_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/two_pairs_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/two_pairs_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/two_pairs_rev_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/two_pairs_rev_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_zc_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/mixed_zc_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/biproper_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/biproper_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/conj_unsorted_k1.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/conj_unsorted_k-0.25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/improper/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/random_np4/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/random_np6/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/distinct_2x2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2ss/col_shared_2x2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   realize/zpk2tf/deg4/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_c_r__r_c_c/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_c_r__r_c/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_r__r_c/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_c_r__r_c_r/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_r_r__r_c_c/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_3/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_4/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_6/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_7/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_8/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_9/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_10/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_11/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_12/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_13/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_14/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_15/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_16/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_17/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_18/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_19/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_20/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_22/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_23/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_25/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_26/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_27/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_28/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_29/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_30/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_c_r__r_c_c/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_c_r__r_c/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_r__r_c/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_c_r__r_c_r/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/c_r_r__r_c_c/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_3/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_4/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_6/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_7/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_8/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_9/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_10/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_11/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_12/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_13/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_14/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_15/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_16/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_17/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_18/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_19/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_20/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_22/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_23/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_24/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_25/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_26/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_27/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_28/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_29/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   extra/zpk_strand/random_30/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/ssdata/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/ssdata5/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/dssdata/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tfdata/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tfdata3/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zpkdata/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zpkdata4/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tfdata_v/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zpkdata_v/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/ssdata/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/ssdata5/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/dssdata/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tfdata/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tfdata3/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zpkdata/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zpkdata4/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/pole/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zero/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zero2/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tzero/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tzero2/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/damp/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/dcgain/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk1/s1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk1/s2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk1/s3/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/pole/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zero/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tzero/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tzero2/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/damp/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/dcgain/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk21/s1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk21/s2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk21/s3/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isstable/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isreal/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isfinite/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isempty/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/order/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/size/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/size2/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isstable/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isreal/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isfinite/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isempty/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/order/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/size/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/size2/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/ssdata/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/ssdata5/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/dssdata/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tfdata/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tfdata3/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zpkdata/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zpkdata4/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/pole/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/zero/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tzero/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/tzero2/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/damp/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/dcgain/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk21/s1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk21/s2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/evalfr/zpk21/s3/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isstable/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isreal/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isfinite/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/isempty/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/order/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/size/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   query/size2/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_w/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_1pt/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_auto/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_hz/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_w/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_1pt/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_auto/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_hz/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_w/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_1pt/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_auto/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_cell/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_type1/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_type2/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_type3/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/bandwidth/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/bandwidth_6db/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_w/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_1pt/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_auto/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_cell/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain_tol/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain_band/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain_tol/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain_band/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_2/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf_str/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf_tol/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_2/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf_str/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf_tol/zpk21/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk1/g1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk1/g0.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk1/g2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk21/g1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk21/g0.5/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk21/g2/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_w/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_1pt/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_auto/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_hz/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_w/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_1pt/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_auto/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/freqresp_hz/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_w/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_1pt/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_auto/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_cell/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_type1/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_type2/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_type3/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/bandwidth/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/bandwidth_6db/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_w/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_1pt/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_auto/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/sigma_cell/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain_tol/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain_band/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain_tol/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getPeakGain_band/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_2/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf_str/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf_tol/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_2/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf_str/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/norm_inf_tol/zpk21/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk1/g1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk1/g0.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk1/g2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk21/g1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk21/g0.5/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   freq/getGainCrossover/zpk21/g2/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/step_auto/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/step_tfinal/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/step_t/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/stepinfo/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/stepinfo_st5/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/stepinfo_rt/zpk1/Ts0 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/step_auto/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/step_tfinal/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/step_t/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/stepinfo/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/stepinfo_st5/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   time/stepinfo_rt/zpk1/Ts0.1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_Ts0.5/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_zoh/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_foh/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_impulse/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_tustin/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_matched/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_prewarp/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_Ts0.5/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_zoh/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_foh/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_impulse/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_tustin/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/c2d_prewarp/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2c/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2c_zoh/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2c_tustin/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2c_prewarp/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2c/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2c_zoh/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2c_tustin/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2c_prewarp/zpk21 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2d_0.05/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2d_0.3/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   disc/d2d_tustin/zpk1 : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
    probe/minreal_rule/n2_m1/e-6.5/Ts0 : derece 1 / C 2
    probe/minreal_rule/n2_m2/e-6.0/Ts0 : derece 1 / C 2
    probe/minreal_rule/n3_m1/e-6.0/Ts0 : derece 2 / C 3
@@ -258,58 +575,79 @@ toplam       4539   3699    172      236    432      0 |     34.62     29.17
    probe/minreal_rule/n3_m2/e-6.5/Ts0.1 : derece 2 / C 3
    probe/minreal_rule/n8_m2/e-5.5/Ts0.1 : derece 8 / C 7
    probe/minreal_rule/unobsv_n5/e-5.5/Ts0.1 : derece 5 / C 4
-   probe/margin/bigD/Ts0.1/allmargin : dongu 1 alan PhaseMargin: [-180 -119.163] / C [180 -119.128]
-   probe/margin/bigD/Ts0.5/allmargin : dongu 1 alan PhaseMargin: [-180 -115.779] / C [180 -115.779]
-   probe/margin/bigD/Ts0/allmargin : dongu 1 alan PhaseMargin: [-180 -121.034] / C [180 -121.008]
-   probe/margin/bigDneg/Ts0.1/allmargin : dongu 1 alan DelayMargin: zeros(1,0) / C 0
-   probe/margin/bigDneg/Ts0.5/allmargin : dongu 1 alan DelayMargin: zeros(1,0) / C 0
-   probe/margin/bigDneg/Ts0/allmargin : dongu 1 alan DelayMargin: zeros(1,0) / C 0
-   probe/margin/improper/allmargin : dongu 1 alan DelayMargin: 3.15672 / C [3.15585 0]
-   probe/margin/bw_dc0 : deger farki NaN
-   probe/timegrid/so_z0.05/step : cikis 1: step: ortak orneklerde fark 7.51e-01
-   probe/timegrid/so_z0.05/stepinfo : RiseTime(1) 1.08321 / C 1.26464, SettlingTime(1) 76.0033 / C 75.8137, Overshoot(1) 85.4461 / C 79.1951
-   probe/timegrid/so_z0.1/step : cikis 1: step: ortak orneklerde fark 5.60e-01
-   probe/timegrid/so_z0.1/stepinfo : RiseTime(1) 1.12718 / C 1.10947, SettlingTime(1) 38.373 / C 38.3466, Overshoot(1) 72.9156 / C 72.7657
-   probe/timegrid/so_z0.9/stepinfo : Overshoot(1) 0.152371 / C 0.140801
-   probe/timegrid/osc/step : cikis 1: step: ortak orneklerde fark 9.98e-01
-   probe/timegrid/unst_fast/step : cikis 1: step: ortak orneklerde fark 1.00e+05
-   probe/timegrid/mimo_weak/step : cikis 1: step: ortak orneklerde fark 5.35e-01
-   probe/timegrid/mimo_weak/stepinfo : RiseTime(1) 2.19721 / C 2.19701, SettlingTime(1) 3.91203 / C 3.91207, RiseTime(2) 0.21967 / C 0.21778
-   probe/timegrid/so_z0.9/Ts0.1/stepinfo : Overshoot(1) 0.152371 / C 0.143719
-   probe/timegrid/fo_a10/Tf1000 : cikis 1: step: ortak orneklerde fark 2.78e-01
+   probe2/freqgrid/imp_cz_zpk/freqresp : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   probe2/freqgrid/imp_cz_zpk/sigma : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   probe2/freqgrid/osc_zpk/freqresp : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   probe2/freqgrid/osc_zpk/sigma : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   probe2/freqgrid/rep_cplx/freqresp : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
+   probe2/freqgrid/rep_cplx/sigma : C hatasi: Operands to the || and && operators must be convertible to logical scalar values.
 -- betik hatalari:
 -- atlanan durumlarin nedenleri:
-      98  sigma: only sigma(sys, w[, type]) with a frequency vector
-      64  freqresp: only freqresp(sys, w[, units]) with a frequency vector
-      37  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax); diger alanlar ayni
+      43  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax); diger alanlar ayni
+      36  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 1), Freqs
       30  operation eig is not supported
-      21  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 1), Freqs
+      16  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax, SettlingMin); diger alanlar ayni
+      15  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 128 ornek; ortak ornekler ayni)
+      15  sigma: otomatik frekans izgarasi gecici (MATLAB 42, C 40 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+      14  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 2), Freqs
+      13  cikis 2: prescale: gecici kural, farkli: Freqs
       12  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 1)
-      10  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 2), Freqs
-      10  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax, SettlingMin); diger alanlar ayni
-       9  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 128 ornek; ortak ornekler ayni)
+      10  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 3), Freqs
        9  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMin); diger alanlar ayni
-       7  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 3), Freqs
+       7  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 4), Freqs
        7  operation setnames is not supported
        7  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (PeakTime); diger alanlar ayni
+       6  freqresp: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
        6  getGainCrossover of genss/uss models is not supported
        6  operation deal is not supported
        6  pade: only pade(T, N) with numeric T, N
+       6  sigma: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
+       5  freqresp: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       5  freqresp: otomatik frekans izgarasi gecici (MATLAB 42, C 25 nokta, 8 ortak; MATLAB izgarasinda yanit ayni)
+       5  freqresp: otomatik frekans izgarasi gecici (MATLAB 45, C 37 nokta, 13 ortak; MATLAB izgarasinda yanit ayni)
+       5  sigma: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       5  sigma: otomatik frekans izgarasi gecici (MATLAB 42, C 25 nokta, 8 ortak; MATLAB izgarasinda yanit ayni)
+       5  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 37 nokta, 13 ortak; MATLAB izgarasinda yanit ayni)
        4  bandwidth of genss/uss models is not supported
-       4  cikis 1: step: otomatik ufuk gecici (MATLAB 24, C 21 ornek; ortak ornekler ayni)
-       4  cikis 2: prescale: gecici kural, farkli: Freqs
+       4  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 128 ornek; ortak ornekler ayni)
+       4  sigma: otomatik frekans izgarasi gecici (MATLAB 75, C 87 nokta, 75 ortak; MATLAB izgarasinda yanit ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 24, C 21 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 840, C 802 ornek; ortak ornekler ayni)
+       3  freqresp: otomatik frekans izgarasi gecici (MATLAB 45, C 55 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       3  freqresp: otomatik frekans izgarasi gecici (MATLAB 6, C 40 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
        3  getLFTModel of genss/uss models is not supported
+       3  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 40 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       3  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 55 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       3  sigma: otomatik frekans izgarasi gecici (MATLAB 6, C 40 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
        3  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMax); diger alanlar ayni
+       3  zpk: models with complex data are not supported
        2  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 130 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 5001, C 101 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 111 ornek; ortak ornekler ayni)
        2  cikis 1: step: otomatik ufuk gecici (MATLAB 58, C 59 ornek; ortak ornekler ayni)
        2  cikis 1: step: otomatik ufuk gecici (MATLAB 58, C 60 ornek; ortak ornekler ayni)
        2  cikis 1: step: otomatik ufuk gecici (MATLAB 58, C 61 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 840, C 802 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 633, C 446 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 679, C 632 ornek; ortak ornekler ayni)
        2  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 3)
        2  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 4)
+       2  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 5), Freqs
+       2  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 6), Freqs
        2  eig of genss/uss models is not supported
-       1  allmargin: the model must be square (loop transfer)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 23, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 33, C 56 nokta, 33 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 50, C 62 nokta, 50 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 53, C 119 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 75, C 87 nokta, 75 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 77, C 89 nokta, 77 ortak; MATLAB izgarasinda yanit ayni)
+       2  models with complex data are not supported
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 23, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 25, C 40 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 33, C 56 nokta, 33 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 40 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 48, C 60 nokta, 48 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 119 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 8, C 40 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       2  ss: models with complex data are not supported
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 101 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 105 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 126 ornek; ortak ornekler ayni)
@@ -317,26 +655,30 @@ toplam       4539   3699    172      236    432      0 |     34.62     29.17
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 125 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 126 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 1208, C 992 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1231, C 1281 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 1242, C 1251 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 1254, C 1251 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 120 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 124 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 128 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 130 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 111 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 143 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 112 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 135 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 147 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 151 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 160 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 1576, C 1900 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 162, C 168 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 173, C 184 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 206 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 2, C 11 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 127 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 138 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 127 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 175 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 203 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 204 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 230, C 226 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 357, C 364 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 369, C 303 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 403, C 402 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 47, C 38 ornek; ortak ornekler ayni)
@@ -345,10 +687,9 @@ toplam       4539   3699    172      236    432      0 |     34.62     29.17
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 579, C 577 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 58, C 57 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 62, C 59 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 633, C 446 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 6319, C 6251 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 645, C 604 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 656, C 580 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 679, C 632 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 38 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 57 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 58 ornek; ortak ornekler ayni)
@@ -358,51 +699,139 @@ toplam       4539   3699    172      236    432      0 |     34.62     29.17
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 854, C 847 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 886, C 932 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 93, C 80 ornek; ortak ornekler ayni)
+       1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 10), Freqs
        1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 11)
        1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 2)
        1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 6)
-       1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 6), Freqs
        1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 7)
+       1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 9), Freqs
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 114, C 115 nokta, 114 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 35, C 66 nokta, 35 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 43, C 39 nokta, 11 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 44, C 38 nokta, 10 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 45, C 39 nokta, 15 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 45, C 53 nokta, 45 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 45, C 56 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 45, C 85 nokta, 45 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 50, C 53 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 50, C 57 nokta, 49 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 51, C 28 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 51, C 29 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 52, C 42 nokta, 8 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 52, C 44 nokta, 27 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 52, C 68 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 53, C 31 nokta, 6 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 56, C 16 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 56, C 39 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 56, C 68 nokta, 56 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 57, C 41 nokta, 40 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 57, C 65 nokta, 57 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 57, C 67 nokta, 57 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 58, C 36 nokta, 9 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 59, C 86 nokta, 6 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 60, C 97 nokta, 60 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 61, C 69 nokta, 61 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 62, C 62 nokta, 49 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 63, C 38 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 63, C 64 nokta, 51 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 64, C 22 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 64, C 63 nokta, 51 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 65, C 61 nokta, 51 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 65, C 63 nokta, 53 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 65, C 74 nokta, 65 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 65, C 76 nokta, 65 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 66, C 70 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 68, C 75 nokta, 68 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 69, C 59 nokta, 53 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 70, C 56 nokta, 54 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 70, C 81 nokta, 70 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 71, C 73 nokta, 71 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 73, C 50 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 74, C 83 nokta, 74 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 75, C 65 nokta, 59 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 75, C 68 nokta, 6 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 75, C 77 nokta, 75 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 76, C 62 nokta, 60 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 81, C 79 nokta, 80 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 84, C 94 nokta, 84 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 85, C 84 nokta, 84 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 90, C 90 nokta, 89 ortak; MATLAB izgarasinda yanit ayni)
        1  lftdata of genss/uss models is not supported
        1  setgainK of genss/uss models is not supported
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 114, C 115 nokta, 114 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 22, C 40 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 33, C 64 nokta, 33 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 39 nokta, 11 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 44, C 38 nokta, 10 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 39 nokta, 15 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 53 nokta, 45 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 56 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 59 nokta, 44 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 85 nokta, 45 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 47, C 49 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 49, C 40 nokta, 35 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 49, C 47 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 50, C 37 nokta, 9 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 50, C 57 nokta, 49 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 51, C 28 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 51, C 29 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 42 nokta, 8 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 44 nokta, 27 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 63 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 68 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 31 nokta, 6 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 48 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 53 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 54, C 66 nokta, 54 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 16 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 39 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 40 nokta, 29 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 64 nokta, 56 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 71 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 57, C 41 nokta, 40 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 57, C 55 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 57, C 67 nokta, 57 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 57, C 84 nokta, 55 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 57, C 93 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 58, C 36 nokta, 9 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 59, C 86 nokta, 6 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 61, C 69 nokta, 61 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 62, C 62 nokta, 49 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 63, C 38 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 63, C 64 nokta, 51 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 64, C 22 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 64, C 63 nokta, 51 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 65, C 61 nokta, 51 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 65, C 63 nokta, 53 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 65, C 73 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 65, C 74 nokta, 65 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 65, C 76 nokta, 65 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 66, C 70 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 67, C 64 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 68, C 64 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 68, C 75 nokta, 68 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 68, C 79 nokta, 68 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 69, C 59 nokta, 53 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 70, C 56 nokta, 54 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 71, C 73 nokta, 71 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 72, C 81 nokta, 72 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 73, C 50 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 73, C 75 nokta, 73 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 75, C 65 nokta, 59 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 75, C 68 nokta, 6 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 76, C 62 nokta, 60 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 80, C 79 nokta, 79 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 83, C 93 nokta, 83 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 84, C 84 nokta, 83 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 87, C 87 nokta, 86 ortak; MATLAB izgarasinda yanit ayni)
        1  size: 1 cikis destekleniyor
+       1  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMax, SettlingMin); diger alanlar ayni
+       1  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMin); diger alanlar ayni
 
 == 2. parfor testi
-   340 cagri: seri sonucla bit duzeyinde ayni 340, ayni iterasyonda tekrar ayni 340, en buyuk bagil fark 0.00e+00, hata 0
-   ss(tf 2x2)           ayni   20  en buyuk fark 0.00e+00
-   ss(zpk)              ayni   20  en buyuk fark 0.00e+00
-   zpk(ss 6)            ayni   20  en buyuk fark 0.00e+00
-   tf(ss 6)             ayni   20  en buyuk fark 0.00e+00
-   tf(zpk)              ayni   20  en buyuk fark 0.00e+00
-   feedback ss          ayni   20  en buyuk fark 0.00e+00
-   mtimes tf*ss         ayni   20  en buyuk fark 0.00e+00
-   plus zpk+zpk         ayni   20  en buyuk fark 0.00e+00
-   inv ss (disc.)       ayni   20  en buyuk fark 0.00e+00
-   minreal ss           ayni   20  en buyuk fark 0.00e+00
-   ss(improper tf)      ayni   20  en buyuk fark 0.00e+00
-   freqresp 200 pt      ayni   20  en buyuk fark 0.00e+00
-   freqresp disc.       ayni   20  en buyuk fark 0.00e+00
-   connect + AP         ayni   20  en buyuk fark 0.00e+00
-   getValue genss       ayni   20  en buyuk fark 0.00e+00
-   setBlockValue        ayni   20  en buyuk fark 0.00e+00
-   NominalValue uss     ayni   20  en buyuk fark 0.00e+00
+   betik hatasi: Operands to the || and && operators must be convertible to logical scalar values.
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
-   islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1839.0         38.4     47.9
-   ss(zpk)                     896.2         36.1     24.8
-   zpk(ss 6)                  2872.3        147.8     19.4
-   tf(ss 6)                   4321.3        200.5     21.6
-   tf(zpk)                     987.3         31.1     31.7
-   feedback ss                1068.6         48.7     22.0
-   mtimes tf*ss               3529.6         45.6     77.4
-   plus zpk+zpk               6026.8         50.8    118.7
-   inv ss (disc.)                NaN         30.8      NaN
-   minreal ss                 2882.5         63.8     45.2
-   ss(improper tf)             904.5         28.1     32.2
-   freqresp 200 pt            2308.2        245.0      9.4
-   freqresp disc.             1817.1        141.3     12.9
-   connect + AP              29681.8         74.1    400.6
-   getValue genss             1006.1         41.5     24.2
-   setBlockValue               934.6         48.2     19.4
-   NominalValue uss           1893.0         38.2     49.5
+   betik hatasi: Operands to the || and && operators must be convertible to logical scalar values.
