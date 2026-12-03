@@ -8,23 +8,34 @@
  *
  * Time grid of step(sys) and step(sys, Tf) (measured from MATLAB):
  *   - modes: eigenvalues of the explicit model with the size of their
- *     step-response residue |C v| |w B| / |lambda|; a mode whose residue is
- *     below RES_REL times the largest one does not set the time step (the
- *     threshold is provisional, between 0.035 and 0.146 in the data);
- *   - T = ln(100)/sigma_min, sigma_min the slowest significant stable
- *     decay rate; 100 T with undamped modes (integrators, j*w poles);
- *   - dt = min(T/100, ln(100)/(50 sigma_max)), sigma_max the fastest
- *     |Re| of a significant mode (unstable ones included);
- *     step(sys, Tf): dt = Tf/round(Tf/min(Tf/100, ln(100)/(50 sigma_max)));
+ *     step-response residue |(C v)_i| |(w B)_j| / |lambda| in each channel
+ *     (i, j); a mode is significant if in some channel its residue is at
+ *     least RES_REL times the largest residue of the stable modes of that
+ *     channel (threshold between 0.1 and 0.146 in the data; a fast stable
+ *     mode of an unstable model, or of a weak channel, counts);
+ *   - T = ln(100)/sigma_min, sigma_min the slowest |Re| of a significant
+ *     mode that is not undamped (unstable ones included); 100 T with
+ *     undamped modes (integrators, j*w poles);
+ *   - dt = min(T/100, ln(100)/(50 sigma_max), pi/(10 w_max)), sigma_max
+ *     the fastest significant |Re|, w_max the largest |lambda| of a
+ *     significant lightly damped complex mode (damping ratio below
+ *     ZETA_OSC: used at 0, 0.05 and 0.1, not at 0.291 in the data;
+ *     undamped ones included);
+ *     step(sys, Tf): dt = Tf/n, n = round(Tf/min(Tf/100, that bound)),
+ *     at most 5e4 intervals;
  *   - static models: dt = 0.01 and 50 samples; a defective eigenvector
- *     basis (repeated poles): dt = 0.01;
+ *     basis (repeated poles): dt = 0.01 (or the bound above if smaller);
+ *     only undamped modes: dt = pi/(10 w_max) or 0.01, 5000 steps;
  *   - with undamped modes the horizon is T (5000 steps at most); discrete:
  *     1e5 steps; unstable models (provisional): the time in which the
  *     fastest unstable mode grows by GROWTH (data: 10^25.2 and 10^25.7);
- *   - the horizon of stable models is provisional (round-6 probe): the
- *     last time any channel is outside HOR_TOL times its largest error,
- *     at least 100 steps (discrete: 20); stepinfo uses a longer horizon
- *     than step (INFO_EXT times).
+ *   - the horizon of stable models is provisional: the last time any
+ *     channel is outside HOR_TOL times its largest error, at least 100
+ *     steps (discrete: 20). MATLAB's horizons (round-6 probe) are not a
+ *     tolerance on the error; they come in steps of about 11.5 samples.
+ *     stepinfo uses a longer horizon (settled to INFO_TOL, at least
+ *     INFO_EXT times the step horizon) so that its values do not depend
+ *     on the horizon.
  *
  * stepinfo (measured): rise from y(1) to yfinal with linear interpolation
  * (discrete: the first sample at the level); settling: the last sample
@@ -41,12 +52,15 @@
 
 #define FAIL(code) do { ctrl_arena_release(ar, mark); return (code); } while (0)
 
-#define RES_REL   0.1      /* significant mode: residue >= RES_REL * largest */
+#define RES_REL   0.12     /* significant mode: residue >= RES_REL * largest */
+#define ZETA_OSC  0.2      /* lightly damped mode (damping below it) bounds dt */
 #define COND_DEF  1e8      /* eigenvector condition above it: defective */
 #define HOR_TOL   0.003    /* provisional horizon tolerance */
 #define INFO_EXT  1.2      /* provisional: stepinfo horizon / step horizon */
+#define INFO_TOL  1e-5     /* stepinfo horizon: settled to INFO_TOL (peak included) */
 #define GROWTH    1e25     /* provisional: unstable horizon growth */
 #define MAXSTEP_C 5000
+#define MAXINT_TF 50000.0  /* step(sys, Tf): at most 5e4 intervals */
 #define MAXSTEP_D 100000
 
 static double nan_val(void)
@@ -124,13 +138,14 @@ int ctrl_ss_step_nx(ctrl_int *nx, const ctrl_ss *s, ctrl_arena *ar)
 }
 
 /* modes of the explicit continuous model e: ev (n), step residue sizes
- * res (n; 0 for lambda = 0) and the 1-norm condition of the eigenvector
- * basis (Inf if singular) */
+ * per channel res[k + n (i + p j)] = |(C v_k)_i| |(w_k B)_j| / |lambda_k|
+ * (0 for lambda = 0) and the 1-norm condition of the eigenvector basis
+ * (Inf if singular) */
 static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctrl_arena *ar)
 {
-    ctrl_int n = e->nx, p = e->ny, m = e->nu, i, j, k;
+    ctrl_int n = e->nx, p = e->ny, m = e->nu, i, j, k, q;
     ctrl_lint ln = n, lwork = 8 * n + 64, info = 0, one = 1;
-    double *W, *wr, *wi, *VR, *work, dummy = 0.0, nv = 0.0, ni = 0.0;
+    double *W, *wr, *wi, *VR, *work, *cv, *wb, dummy = 0.0, nv = 0.0, ni = 0.0;
     ctrl_cplx *V, *Vi;
     size_t mark = ctrl_arena_mark(ar);
     int st;
@@ -139,9 +154,11 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
     wi = ctrl_arena_doubles(ar, n);
     VR = ctrl_arena_doubles(ar, n * n);
     work = ctrl_arena_doubles(ar, lwork);
+    cv = ctrl_arena_doubles(ar, p + 1);
+    wb = ctrl_arena_doubles(ar, m + 1);
     V = ctrl_arena_cplx(ar, n * n);
     Vi = ctrl_arena_cplx(ar, n * n);
-    if (!W || !wr || !wi || !VR || !work || !V || !Vi) FAIL(CTRL_E_NOMEM);
+    if (!W || !wr || !wi || !VR || !work || !cv || !wb || !V || !Vi) FAIL(CTRL_E_NOMEM);
     memcpy(W, e->A, (size_t)(n * n) * sizeof(double));
     CTRL_F77(dgeev)("N", "V", &ln, W, &ln, wr, wi, &dummy, &one, VR, &ln,
                     work, &lwork, &info CTRL_SL2);
@@ -184,7 +201,7 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
         st = ctrl__zsolve(n, n, Vc, n, Vi, n, ar);
         if (st == CTRL_E_SINGULAR) {
             *cond = HUGE_VAL;
-            for (i = 0; i < n; ++i) res[i] = 0.0;
+            for (i = 0; i < n * p * m; ++i) res[i] = 0.0;
             ctrl_arena_release(ar, mark);
             return CTRL_OK;
         }
@@ -197,48 +214,67 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
     }
     *cond = nv * ni;
     for (k = 0; k < n; ++k) {
-        double cmax = 0.0, bmax = 0.0, lam = cabs2(ev[k]);
-        for (i = 0; i < p; ++i) {          /* (C v_k)_i */
+        double lam = cabs2(ev[k]);
+        for (i = 0; i < p; ++i) {          /* |(C v_k)_i| */
             double re = 0.0, im = 0.0;
-            for (j = 0; j < n; ++j) {
-                re += e->C[i + p * j] * V[j + k * n].re;
-                im += e->C[i + p * j] * V[j + k * n].im;
+            for (q = 0; q < n; ++q) {
+                re += e->C[i + p * q] * V[q + k * n].re;
+                im += e->C[i + p * q] * V[q + k * n].im;
             }
-            if (hypot(re, im) > cmax) cmax = hypot(re, im);
+            cv[i] = hypot(re, im);
         }
-        for (i = 0; i < m; ++i) {          /* (w_k B)_i, w_k = row k of inv(V) */
+        for (j = 0; j < m; ++j) {          /* |(w_k B)_j|, w_k = row k of inv(V) */
             double re = 0.0, im = 0.0;
-            for (j = 0; j < n; ++j) {
-                re += Vi[k + j * n].re * e->B[j + n * i];
-                im += Vi[k + j * n].im * e->B[j + n * i];
+            for (q = 0; q < n; ++q) {
+                re += Vi[k + q * n].re * e->B[q + n * j];
+                im += Vi[k + q * n].im * e->B[q + n * j];
             }
-            if (hypot(re, im) > bmax) bmax = hypot(re, im);
+            wb[j] = hypot(re, im);
         }
-        res[k] = lam > 0.0 ? cmax * bmax / lam : 0.0;
+        for (j = 0; j < m; ++j)
+            for (i = 0; i < p; ++i)
+                res[k + n * (i + p * j)] = lam > 0.0 ? cv[i] * wb[j] / lam : 0.0;
     }
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
 }
 
-/* modal estimates of a continuous explicit model: *T (ln(100)/sigma_min,
- * times 100 with undamped modes; 0 if there is no significant stable
- * mode), *sfast (largest significant |Re|, 0 if none), *undamped,
- * *unstable, *defective */
-static int estimates(double *T, double *sfast, double *sunst, int *undamped, int *unstable,
-                     int *defective, const ctrl_ss *e, ctrl_arena *ar)
+/* modal estimates of a continuous explicit model:
+ *   *T      ln(100)/sigma_min over the significant modes that are not
+ *           undamped (stable and unstable), times 100 with undamped modes;
+ *           0 if there is none;
+ *   *sfast  largest significant |Re| (0 if none);
+ *   *wosc   largest |lambda| of a significant lightly damped complex mode
+ *           (damping ratio below ZETA_OSC, undamped ones included; 0 if
+ *           none);
+ *   *sunst  largest Re of an unstable mode;
+ *   *undamped, *unstable, *defective.
+ * A mode is significant if in some channel its residue is at least
+ * RES_REL times the largest residue of the stable modes of that channel
+ * (of all modes that are not undamped when the channel has no stable
+ * mode; undamped modes are compared with all modes of the channel). */
+static int estimates(double *T, double *sfast, double *wosc, double *sunst, int *undamped,
+                     int *unstable, int *defective, const ctrl_ss *e, ctrl_arena *ar)
 {
-    ctrl_int n = e->nx, i;
+    ctrl_int n = e->nx, nch = e->ny * e->nu, i, ch;
     ctrl_cplx *ev;
-    double *res, cond, rmax = 0.0, smin = HUGE_VAL, scale = 0.0;
+    double *res, *rst, *rall, *rnd, cond, smin = HUGE_VAL, scale = 0.0;
+    char *kind, *sig;   /* kind: 0 stable, 1 unstable, 2 undamped */
     size_t mark = ctrl_arena_mark(ar);
     int st;
     *T = 0.0;
     *sfast = 0.0;
+    *wosc = 0.0;
     *sunst = 0.0;
     *undamped = *unstable = *defective = 0;
     ev = ctrl_arena_cplx(ar, n);
-    res = ctrl_arena_doubles(ar, n);
-    if (!ev || !res) FAIL(CTRL_E_NOMEM);
+    res = ctrl_arena_doubles(ar, n * nch + 1);
+    rst = ctrl_arena_doubles(ar, nch + 1);
+    rall = ctrl_arena_doubles(ar, nch + 1);
+    rnd = ctrl_arena_doubles(ar, nch + 1);
+    kind = (char *)ctrl_arena_alloc(ar, (size_t)n + 1);
+    sig = (char *)ctrl_arena_alloc(ar, (size_t)n + 1);
+    if (!ev || !res || !rst || !rall || !rnd || !kind || !sig) FAIL(CTRL_E_NOMEM);
     st = modes(ev, res, &cond, e, ar);
     if (st) FAIL(st);
     for (i = 0; i < n; ++i)
@@ -247,21 +283,42 @@ static int estimates(double *T, double *sfast, double *sunst, int *undamped, int
     for (i = 0; i < n; ++i) {
         double sg = fabs(ev[i].re);
         if (sg <= 1e-9 * (1.0 + scale)) {
+            kind[i] = 2;
             *undamped = 1;
-            continue;
+        } else if (ev[i].re > 0.0) {
+            kind[i] = 1;
+            *unstable = 1;
+            if (ev[i].re > *sunst) *sunst = ev[i].re;
+        } else {
+            kind[i] = 0;
         }
-        if (res[i] > rmax) rmax = res[i];
+    }
+    for (ch = 0; ch < nch; ++ch) {
+        rst[ch] = rnd[ch] = rall[ch] = 0.0;
+        for (i = 0; i < n; ++i) {
+            double r = res[i + n * ch];
+            if (kind[i] == 0 && r > rst[ch]) rst[ch] = r;
+            if (kind[i] != 2 && r > rnd[ch]) rnd[ch] = r;
+            if (r > rall[ch]) rall[ch] = r;
+        }
+    }
+    for (i = 0; i < n; ++i) {
+        sig[i] = (char)*defective;
+        for (ch = 0; ch < nch && !sig[i]; ++ch) {
+            double r = res[i + n * ch], ref;
+            if (kind[i] == 2) ref = rall[ch];
+            else ref = rst[ch] > 0.0 ? rst[ch] : rnd[ch];
+            if (ref > 0.0 && r >= RES_REL * ref) sig[i] = 1;
+        }
     }
     for (i = 0; i < n; ++i) {
         double sg = fabs(ev[i].re);
-        if (sg <= 1e-9 * (1.0 + scale)) continue;
-        if (ev[i].re > 0.0) {
-            *unstable = 1;
-            if (ev[i].re > *sunst) *sunst = ev[i].re;
-        }
-        if (!*defective && res[i] < RES_REL * rmax) continue;
+        if (!sig[i]) continue;
+        if (ev[i].im != 0.0 && sg < ZETA_OSC * cabs2(ev[i]) && cabs2(ev[i]) > *wosc)
+            *wosc = cabs2(ev[i]);
+        if (kind[i] == 2) continue;
         if (sg > *sfast) *sfast = sg;
-        if (ev[i].re < 0.0 && sg < smin) smin = sg;
+        if (sg < smin) smin = sg;
     }
     if (smin < HUGE_VAL) *T = log(100.0) / smin * (*undamped ? 100.0 : 1.0);
     ctrl_arena_release(ar, mark);
@@ -269,9 +326,9 @@ static int estimates(double *T, double *sfast, double *sunst, int *undamped, int
 }
 
 /* provisional horizon of a stable model: steps until every channel stays
- * within HOR_TOL of its largest error (at least nmin, at most nmax) */
-static int settle_steps(ctrl_int *ns, const ctrl_ss *d, const double *yf, ctrl_int nmin,
-                        ctrl_int nmax, ctrl_arena *ar)
+ * within htol of its largest error (at least nmin, at most nmax) */
+static int settle_steps(ctrl_int *ns, const ctrl_ss *d, const double *yf, double htol,
+                        ctrl_int nmin, ctrl_int nmax, ctrl_arena *ar)
 {
     ctrl_int p = d->ny, m = d->nu, ch, k, last = 0;
     double *y;
@@ -286,7 +343,7 @@ static int settle_steps(ctrl_int *ns, const ctrl_ss *d, const double *yf, ctrl_i
         double emax = 0.0, tol;
         for (k = 0; k < nmax; ++k)
             if (fabs(c[k] - yf[ch]) > emax) emax = fabs(c[k] - yf[ch]);
-        tol = HOR_TOL * emax;
+        tol = htol * emax;
         for (k = nmax - 1; k > last; --k)
             if (fabs(c[k] - yf[ch]) > tol) { last = k; break; }
     }
@@ -364,36 +421,50 @@ int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s
         nmax = 200;
         d = e;
     } else {
-        double dtf;
+        double dtf, dto, wosc;
         if (e.nx == 0) {
             if (tfinal > 0.0) { *dt = tfinal / 100.0; *nt = *ninfo = 101; }
             else { *dt = 0.01; *nt = *ninfo = 50; }
             FAIL(CTRL_OK);
         }
-        st = estimates(&T, &sfast, &sunst, &undamped, &unstable, &defective, &e, ar);
+        st = estimates(&T, &sfast, &wosc, &sunst, &undamped, &unstable, &defective, &e, ar);
         if (st) FAIL(st);
         dtf = sfast > 0.0 ? log(100.0) / (50.0 * sfast) : HUGE_VAL;
+        dto = wosc > 0.0 ? 3.14159265358979323846 / (10.0 * wosc) : HUGE_VAL;
+        if (dto < dtf) dtf = dto;
         if (tfinal > 0.0) {
             double d0 = tfinal / 100.0 < dtf ? tfinal / 100.0 : dtf;
-            ctrl_int n = (ctrl_int)floor(tfinal / d0 + 0.5);
+            double nr = floor(tfinal / d0 + 0.5);
+            ctrl_int n;
+            if (nr > MAXINT_TF) nr = MAXINT_TF;       /* 5e4 intervals at most */
+            n = (ctrl_int)nr;
             if (n < 1) n = 1;
             *dt = tfinal / (double)n;
             *nt = *ninfo = n + 1;
             FAIL(CTRL_OK);
         }
-        if (defective) T = 1.0;                       /* dt = 0.01 */
-        if (!(T > 0.0)) T = sfast > 0.0 ? log(100.0) / sfast : 1.0;
-        *dt = T / 100.0 < dtf ? T / 100.0 : dtf;
+        if (defective) {
+            *dt = 0.01 < dtf ? 0.01 : dtf;            /* repeated poles */
+        } else if (T > 0.0) {
+            *dt = T / 100.0 < dtf ? T / 100.0 : dtf;
+        } else {
+            /* only undamped modes: the oscillation (or 0.01) */
+            *dt = dtf < HUGE_VAL ? dtf : 0.01;
+        }
         if (undamped || unstable) {
-            /* horizon T; unstable: growth by GROWTH (provisional); 5000
-             * steps at most */
-            double hz = undamped ? T : log(GROWTH) / sunst;
-            ctrl_int n = (ctrl_int)floor(hz / *dt + 0.5);
-            if (n > MAXSTEP_C) { n = MAXSTEP_C; *dt = hz / (double)n; }
+            /* undamped: horizon T, 5000 steps at most (only undamped modes:
+             * 5000 steps); unstable: growth by GROWTH (provisional) */
+            double hz;
+            ctrl_int n;
+            if (undamped) hz = T > 0.0 ? T : (double)MAXSTEP_C * *dt;
+            else hz = log(GROWTH) / sunst;
+            n = (ctrl_int)floor(hz / *dt + 0.5);
+            if (undamped && n > MAXSTEP_C) { n = MAXSTEP_C; *dt = hz / (double)n; }
             if (n < 1) n = 1;
             *nt = *ninfo = n + 1;
             FAIL(CTRL_OK);
         }
+        if (!(T > 0.0)) T = 100.0 * *dt;
         nmin = 100;
         nmax = (ctrl_int)ceil(20.0 * T / *dt) + 2;
         if (nmax < 400) nmax = 400;
@@ -407,13 +478,25 @@ int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s
     st = ctrl_ss_dcgain(yf, &e, ar);
     if (st) FAIL(st);
     for (;;) {
-        st = settle_steps(&nsteps, &d, yf, nmin, nmax, ar);
+        st = settle_steps(&nsteps, &d, yf, HOR_TOL, nmin, nmax, ar);
         if (st) FAIL(st);
         if (nsteps < nmax - 1 || nmax >= MAXSTEP_D) break;
         nmax *= 4;
     }
     *nt = nsteps + 1;
-    *ninfo = (ctrl_int)ceil(INFO_EXT * (double)nsteps) + 1;
+    /* stepinfo: settled to INFO_TOL, so that the peak and the settling are
+     * inside the horizon (MATLAB's stepinfo horizon is longer than step's) */
+    {
+        ctrl_int ni = 0, nm = nmax;
+        for (;;) {
+            st = settle_steps(&ni, &d, yf, INFO_TOL, nmin, nm, ar);
+            if (st) FAIL(st);
+            if (ni < nm - 1 || nm >= MAXSTEP_D) break;
+            nm *= 4;
+        }
+        if ((double)ni < ceil(INFO_EXT * (double)nsteps)) ni = (ctrl_int)ceil(INFO_EXT * (double)nsteps);
+        *ninfo = ni + 1;
+    }
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
 }

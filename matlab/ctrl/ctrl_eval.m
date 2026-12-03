@@ -1201,7 +1201,33 @@ end
 if ~all(cellfun(@(x) isnumeric(x) || iscell(x), a))
     error('ctrl:unsupported', '%s: only numeric constructor arguments are supported', op);
 end
+cplx = @(x) (isnumeric(x) && ~isreal(x)) || (iscell(x) && any(cellfun(@(y) ~isreal(y), x(:))));
+if any(cellfun(cplx, a)) || ~isreal(E)
+    error('ctrl:unsupported', '%s: models with complex data are not supported', op);
+end
+if strcmp(op, 'ss')
+    % MATLAB rejects Inf and NaN in the state-space matrices
+    names = {'a', 'b', 'c', 'd'};
+    m = [a(1:min(4, numel(a))), {E}];
+    names = [names(1:numel(m) - 1), {'e'}];
+    for i = 1:numel(m)
+        if isnumeric(m{i}) && ~all(isfinite(m{i}(:)))
+            error('Control:ltiobject:ssProperties6', ...
+                'The value of the "%s" property must be a numeric array without any Inf''s or NaN''s.', ...
+                names{i});
+        end
+    end
+end
 s = ctor_num(op, a);
+if strcmp(op, 'tf') && isfield(s, 'den')
+    % MATLAB: a denominator with Inf/NaN coefficients gives NaN/1
+    for i = 1:numel(s.den)
+        if ~all(isfinite(s.den{i}(:)))
+            s.num{i} = NaN;
+            s.den{i} = 1;
+        end
+    end
+end
 if ~isempty(E)
     s.E = E;
 end

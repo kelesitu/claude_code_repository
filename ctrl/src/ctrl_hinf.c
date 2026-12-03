@@ -269,6 +269,72 @@ static int onaxis_peak(double *gpk, double *fpk, const ctrl_ss *s, const ctrl_ss
 }
 
 
+/* peak gain of a continuous improper (descriptor) model over the finite
+ * band [lo, hi]: the gain is evaluated on a logarithmic grid of the band
+ * with its edges and the frequencies of the finite poles, and the best
+ * point is polished by golden-section search between its neighbours */
+#define IB_NGRID 400
+static int improper_band_peak(double *gpk, double *fpk, const ctrl_ss *s, double lo, double hi,
+                              ctrl_arena *ar)
+{
+    ctrl_int n = s->nx, nf = 0, k = 0, i, j, ib = 0, it;
+    double *w, *g, a, b, x1, x2, f1, f2, r = 0.6180339887498949, w0;
+    ctrl_cplx *ev;
+    size_t mark = ctrl_arena_mark(ar);
+    int st;
+    if (!(hi >= lo)) return CTRL_E_ARG;
+    w = ctrl_arena_doubles(ar, IB_NGRID + n + 4);
+    g = ctrl_arena_doubles(ar, IB_NGRID + n + 4);
+    ev = ctrl_arena_cplx(ar, n + 1);
+    if (!w || !g || !ev) FAIL(CTRL_E_NOMEM);
+    w[k++] = lo;
+    if (hi > lo) {
+        w0 = lo > 0.0 ? lo : hi * 1e-8;
+        for (i = 1; i < IB_NGRID; ++i) {
+            double v = w0 * pow(hi / w0, (double)i / (IB_NGRID - 1));
+            if (v > lo && v < hi) w[k++] = v;
+        }
+        w[k++] = hi;
+    }
+    if (n > 0 && s->E) {
+        st = ctrl__eig_pencil_finite(s->A, s->E, n, ev, &nf, ar);
+        if (st) FAIL(st);
+        for (i = 0; i < nf; ++i) {
+            double v = fabs(ev[i].im);
+            if (v > lo && v < hi) w[k++] = v;
+        }
+    }
+    for (i = 1; i < k; ++i) {                /* sort ascending */
+        double t = w[i];
+        j = i - 1;
+        while (j >= 0 && w[j] > t) { w[j + 1] = w[j]; --j; }
+        w[j + 1] = t;
+    }
+    for (i = 0; i < k; ++i) {
+        st = smax_at(&g[i], s, w[i], ar);
+        if (st) FAIL(st);
+        if (g[i] > g[ib]) ib = i;
+    }
+    *gpk = g[ib];
+    *fpk = w[ib];
+    if (g[ib] < HUGE_VAL && k > 2) {
+        a = ib > 0 ? w[ib - 1] : w[ib];
+        b = ib + 1 < k ? w[ib + 1] : w[ib];
+        x1 = b - r * (b - a); x2 = a + r * (b - a);
+        st = smax_at(&f1, s, x1, ar); if (st) FAIL(st);
+        st = smax_at(&f2, s, x2, ar); if (st) FAIL(st);
+        for (it = 0; it < 120 && b - a > 1e-15 * (b > 1.0 ? b : 1.0); ++it) {
+            if (f1 >= f2) { b = x2; x2 = x1; f2 = f1; x1 = b - r * (b - a); st = smax_at(&f1, s, x1, ar); }
+            else          { a = x1; x1 = x2; f1 = f2; x2 = a + r * (b - a); st = smax_at(&f2, s, x2, ar); }
+            if (st) FAIL(st);
+        }
+        if (f1 > *gpk) { *gpk = f1; *fpk = x1; }
+        if (f2 > *gpk) { *gpk = f2; *fpk = x2; }
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
 int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
                      const double *band, ctrl_arena *ar)
 {
@@ -281,8 +347,13 @@ int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
     if (tol <= 0.0 || !(tol == tol)) tol = 1e-2;
     if (tol > 1e-6) tol = 1e-6;           /* polished below anyway */
     st = ctrl__to_continuous(&c, &onaxis, &wax, s, ar);
-    if (st == CTRL_E_IMPROPER) {             /* continuous improper: Inf at Inf */
-        *gpk = HUGE_VAL;
+    if (st == CTRL_E_IMPROPER) {
+        if (band && band[1] < HUGE_VAL) {    /* finite band: the peak inside it */
+            st = improper_band_peak(gpk, fpk, s, band[0] > 0.0 ? band[0] : 0.0, band[1], ar);
+            ctrl_arena_release(ar, mark);
+            return st;
+        }
+        *gpk = HUGE_VAL;                     /* continuous improper: Inf at Inf */
         *fpk = HUGE_VAL;
         ctrl_arena_release(ar, mark);
         return CTRL_OK;

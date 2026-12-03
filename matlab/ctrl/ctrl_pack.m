@@ -48,6 +48,37 @@ switch class(x)
     otherwise
         error('ctrl:unsupported', 'class %s is not supported', class(x));
 end
+if ~realdata(s)
+    error('ctrl:unsupported', 'models with complex data are not supported');
+end
+end
+
+function ok = realdata(s)
+% real coefficients: ss/tf data real; zpk gain real and roots in conjugate
+% pairs (isreal of the model)
+ok = true;
+if ~isstruct(s) || ~isfield(s, 'cls')
+    return;
+end
+switch s.cls
+    case 'ss'
+        ok = isreal(s.A) && isreal(s.B) && isreal(s.C) && isreal(s.D) && isreal(s.E);
+    case 'tf'
+        ok = all(cellfun(@isreal, s.num(:))) && all(cellfun(@isreal, s.den(:)));
+    case 'zpk'
+        ok = isreal(s.k) && all(cellfun(@conjclosed, s.z(:))) && all(cellfun(@conjclosed, s.p(:)));
+end
+end
+
+function ok = conjclosed(r)
+r = r(:);
+if isreal(r)
+    ok = true;
+    return;
+end
+a = sortrows([real(r), imag(r)]);
+b = sortrows([real(r), -imag(r)]);
+ok = isequal(size(a), size(b)) && all(abs(a(:) - b(:)) <= 1e-12 * max(1, abs(r(:))'));
 end
 
 % ----------------------------------------------------------------------

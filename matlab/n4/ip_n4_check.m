@@ -9,6 +9,11 @@ function out = ip_n4_check(varargin)
 %   Record fields: id, op, status ('pass' | 'FAIL' | 'skip' |
 %   'error agrees' | 'betik hatasi'), detail, info, tm (MATLAB seconds),
 %   tc (C seconds, including the MATLAB-side packing).
+%
+%   State-basis dependent results (ssdata/dssdata, ctrb, obsv and the
+%   state trajectory of step for a descriptor model, or an improper model)
+%   that differ element by element are checked with ip_n4_basis: C may use
+%   another state basis of the same model (info names the check).
 
 persistent acc
 out = [];
@@ -63,6 +68,14 @@ try
         r.detail = ['C hatasi: ' cmsg];
     elseif nout == 1
         [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rs, reg, args);
+        if strcmp(r.status, 'FAIL') && any(strcmp(op, {'ctrb', 'obsv'})) && basis_dep(args)
+            [bok, binf] = ip_n4_basis(op, o{1}, Rs, args{1});
+            if bok
+                r.status = 'pass';
+                r.detail = '';
+                r.info = binf;
+            end
+        end
     else
         C = [{Rs}, cinfo.out];
         if numel(C) < nout
@@ -79,6 +92,14 @@ try
                     st1 = 'pass';
                     inf1 = 'tepe frekansi farkli (kazanc MATLAB toleransi icinde)';
                 end
+                if strcmp(st1, 'FAIL') && strcmp(op, 'step') && k == 3 && basis_dep(args)
+                    % state trajectory of a singular-E model: C's state basis
+                    [bok, binf] = ip_n4_basis('step_x', o{k}, C{k}, args{1});
+                    if bok
+                        st1 = 'pass';
+                        inf1 = binf;
+                    end
+                end
                 if ~isempty(inf1)
                     r.info = inf1;
                 end
@@ -86,6 +107,14 @@ try
                     r.status = st1;
                     r.detail = sprintf('cikis %d: %s', k, det1);
                     break;
+                end
+            end
+            if strcmp(r.status, 'FAIL') && any(strcmp(op, {'ssdata', 'dssdata'})) && basis_dep(args)
+                [bok, binf] = ip_n4_basis(op, o(1:nout), C(1:nout), args{1});
+                if bok
+                    r.status = 'pass';
+                    r.detail = '';
+                    r.info = binf;
                 end
             end
         end
@@ -101,5 +130,47 @@ if isempty(acc)
     acc = r;
 else
     acc(end+1) = r;
+end
+end
+
+% ----------------------------------------------------------------------
+function tf_ = basis_dep(args)
+% the result depends on the state basis MATLAB picks for the explicit form
+% of a descriptor model, or for the realization of an improper model
+tf_ = false;
+if isempty(args)
+    return;
+end
+x = args{1};
+try
+    if isa(x, 'ss')
+        tf_ = ~isempty(x.E);
+    elseif isa(x, 'tf')
+        [num, den] = tfdata(x);
+        for k = 1:numel(num)
+            if deg(num{k}) > deg(den{k})
+                tf_ = true;
+            end
+        end
+    elseif isa(x, 'zpk')
+        [z, p] = zpkdata(x);
+        for k = 1:numel(z)
+            if numel(z{k}) > numel(p{k})
+                tf_ = true;
+            end
+        end
+    end
+catch
+    tf_ = false;
+end
+end
+
+function d = deg(c)
+% polynomial degree of a coefficient row (-1 for a zero row)
+i = find(c ~= 0, 1);
+if isempty(i)
+    d = -1;
+else
+    d = numel(c) - i;
 end
 end
