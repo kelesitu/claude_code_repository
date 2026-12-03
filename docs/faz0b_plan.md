@@ -26,7 +26,7 @@ Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır.
 |---|---|---|---|
 | 1 | `tunableGain` | nesne | Faz0'da hazır |
 | 2–3 | `getLoopTransfer`, `getIOTransfer` | döngü | **Yazıldı** (`getSensitivity`, `getCompSensitivity` dahil; açılışlar, işaret, çoklu konum); ref_loop'un 68 vakası Python'da birebir, N4 bekliyor |
-| 4 | `freqresp` | frekans | Verilen `w` ile hazır; otomatik ızgara ve `'Hz'` referans bekliyor |
+| 4 | `freqresp` | frekans | Verilen `w` ile **yazıldı** (`[H,w] = freqresp(sys,w,units)`; `'Hz'` vb. birimlerde dönen `w` rad/s); otomatik ızgara sırada |
 | 5–6 | `getBlockValue`, `setBlockValue` | blok | **Yazıldı**: çoklu ad (çoklu çıktı), adsız (struct), `ss`/struct/blok değerleri, boyut hatası `Control:lftmodel:setValue2`, bilinmeyen ad `Control:lftmodel:BlockName3` |
 | 7–8 | `getValue`, `setValue` | blok | **Yazıldı**: `getValue(M, struct)`, `setValue(blok, değer)` (sayı veya statik `ss`); `genss` üzerinde `setValue` MATLAB gibi `MATLAB:UndefinedFunction` |
 | 9 | `pade` | ayrıklaştırma | `[num, den] = pade(T, N)` ve `G*pade(T, N)` biçimi (cevap 1); tek çıktılı biçim round-6 `probe` ile ölçülüyor |

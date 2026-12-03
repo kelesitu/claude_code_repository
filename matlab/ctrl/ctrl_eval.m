@@ -694,6 +694,24 @@ switch op
             info.out = {[eye(nd), zeros(nd, size(Rs.B, 2))]};
         end
 
+    case 'freqresp'
+        % [H, w] = freqresp(sys, w[, units]); H ny-by-nu-by-nw (ny-by-nu
+        % for one frequency); MATLAB R2019b returns w in rad/TimeUnit
+        if numel(a) < 2 || ~isnumeric(a{2}) || numel(a) > 3
+            error('ctrl:unsupported', 'freqresp: only freqresp(sys, w[, units]) with a frequency vector');
+        end
+        scale = 1;
+        if numel(a) == 3
+            scale = freq_units(a{3});
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        if islftlike(a{1})
+            p = ctrl_mex('getValue', p);
+        end
+        w = double(a{2}(:)') * scale;
+        Rs = ctrl_mex('freqresp', p, w);
+        info.out = {w(:)};
+
     case 'sigma'
         if numel(a) < 2 || ~isnumeric(a{2}) || numel(a) > 3
             error('ctrl:unsupported', 'sigma: only sigma(sys, w[, type]) with a frequency vector');
@@ -779,6 +797,29 @@ end
 end
 
 % ----------------------------------------------------------------------
+function k = freq_units(u)
+% factor from the given frequency units to rad/TimeUnit (seconds)
+if ~ischar(u)
+    error('ctrl:unsupported', 'freqresp: the units must be a character vector');
+end
+switch lower(u)
+    case {'rad/s', 'rad/timeunit'}
+        k = 1;
+    case {'hz', 'cycles/timeunit'}
+        k = 2 * pi;
+    case 'khz'
+        k = 2e3 * pi;
+    case 'mhz'
+        k = 2e6 * pi;
+    case 'ghz'
+        k = 2e9 * pi;
+    case 'rpm'
+        k = 2 * pi / 60;
+    otherwise
+        error('ctrl:unsupported', 'freqresp: frequency units ''%s'' are not supported', u);
+end
+end
+
 function [v, w] = pickmargin(vals, freqs, key)
 % margin: the entry with the smallest key (the first on ties), as MATLAB
 if isempty(vals)
