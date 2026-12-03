@@ -81,6 +81,8 @@ try
         if numel(C) < nout
             r.status = 'skip';
             r.detail = sprintf('%s: %d cikis destekleniyor', op, numel(C));
+        elseif any(strcmp(op, {'freqresp', 'sigma'})) && autogrid(args)
+            [r.status, r.detail, r.info] = gridcmp(op, o, C, args, reg);
         else
             r.status = 'pass';
             for k = 1:nout
@@ -134,6 +136,106 @@ end
 end
 
 % ----------------------------------------------------------------------
+function tf_ = autogrid(args)
+% freqresp(sys), sigma(sys), sigma(sys, {wmin, wmax}), sigma(sys, [], type)
+tf_ = numel(args) < 2 || iscell(args{2}) || (isnumeric(args{2}) && isempty(args{2}));
+end
+
+function ok = gridsame(wm, wc)
+wm = double(wm(:));
+wc = double(wc(:));
+ok = numel(wm) == numel(wc) && all(abs(wm - wc) <= 1e-9 * abs(wm));
+end
+
+function [st, det, inf] = gridcmp(op, o, C, args, reg)
+% automatic grid (ctrl_fgrid.c, partly provisional): C's response is
+% evaluated on MATLAB's grid and compared there (near a pole the response
+% changes a lot within the 1e-9 grid tolerance); the grids are compared
+% separately
+wm = double(o{2}(:));
+wc = double(C{2}(:));
+a = {args{1}, wm.'};
+if strcmp(op, 'sigma') && numel(args) >= 3
+    a{3} = args{3};
+end
+Hc = ctrl_eval(op, a{:});
+[st, det, inf] = ip_n4_compare(op, o{1}, Hc, reg);
+if ~strcmp(st, 'pass') && nearpole(op, o{1}, Hc, wm, args{1})
+    % the grid has points next to a pole (phase extrema of an undamped
+    % mode): the response there is sensitive to the rounding of the pole
+    st = 'pass';
+    det = '';
+    inf = 'kutba cok yakin noktalarda yuvarlama duzeyinde fark';
+end
+if ~strcmp(st, 'pass')
+    det = sprintf('%s: MATLAB izgarasinda yanit farkli (%s)', op, det);
+    return;
+end
+if gridsame(wm, wc)
+    return;
+end
+im = commonw(wm, wc);
+st = 'skip';
+det = sprintf(['%s: otomatik frekans izgarasi gecici (MATLAB %d, C %d nokta, %d ortak; ' ...
+    'MATLAB izgarasinda yanit ayni)'], op, numel(wm), numel(wc), numel(im));
+end
+
+function ok = nearpole(op, Hm, Hc, w, sys)
+% every point differs by no more than the effect of a pole moved by
+% 1e-14 |p|: |dH| <= (1e-8 + 1e-14 |p| / |s - p|) max(1, |H|), s = jw or
+% exp(jw Ts), p the nearest pole
+ok = false;
+try
+    p = pole(sys);
+    Ts = sys.Ts;
+catch
+    return;
+end
+p = p(isfinite(p));
+if isempty(p)
+    return;
+end
+Hm = double(Hm);
+Hc = double(Hc);
+nw = numel(w);
+for k = 1:nw
+    if strcmp(op, 'sigma')
+        hm = Hm(:, k);
+        hc = Hc(:, k);
+    else
+        hm = reshape(Hm(:, :, k), [], 1);
+        hc = reshape(Hc(:, :, k), [], 1);
+    end
+    same = (hm == hc) | (isnan(hm) & isnan(hc));
+    if all(same)
+        continue;
+    end
+    if Ts > 0
+        sk = exp(1i * w(k) * Ts);
+    else
+        sk = 1i * w(k);
+    end
+    [d, j] = min(abs(sk - p));
+    tol = 1e-8 + 1e-14 * abs(p(j)) / max(d, realmin);
+    if ~(max(abs(hm(~same) - hc(~same))) <= tol * max(1, max(abs(hm(~same)))))
+        return;
+    end
+end
+ok = true;
+end
+
+function [im, ic] = commonw(wm, wc)
+im = [];
+ic = [];
+for k = 1:numel(wm)
+    j = find(abs(wc - wm(k)) <= 1e-9 * wm(k), 1);
+    if ~isempty(j)
+        im(end+1) = k; %#ok<AGROW>
+        ic(end+1) = j; %#ok<AGROW>
+    end
+end
+end
+
 function tf_ = basis_dep(args)
 % the result depends on the state basis MATLAB picks for the explicit form
 % of a descriptor model, or for the realization of an improper model

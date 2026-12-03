@@ -75,6 +75,16 @@ ctrl_int ctrl_sys_order(const ctrl_sys *s, ctrl_arena *ar);
 int ctrl_sys_isproper(const ctrl_sys *s, ctrl_arena *ar);
 int ctrl_sys_parallel(ctrl_sys *out, const ctrl_sys *a, const ctrl_sys *b, ctrl_arena *ar);
 
+/* ctrl_freqgrid (ctrl_analysis.h) for a model (ctrl_fgrid.c). kind
+ * CTRL_FG_SIGMA: ss models use their poles and invariant zeros, tf/zpk the
+ * zeros and poles of every I/O pair; CTRL_FG_FREQRESP: the zeros and poles
+ * of every I/O pair (ss: zpk(sys)) and, for a continuous model, the
+ * frequencies where the phase of a pair is stationary */
+#define CTRL_FG_SIGMA    0
+#define CTRL_FG_FREQRESP 1
+int ctrl_sys_freqgrid(double **w, ctrl_int *nw, const ctrl_sys *x, const double *range, int kind,
+                      ctrl_arena *ar);
+
 #ifdef __cplusplus
 }
 #endif

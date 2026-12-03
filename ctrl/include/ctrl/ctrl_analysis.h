@@ -29,6 +29,8 @@
  *   ctrl_ss_stepgrid   MATLAB's time grid of step(sys) and step(sys, Tf)
  *   ctrl_stepinfo_data stepinfo(y, t, yfinal); ctrl_ss_stepinfo stepinfo(sys)
  *   ctrl_ss_prescale   prescale: diagonal state scaling (ctrl_scale.c)
+ *   ctrl_freqgrid      MATLAB's automatic frequency grid (ctrl_fgrid.c;
+ *                      ctrl_sys_freqgrid in ctrl_sys.h)
  */
 #ifndef CTRL_ANALYSIS_H
 #define CTRL_ANALYSIS_H
@@ -270,6 +272,17 @@ int ctrl_ss_prescale_freqs(double *w, ctrl_int *nw, ctrl_int maxw, const ctrl_ss
  * eps cond1(zE - A) |C|_1 |X|_1 / |H|_1, X = (zE - A)^-1 B, H = C X + D */
 int ctrl_ss_relacc(double *relacc, const ctrl_ss *s, ctrl_int nw, const double *w,
                    ctrl_arena *ar);
+
+/* MATLAB's automatic frequency grid (rad/TimeUnit, increasing) of
+ * freqresp(sys) and sigma(sys) (range NULL) or sigma(sys, {wmin, wmax})
+ * (range = {wmin, wmax}) for a model with the nr poles and zeros r (both
+ * members of complex pairs) and sample time Ts. xw[0..nxw-1]: further
+ * frequencies of the automatic grid (freqresp: the phase extrema; NULL/0
+ * for none), kept inside its focus. *w is allocated from the arena (the
+ * work space above it is released). ctrl_fgrid.c lists the measured rules
+ * and the provisional ones. */
+int ctrl_freqgrid(double **w, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, double Ts,
+                  const double *range, const double *xw, ctrl_int nxw, ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

@@ -209,6 +209,7 @@ def main():
     n_checks += check_margin(lib, rng, fails)
     n_checks += check_time(lib, rng, fails)
     n_checks += check_scale(lib, rng, fails)
+    n_checks += check_fgrid(lib, rng, fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
     for f in fails[:40]:
         print("  FAIL", f)
@@ -1088,6 +1089,96 @@ def check_scale(lib, rng, fails):
     assert L.ctrl_ss_prescale_freqs(ptr(w), ct.byref(nw), ct.c_ssize_t(64), ct.byref(sd), None, ct.byref(lib.ar)) == 0
     check("prescale freqs discrete", w[:nw.value], np.r_[10.0 ** np.arange(-5, 2), np.pi / 0.1], 1e-12, fails)
     return nc_ + 1
+
+
+def fgrid_rule(roots, xw=()):
+    """the documented continuous automatic grid (ctrl_fgrid.c), in Python"""
+    T = np.tan(np.pi / 60)
+    md = []
+    for r in roots:
+        if r.imag < 0 or abs(r) == 0:
+            continue
+        wn = abs(r)
+        md.append((wn, -r.real / wn, r.imag != 0))
+    wmin = min(m[0] for m in md); wmax = max(m[0] for m in md)
+    L0, L1 = np.log10(wmin / 50), np.log10(50 * wmax)
+    nb = int(np.ceil(15 * (L1 - L0)))
+    base = np.linspace(L0, L1, nb)
+    lo, hi = np.inf, -np.inf
+    for wn, z, c in md:
+        u = (np.sqrt(z * z + T * T) - abs(z)) / T if c else T
+        lo = min(lo, np.log10(wn * u)); hi = max(hi, np.log10(wn / u))
+    lo, hi = np.floor(lo + 1e-12), np.ceil(hi - 1e-12)
+    pts = [(x, 0) for x in base if lo - 1e-12 <= x <= hi + 1e-12]
+    for wn, z, c in md:
+        if not (c and abs(z) < 0.5):
+            continue
+        p = np.log10(wn * np.sqrt(1 - 2 * z * z))
+        za = max(abs(z), 0.005)
+        a = 0.7 * np.sqrt(za) / 15; q = 1 + (1 - 0.7 * np.sqrt(za)) / (0.30103 * 15)
+        off, acc, inc = [], 0.0, a
+        while acc + inc <= 1 / 3:
+            acc += inc; off.append(acc); inc *= q
+        S = off[-1] if off else 0.0
+        pts = [(x, k) for x, k in pts if k != 0 or not abs(x - p) <= S + 1e-12 or S == 0]
+        pts += [(p, 2)] + [(p - d, 2) for d in off] + [(p + d, 2) for d in off]
+    pts += [(np.log10(x), 2) for x in xw if lo - 1e-12 <= np.log10(x) <= hi + 1e-12]
+    pts += [(d, 1) for d in np.arange(lo, hi + 0.5)]
+    pts.sort(key=lambda t: t[0])
+    out = []
+    for x, k in pts:
+        if out and x - out[-1] <= 1e-12:
+            if k == 1:
+                out[-1] = x
+            continue
+        out.append(x)
+    return 10.0 ** np.array(out)
+
+
+def check_fgrid(lib, rng, fails):
+    """ctrl_freqgrid against the documented rule (the rule itself is checked
+    against MATLAB by N4: freq/*_auto, probe/freqgrid)"""
+    L = lib.L
+    nc = 0
+    cases = [
+        [-1.0 + 0j],                                        # fo_a1
+        list(np.roots([1, 0.1, 1])),                        # so_z0.05
+        [-0.5 + 0j] + list(np.roots([1, 0.2, 4])) + [-3.0 + 0j, -1.0 + 0j],
+        list(np.roots([1, -0.1, 2.25])) + [-10.0 + 0j],     # unstable pair (|zeta|)
+        list(np.roots([1, 0.5, 1])) + list(np.roots([1, 4, 400])),
+    ]
+    for k in range(6):
+        nr = int(rng.integers(1, 6))
+        cases.append(list(np.roots(np.poly(-np.exp(rng.uniform(-3, 3, nr)) *
+                                           np.exp(1j * rng.uniform(-1.5, 1.5, nr))).real)))
+    for roots in cases:
+        roots = [complex(r) for r in roots]
+        R = (Cplx * len(roots))(*[Cplx(r.real, r.imag) for r in roots])
+        xw = np.array([1.2345, 0.777])
+        lib.reset()
+        w = DP(); nw = ct.c_ssize_t()
+        st = L.ctrl_freqgrid(ct.byref(w), ct.byref(nw), R, ct.c_ssize_t(len(roots)), ct.c_double(0.0),
+                             None, ptr(xw), ct.c_ssize_t(2), ct.byref(lib.ar))
+        if st != 0:
+            fails.append(f"freqgrid status {st}")
+            continue
+        got = np.ctypeslib.as_array(w, (nw.value,)).copy()
+        want = fgrid_rule(roots, xw)
+        if got.size != want.size:
+            fails.append(f"freqgrid size {got.size} / {want.size} ({np.round(roots, 3)})")
+        else:
+            check("freqgrid", np.log10(got), np.log10(want), 1e-12, fails)
+        nc += 1
+    # no modes: [0.1, 10] with 40 points, and 1
+    lib.reset()
+    w = DP(); nw = ct.c_ssize_t()
+    assert L.ctrl_freqgrid(ct.byref(w), ct.byref(nw), None, ct.c_ssize_t(0), ct.c_double(0.0), None,
+                           None, ct.c_ssize_t(0), ct.byref(lib.ar)) == 0
+    got = np.ctypeslib.as_array(w, (nw.value,)).copy()
+    want = np.unique(np.r_[np.logspace(-1, 1, 40), 1.0])
+    check("freqgrid static", got, want, 1e-13, fails) if got.size == want.size else \
+        fails.append(f"freqgrid static size {got.size}")
+    return nc + 1
 
 
 if __name__ == "__main__":

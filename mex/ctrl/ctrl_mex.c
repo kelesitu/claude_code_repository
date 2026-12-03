@@ -1141,7 +1141,7 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
     }
     if (!strcmp(op, "uminus") || !strcmp(op, "inv") || !strcmp(op, "mpower") || !strcmp(op, "subsys") ||
         !strcmp(op, "minreal") || !strcmp(op, "sminreal") || !strcmp(op, "order") ||
-        !strcmp(op, "isproper") || !strcmp(op, "freqresp")) {
+        !strcmp(op, "isproper") || !strcmp(op, "freqresp") || !strcmp(op, "freqgrid")) {
         ctrl_sys x, r;
         TRY(to_sys(&x, &a, CTRL_CLS_SS, ar));
         if (!strcmp(op, "uminus")) st = ctrl_sys_uminus(&r, &x, ar);
@@ -1155,6 +1155,28 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
             return CTRL_OK;
         } else if (!strcmp(op, "isproper")) {
             *res = mxCreateLogicalScalar((mxLogical)(ctrl_sys_isproper(&x, ar) ? 1 : 0));
+            return CTRL_OK;
+        } else if (!strcmp(op, "freqgrid")) {
+            /* freqgrid(sys, [] | [wmin wmax], 'sigma' | 'freqresp') -> MATLAB's
+             * automatic grid (column) */
+            double *w, rg[2];
+            ctrl_int nw;
+            const double *rp = NULL;
+            int kind = CTRL_FG_SIGMA;
+            char kbuf[16];
+            if (nargs >= 2 && mxGetNumberOfElements(args[1]) > 0) {
+                if (mxGetNumberOfElements(args[1]) != 2) return CTRL_E_DIM;
+                rg[0] = dvals(args[1], "range")[0];
+                rg[1] = dvals(args[1], "range")[1];
+                rp = rg;
+            }
+            if (nargs >= 3) {
+                if (!mxIsChar(args[2]) || mxGetString(args[2], kbuf, sizeof(kbuf))) return CTRL_E_ARG;
+                if (!strcmp(kbuf, "freqresp")) kind = CTRL_FG_FREQRESP;
+                else if (strcmp(kbuf, "sigma")) return CTRL_E_ARG;
+            }
+            TRY(ctrl_sys_freqgrid(&w, &nw, &x, rp, kind, ar));
+            *res = dmat(nw, 1, w);
             return CTRL_OK;
         } else if (!strcmp(op, "freqresp")) {
             ctrl_sys s;

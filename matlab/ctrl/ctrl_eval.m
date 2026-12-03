@@ -698,8 +698,10 @@ switch op
     case 'freqresp'
         % [H, w] = freqresp(sys, w[, units]); H ny-by-nu-by-nw (ny-by-nu
         % for one frequency); MATLAB R2019b returns w in rad/TimeUnit
-        if numel(a) < 2 || ~isnumeric(a{2}) || numel(a) > 3
-            error('ctrl:unsupported', 'freqresp: only freqresp(sys, w[, units]) with a frequency vector');
+        % [H, w] = freqresp(sys): MATLAB's automatic grid (ctrl_fgrid.c)
+        if numel(a) > 3 || (numel(a) >= 2 && ~isnumeric(a{2})) || ...
+                (numel(a) == 3 && isempty(a{2}))
+            error('ctrl:unsupported', 'freqresp: only freqresp(sys) and freqresp(sys, w[, units])');
         end
         scale = 1;
         if numel(a) == 3
@@ -709,7 +711,11 @@ switch op
         if islftlike(a{1})
             p = ctrl_mex('getValue', p);
         end
-        w = double(a{2}(:)') * scale;
+        if numel(a) < 2 || isempty(a{2})
+            w = ctrl_mex('freqgrid', p, [], 'freqresp')';
+        else
+            w = double(a{2}(:)') * scale;
+        end
         Rs = ctrl_mex('freqresp', p, w);
         info.out = {w(:)};
 
@@ -756,15 +762,27 @@ switch op
         end
 
     case 'sigma'
-        if numel(a) < 2 || ~isnumeric(a{2}) || numel(a) > 3
-            error('ctrl:unsupported', 'sigma: only sigma(sys, w[, type]) with a frequency vector');
+        % sigma(sys), sigma(sys, {wmin, wmax}), sigma(sys, [], type): MATLAB's
+        % automatic grid (ctrl_fgrid.c)
+        if numel(a) > 3 || (numel(a) >= 2 && ~isnumeric(a{2}) && ...
+                ~(iscell(a{2}) && numel(a{2}) == 2))
+            error('ctrl:unsupported', 'sigma: only sigma(sys[, w | {wmin, wmax} | []][, type])');
         end
         [p, reg] = ctrl_pack(a{1}, reg);
+        if islftlike(a{1})
+            p = ctrl_mex('getValue', p);
+        end
         type = 0;
         if numel(a) == 3
             type = a{3};
         end
-        w = double(a{2}(:)');
+        if numel(a) < 2 || (isnumeric(a{2}) && isempty(a{2}))
+            w = ctrl_mex('freqgrid', p, [], 'sigma')';
+        elseif iscell(a{2})
+            w = ctrl_mex('freqgrid', p, double([a{2}{:}]), 'sigma')';
+        else
+            w = double(a{2}(:)');
+        end
         Rs = ctrl_mex('sigma', p, w, type);
         info.out = {w(:)};
 
