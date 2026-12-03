@@ -10,3 +10,10 @@ names      toplam   26 | basarili   25 | MATLAB hatasi   1 | betik hatasi   0
 descriptor toplam  196 | basarili  188 | MATLAB hatasi   8 | betik hatasi   0
 realize    toplam  146 | basarili  146 | MATLAB hatasi   0 | betik hatasi   0
 extra      toplam   92 | basarili   90 | MATLAB hatasi   2 | betik hatasi   0
+query      toplam  867 | basarili  727 | MATLAB hatasi 138 | betik hatasi   2
+   betik hatasi: query/flags/Ts0 : setup: The value of the "c" property must be a numeric array without any Inf's or NaN's. (Control:ltiobject:ssProperties6) at ss.ss:274
+   betik hatasi: query/flags/Ts0.1 : setup: The value of the "c" property must be a numeric array without any Inf's or NaN's. (Control:ltiobject:ssProperties6) at ss.ss:274
+freq       toplam  838 | basarili  814 | MATLAB hatasi  24 | betik hatasi   0
+time       toplam  196 | basarili  196 | MATLAB hatasi   0 | betik hatasi   0
+disc       toplam  281 | basarili  239 | MATLAB hatasi  42 | betik hatasi   0
+loop       toplam  108 | basarili  100 | MATLAB hatasi   8 | betik hatasi   0
