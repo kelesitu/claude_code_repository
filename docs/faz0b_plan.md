@@ -100,6 +100,10 @@ AnalysisPoint kanalı c'nin girişi z_c (modelden gelen), çıkışı w_c (model
 - **Otomatik frekans ızgarası (`freqresp(sys)`, `sigma(sys)`):** round-5 `freq/*_auto` ve round-6 `probe/freqgrid` verisinden çıkarıldı (kurallar aşağıda). round-5'in 60 otomatik ızgara vakasının 22'si birebir (önceki geçici kuralla 12; sürekli zamanda 30'un 20'si); `probe/freqgrid` 42 pass, 24 skip, 0 FAIL. Açık kalanlar: birbirine yakın iki rezonans (MATLAB birinin bazı inceltme noktalarını atıyor), uygun olmayan modelin odağı (MATLAB'ınki daha dar), `two_far` (zayıf hızlı mod), katlı kutbun MATLAB'da yuvarlanması (taban ~1e-6 kayıyor), ayrık zaman ızgarası. N4 bu durumlarda C'nin yanıtını MATLAB'ın ızgarasında karşılaştırır, ızgara farkını `skip` olarak yazar.
 - **`prescale`:** Kullanıcı ölçekli modelin matrislerini kullanıyor (cevap, round 6). MATLAB'ın SL/SR kuralı round-6 verisiyle de çıkarılamadı: odak bandına bağlı (frekansa bağlı bir eniyileme), B·10^e ile C·10^−e aynı SR'yi veriyor (B/C yalnızca seviyeyi √β ile kaydırıyor), dengeleme ailesinin en iyisi 55 vakanın 10'unda birebir. C'nin ölçekli modeli aynı G(s)'yi ve frekans analizinde aynı sonuçları veriyor, matris elemanları farklı.
 
+## Round 7 (bekleyen)
+
+- `matlab/ref/ip_ref_cases_probe2.m` (kategori `probe2`, 325 durum): otomatik frekans ızgarasının açık kuralları (sönüm taraması, yakın iki rezonans, zayıf hızlı mod, uygun olmayan, sönümsüz ve katlı modeller, `{wmin, wmax}` aralıkları, 4 örnekleme zamanında ayrık modeller, MIMO, faz ekstremumları), `prescale`'in ölçekleme kuralı için birinci/ikinci dereceden modeller (B, C, A ve bant tek tek değiştirilerek), kararlı modellerde `step` ufkunun uzunluğu.
+
 ## Algoritma notları
 
 - **Lyapunov (`gram`, `norm(sys,2)`):** Bartels–Stewart; sürekli için LAPACK `dtrsyl`, ayrık için Schur biçiminde blok geri yerine koyma. Cholesky çarpanı üst üçgen R, W = R'R.
