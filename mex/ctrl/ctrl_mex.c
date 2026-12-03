@@ -36,7 +36,11 @@
  *          lqr(A, B, Q, R, N, discrete) -> {K, S, e} | tzero -> {z, nrank} |
  *          damp -> {wn, zeta, p} | peakgain(tol, band) -> {gpeak, fpeak} |
  *          pade(T, N) -> {num, den} | gaincross(g) -> column |
- *          bandwidth(drop) | allmargin -> ny-by-1 struct array
+ *          bandwidth(drop) | allmargin -> ny-by-1 struct array |
+ *          step(mode, wantx) -> {y, t, x}: mode [] automatic grid, scalar
+ *          Tfinal, vector t (uniform, from 0) | stepinfo(st, rt) -> ny-by-nu
+ *          struct | stepinfo_data(Y, t, yfinal, st, rt, disc) (Y ns-by-K,
+ *          t ns or [] for 1:ns, yfinal K) -> 1-by-K struct
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -44,6 +48,7 @@
  * mxMalloc (never inside a parallel region).
  */
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include "mex.h"
 #include "ctrl/ctrl_sys.h"
@@ -521,6 +526,26 @@ static int run_disc(const char *op, int nargs, const mxArray **args, obj *a, mxA
     }
 }
 
+/* stepinfo struct array (r-by-c) from si[r*c] */
+static mxArray *stepinfo_struct(ctrl_int r, ctrl_int c, const ctrl_stepinfo *si)
+{
+    static const char *fn[8] = {"RiseTime", "SettlingTime", "SettlingMin", "SettlingMax",
+                                "Overshoot", "Undershoot", "Peak", "PeakTime"};
+    mxArray *S = mxCreateStructMatrix((mwSize)r, (mwSize)c, 8, fn);
+    ctrl_int k;
+    for (k = 0; k < r * c; ++k) {
+        mxSetField(S, (mwIndex)k, fn[0], mxCreateDoubleScalar(si[k].rise));
+        mxSetField(S, (mwIndex)k, fn[1], mxCreateDoubleScalar(si[k].settle));
+        mxSetField(S, (mwIndex)k, fn[2], mxCreateDoubleScalar(si[k].smin));
+        mxSetField(S, (mwIndex)k, fn[3], mxCreateDoubleScalar(si[k].smax));
+        mxSetField(S, (mwIndex)k, fn[4], mxCreateDoubleScalar(si[k].overshoot));
+        mxSetField(S, (mwIndex)k, fn[5], mxCreateDoubleScalar(si[k].undershoot));
+        mxSetField(S, (mwIndex)k, fn[6], mxCreateDoubleScalar(si[k].peak));
+        mxSetField(S, (mwIndex)k, fn[7], mxCreateDoubleScalar(si[k].tpeak));
+    }
+    return S;
+}
+
 /* Faz0b analysis operations; returns -1000 when op is not one of them */
 static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
                         mxArray **res, ctrl_arena *ar)
@@ -579,6 +604,24 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         *res = dmat(n, n, F);
         return CTRL_OK;
     }
+    if (!strcmp(op, "stepinfo_data")) {
+        /* stepinfo_data(Y, t, yfinal, st, rt, disc) -> 1-by-K struct */
+        ctrl_int ns = (ctrl_int)mxGetM(args[0]), K = (ctrl_int)mxGetN(args[0]), k;
+        const double *Y = dvals(args[0], "y"), *tv = dvals(args[1], "t");
+        const double *yf = dvals(args[2], "yfinal"), *rt = dvals(args[4], "RiseTimeLimits");
+        double *t = ctrl_arena_doubles(ar, ns + 1);
+        ctrl_stepinfo *si = (ctrl_stepinfo *)ctrl_arena_alloc(ar, (size_t)(K + 1) * sizeof(ctrl_stepinfo));
+        if (!t || !si) return CTRL_E_NOMEM;
+        if ((ctrl_int)mxGetNumberOfElements(args[2]) != K || mxGetNumberOfElements(args[4]) != 2 ||
+            (tv && (ctrl_int)mxGetNumberOfElements(args[1]) != ns))
+            return CTRL_E_DIM;
+        for (k = 0; k < ns; ++k) t[k] = tv ? tv[k] : (double)(k + 1);
+        for (k = 0; k < K; ++k)
+            ctrl_stepinfo_data(&si[k], Y + (size_t)ns * k, t, ns, yf[k], scalar(args[3]), rt,
+                               scalar(args[5]) != 0.0);
+        *res = stepinfo_struct(1, K, si);
+        return CTRL_OK;
+    }
     if (!strcmp(op, "expm")) {
         ctrl_int n = (ctrl_int)mxGetM(args[0]);
         double *F = ctrl_arena_doubles(ar, n * n);
@@ -593,7 +636,8 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         strcmp(op, "gram") && strcmp(op, "norm2") && strcmp(op, "c2d") &&
         strcmp(op, "evalfr") && strcmp(op, "tzero") && strcmp(op, "damp") &&
         strcmp(op, "peakgain") && strcmp(op, "explicit") && strcmp(op, "gaincross") &&
-        strcmp(op, "bandwidth") && strcmp(op, "allmargin"))
+        strcmp(op, "bandwidth") && strcmp(op, "allmargin") && strcmp(op, "step") &&
+        strcmp(op, "stepinfo"))
         return -1000;
     if (!strcmp(op, "c2d") && a->kind == 1 && a->s.cls == CTRL_CLS_ZPK &&
         (int)scalar(args[2]) == (int)CTRL_C2D_TUSTIN) {
@@ -777,6 +821,66 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         *res = S;
         return CTRL_OK;
     }
+    if (!strcmp(op, "step")) {
+        /* step(sys, mode, wantx) -> {y, t, x} */
+        ctrl_int nt, ninfo, nx = 0, k;
+        double dt = 0.0, Ts = x.Ts > 0.0 ? x.Ts : 1.0, *y, *xs = NULL, *t;
+        size_t nm = nargs >= 2 ? mxGetNumberOfElements(args[1]) : 0;
+        int wantx = nargs >= 3 && scalar(args[2]) != 0.0;
+        mwSize dims[3];
+        mxArray *c, *Y, *X;
+        if (nm <= 1) {
+            TRY(ctrl_ss_stepgrid(&dt, &nt, &ninfo, &x, nm ? scalar(args[1]) : 0.0, ar));
+        } else {
+            const double *tv = dvals(args[1], "t");
+            dt = tv[1] - tv[0];
+            nt = (ctrl_int)nm;
+            if (tv[0] != 0.0)
+                mexErrMsgIdAndTxt("ctrl:unsupported", "step: the time vector must start at 0");
+            for (k = 1; k < nt; ++k)
+                if (!(fabs(tv[k] - tv[k - 1] - dt) <= 1e-6 * fabs(dt)) || !(dt > 0.0))
+                    mexErrMsgIdAndTxt("ctrl:arg",
+                                      "The time vector must be real, finite, and must contain monotonically increasing and evenly spaced time samples.");
+            if (x.Ts != 0.0 && fabs(dt - Ts) > 1e-4 * Ts)
+                mexErrMsgIdAndTxt("ctrl:arg",
+                                  "For discrete-time models, the time vector must contain multiples of the sample time.");
+        }
+        TRY(ctrl_ss_step_nx(&nx, &x, ar));
+        y = ctrl_arena_doubles(ar, nt * x.ny * x.nu + 1);
+        t = ctrl_arena_doubles(ar, nt + 1);
+        if (wantx) xs = ctrl_arena_doubles(ar, nt * nx * x.nu + 1);
+        if (!y || !t || (wantx && !xs)) return CTRL_E_NOMEM;
+        TRY(ctrl_ss_step(y, xs, &x, dt, nt, ar));
+        if (nm > 1) memcpy(t, dvals(args[1], "t"), (size_t)nt * sizeof(double));
+        else for (k = 0; k < nt; ++k) t[k] = (double)k * dt;
+        dims[0] = (mwSize)nt; dims[1] = (mwSize)x.ny; dims[2] = (mwSize)x.nu;
+        Y = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxREAL);
+        if (nt * x.ny * x.nu > 0) memcpy(mxGetDoubles(Y), y, (size_t)(nt * x.ny * x.nu) * sizeof(double));
+        c = mxCreateCellMatrix(1, 3);
+        mxSetCell(c, 0, Y);
+        mxSetCell(c, 1, dmat(nt, 1, t));
+        if (wantx) {
+            dims[1] = (mwSize)nx;
+            X = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxREAL);
+            if (nt * nx * x.nu > 0) memcpy(mxGetDoubles(X), xs, (size_t)(nt * nx * x.nu) * sizeof(double));
+            mxSetCell(c, 2, X);
+        }
+        *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "stepinfo")) {
+        /* stepinfo(sys, st, rt) -> ny-by-nu struct */
+        double rt[2] = {0.1, 0.9};
+        ctrl_stepinfo *si = (ctrl_stepinfo *)ctrl_arena_alloc(ar, (size_t)(x.ny * x.nu + 1) * sizeof(ctrl_stepinfo));
+        if (!si) return CTRL_E_NOMEM;
+        if (nargs >= 3 && mxGetNumberOfElements(args[2]) == 2) {
+            rt[0] = dvals(args[2], "rt")[0];
+            rt[1] = dvals(args[2], "rt")[1];
+        }
+        TRY(ctrl_ss_stepinfo(si, &x, nargs >= 2 ? scalar(args[1]) : 0.02, rt, ar));
+        *res = stepinfo_struct(x.ny, x.nu, si);
+        return CTRL_OK;
+    }
     if (!strcmp(op, "peakgain")) {
         /* peakgain(sys, tol, band) -> {gpeak, fpeak}; band [] = all */
         double g, f, band[2];
@@ -883,6 +987,10 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         return CTRL_OK;
     }
     if (nargs < 1) mexErrMsgIdAndTxt("ctrl:arg", "missing model argument");
+    if (!strcmp(op, "stepinfo_data")) {
+        if (nargs < 6) mexErrMsgIdAndTxt("ctrl:arg", "stepinfo_data: missing arguments");
+        return run_analysis(op, nargs, args, NULL, res, ar);
+    }
     if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "logm") || !strcmp(op, "pade")) {
         if (nargs < (!strcmp(op, "lqr") ? 6 : (op[0] == 'p' ? 2 : 1)))
             mexErrMsgIdAndTxt("ctrl:arg", "%s: missing arguments", op);

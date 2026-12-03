@@ -18,6 +18,13 @@ function cases = ip_ref_cases_probe()
 %   probe/margin        allmargin rules left open by round 5: the extra
 %                       delay margin entries of discrete loops, roots at
 %                       s = 0, non-square MIMO, bandwidth with zero DC gain
+%   probe/timegrid      step(sys) and stepinfo(sys) on simple structured
+%                       models: MATLAB's automatic time step and horizon
+%                       (scale, gain, mode weights, damping, repeated
+%                       poles, integrators, Tfinal, sample time)
+%   probe/freqgrid      [H, w] = freqresp(sys) and [sv, w] = sigma(sys)
+%                       without a frequency vector on simple models:
+%                       MATLAB's automatic frequency grid
 rng(3106, 'twister');
 L = {};
 L = ip_ref_section(L, 'probe/dss_explicit', @() sec_dss());
@@ -26,6 +33,8 @@ L = ip_ref_section(L, 'probe/minreal_rule', @() sec_minreal());
 L = ip_ref_section(L, 'probe/pade', @() sec_pade());
 L = ip_ref_section(L, 'probe/matched', @() sec_matched());
 L = ip_ref_section(L, 'probe/margin', @() sec_margin());
+L = ip_ref_section(L, 'probe/timegrid', @() sec_timegrid());
+L = ip_ref_section(L, 'probe/freqgrid', @() sec_freqgrid());
 cases = [L{:}];
 end
 
@@ -212,4 +221,129 @@ L{end+1} = ip_ref_eval('probe/margin/mimo33/allmargin', 'allmargin', {0.5 * rss(
 % bandwidth with zero DC gain, getGainCrossover of an improper model
 L{end+1} = ip_ref_eval('probe/margin/bw_dc0', 'bandwidth', {tf([1 0], [1 2])});
 L{end+1} = ip_ref_eval('probe/margin/gc_improper', 'getGainCrossover', {tf([1 2 3], [1 2]), 4});
+end
+
+% ------------------------------------------------------------------------
+function L = sec_timegrid()
+L = {};
+G = timegrid_models();
+for i = 1:size(G, 1)
+    id = ['probe/timegrid/' G{i, 1}];
+    L{end+1} = ip_ref_eval([id '/step'], 'step', {G{i, 2}}, 2);
+    L{end+1} = ip_ref_eval([id '/stepinfo'], 'stepinfo', {G{i, 2}});
+end
+% discrete versions (ZOH) at two sample times
+names = {'fo_a1', 'fo_a10', 'two_r10', 'fast_w0.03', 'fast_w0.3', 'so_z0.1', ...
+         'so_z0.5', 'so_z0.9', 'rep2', 'unst1', 'static2', 'mimo_diag'};
+for Ts = [0.1 1]
+    for i = 1:numel(names)
+        k = find(strcmp(G(:, 1), names{i}), 1);
+        Gd = c2d(G{k, 2}, Ts);
+        id = sprintf('probe/timegrid/%s/Ts%g', names{i}, Ts);
+        L{end+1} = ip_ref_eval([id '/step'], 'step', {Gd}, 2);
+        L{end+1} = ip_ref_eval([id '/stepinfo'], 'stepinfo', {Gd});
+    end
+end
+% discrete first-order models given directly in z
+for p = [0.5 0.9 0.99]
+    Gd = tf(1 - p, [1 -p], 1);
+    id = sprintf('probe/timegrid/zfo_p%g', p);
+    L{end+1} = ip_ref_eval([id '/step'], 'step', {Gd}, 2);
+    L{end+1} = ip_ref_eval([id '/stepinfo'], 'stepinfo', {Gd});
+end
+L{end+1} = ip_ref_eval('probe/timegrid/zint/step', 'step', {tf(1, [1 -1], 1)}, 2);
+% Tfinal given: time step and the point limit
+k1 = find(strcmp(G(:, 1), 'fo_a1'), 1);
+k10 = find(strcmp(G(:, 1), 'fo_a10'), 1);
+kz = find(strcmp(G(:, 1), 'so_z0.1'), 1);
+for Tf = [0.5 10 100 1000]
+    L{end+1} = ip_ref_eval(sprintf('probe/timegrid/fo_a1/Tf%g', Tf), 'step', {G{k1, 2}, Tf}, 2);
+end
+L{end+1} = ip_ref_eval('probe/timegrid/fo_a10/Tf1000', 'step', {G{k10, 2}, 1000}, 2);
+L{end+1} = ip_ref_eval('probe/timegrid/so_z0.1/Tf3', 'step', {G{kz, 2}, 3}, 2);
+L{end+1} = ip_ref_eval('probe/timegrid/fo_a1/Ts0.1/Tf1000', 'step', {c2d(G{k1, 2}, 0.1), 1000}, 2);
+end
+
+function G = timegrid_models()
+G = {};
+% first order: time scale, gain, sign, feedthrough
+for a = [0.1 1 10]
+    G(end+1, :) = {sprintf('fo_a%g', a), tf(a, [1 a])}; %#ok<*AGROW>
+end
+G(end+1, :) = {'fo_k0.01', tf(0.01, [1 1])};
+G(end+1, :) = {'fo_k100', tf(100, [1 1])};
+G(end+1, :) = {'fo_neg', tf(-1, [1 1])};
+G(end+1, :) = {'fo_D', tf([1 2], [1 1])};
+% two real poles with unit DC gain; a fast mode with a varying weight
+for r = [1.5 3 10 100]
+    G(end+1, :) = {sprintf('two_r%g', r), tf(r, conv([1 1], [1 r]))};
+end
+for c = [0.001 0.01 0.03 0.1 0.3 1]
+    G(end+1, :) = {sprintf('fast_w%g', c), tf(1, [1 1]) + c * tf(10, [1 10])};
+end
+% second order, wn = 1
+for z = [0.05 0.1 0.3 0.5 0.6 0.8 0.9]
+    G(end+1, :) = {sprintf('so_z%g', z), tf(1, [1 2*z 1])};
+end
+% repeated and nearly repeated poles
+G(end+1, :) = {'rep2', tf(1, [1 2 1])};
+G(end+1, :) = {'rep3', zpk([], [-1 -1 -1], 1)};
+G(end+1, :) = {'near_rep', zpk([], [-1 -1.001], 1.001)};
+G(end+1, :) = {'near_rep10', zpk([], [-1 -1.1], 1.1)};
+G(end+1, :) = {'jordan', ss([-1 1; 0 -1], [0; 1], [1 0], 0)};
+% integrators, undamped modes, unstable poles
+G(end+1, :) = {'int1', tf(1, [1 0])};
+G(end+1, :) = {'int2', tf(1, [1 0 0])};
+G(end+1, :) = {'int_lag', tf(1, [1 1 0])};
+G(end+1, :) = {'int_fast', tf(10, [1 10 0])};
+G(end+1, :) = {'osc', tf(1, [1 0 1])};
+G(end+1, :) = {'osc_lag', tf(1, conv([1 0 1], [1 1]))};
+G(end+1, :) = {'unst1', tf(1, [1 -1])};
+G(end+1, :) = {'unst0.1', tf(1, [1 -0.1])};
+G(end+1, :) = {'unst_fast', tf(1, conv([1 -1], [1 10]))};
+% static gains
+G(end+1, :) = {'static2', tf(2)};
+G(end+1, :) = {'static0', tf(0)};
+% MIMO: one grid for all channels, weak channel
+G(end+1, :) = {'mimo_diag', blkdiag(tf(1, [1 1]), tf(10, [1 10]))};
+G(end+1, :) = {'mimo_weak', [tf(1, [1 1]); 0.001 * tf(10, [1 10])]};
+end
+
+% ------------------------------------------------------------------------
+function L = sec_freqgrid()
+L = {};
+F = {'fo_a1',      tf(1, [1 1]); ...
+     'fo_a0.01',   tf(0.01, [1 0.01]); ...
+     'fo_a100',    tf(100, [1 100]); ...
+     'so_z0.05',   tf(1, [1 0.1 1]); ...
+     'so_z0.5',    tf(1, [1 1 1]); ...
+     'so_wn100',   tf(1e4, [1 20 1e4]); ...
+     'leadlag',    tf([1 1], [1 100]); ...
+     'two_far',    zpk([], [-0.01 -100], 1); ...
+     'cplx_zero',  tf([1 0.04 4], [1 3 2]); ...
+     'int1',       tf(1, [1 0]); ...
+     'int2',       tf(1, [1 0 0]); ...
+     'int_lag',    tf(1, [1 1 0]); ...
+     'diff',       tf([1 0], [1 1]); ...
+     'improper',   tf([1 1], 1); ...
+     'static',     tf(2); ...
+     'mimo',       blkdiag(tf(1, [1 1]), tf(1, [1 100]))};
+for i = 1:size(F, 1)
+    id = ['probe/freqgrid/' F{i, 1}];
+    L{end+1} = ip_ref_eval([id '/freqresp'], 'freqresp', {F{i, 2}}, 2);
+    L{end+1} = ip_ref_eval([id '/sigma'], 'sigma', {F{i, 2}}, 2);
+end
+names = {'fo_a1', 'fo_a100', 'so_z0.05', 'so_z0.5', 'two_far', 'int1', 'static', 'mimo'};
+for Ts = [0.1 1]
+    for i = 1:numel(names)
+        k = find(strcmp(F(:, 1), names{i}), 1);
+        Gd = c2d(F{k, 2}, Ts);
+        id = sprintf('probe/freqgrid/%s/Ts%g', names{i}, Ts);
+        L{end+1} = ip_ref_eval([id '/freqresp'], 'freqresp', {Gd}, 2);
+        L{end+1} = ip_ref_eval([id '/sigma'], 'sigma', {Gd}, 2);
+    end
+end
+% sigma with a frequency range {wmin, wmax}
+L{end+1} = ip_ref_eval('probe/freqgrid/so_z0.05/range', 'sigma', {F{4, 2}, {0.1, 10}}, 2);
+L{end+1} = ip_ref_eval('probe/freqgrid/fo_a1/range', 'sigma', {F{1, 2}, {1e-3, 1e3}}, 2);
 end

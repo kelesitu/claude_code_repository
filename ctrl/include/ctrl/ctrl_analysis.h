@@ -25,6 +25,9 @@
  *   ctrl_ss_gaincross  getGainCrossover (ctrl_margin.c)
  *   ctrl_ss_bandwidth  bandwidth (ctrl_margin.c)
  *   ctrl_ss_allmargin  allmargin, margin (ctrl_margin.c)
+ *   ctrl_ss_step       step response on a uniform grid (ctrl_time.c)
+ *   ctrl_ss_stepgrid   MATLAB's time grid of step(sys) and step(sys, Tf)
+ *   ctrl_stepinfo_data stepinfo(y, t, yfinal); ctrl_ss_stepinfo stepinfo(sys)
  */
 #ifndef CTRL_ANALYSIS_H
 #define CTRL_ANALYSIS_H
@@ -218,6 +221,41 @@ typedef struct {
 } ctrl_margins;
 
 int ctrl_ss_allmargin(ctrl_margins *m, const ctrl_ss *s, ctrl_int loop, ctrl_arena *ar);
+
+/* Step response at t_k = k dt, k = 0..nt-1 (unit step on each input at
+ * t = 0, zero initial state). Continuous models: exact (ZOH at dt);
+ * discrete: dt is not used (one sample per step). y: nt*ny*nu,
+ * y[k + nt*(i + ny*j)]; x (NULL: not wanted): nt*nx*nu states of the
+ * explicit model, nx from ctrl_ss_step_nx (a descriptor model with a
+ * singular E has its reduced explicit state). CTRL_E_IMPROPER for
+ * improper models. */
+int ctrl_ss_step(double *y, double *x, const ctrl_ss *s, double dt, ctrl_int nt,
+                 ctrl_arena *ar);
+int ctrl_ss_step_nx(ctrl_int *nx, const ctrl_ss *s, ctrl_arena *ar);
+
+/* MATLAB's time grid t = (0:nt-1)*dt of step(sys) (tfinal <= 0) or
+ * step(sys, tfinal); *ninfo is the number of samples stepinfo(sys) uses.
+ * The time step and the Tfinal grid follow MATLAB; the automatic horizon
+ * of stable models is provisional (see ctrl_time.c). */
+int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s,
+                     double tfinal, ctrl_arena *ar);
+
+/* stepinfo characteristics of one response */
+typedef struct {
+    double rise, settle, smin, smax, overshoot, undershoot, peak, tpeak;
+} ctrl_stepinfo;
+
+/* stepinfo(y, t, yfinal, 'SettlingTimeThreshold', st, 'RiseTimeLimits', rt)
+ * for one response of ns samples; discrete != 0: staircase (no
+ * interpolation), as stepinfo(sys) for discrete models. A non-finite
+ * yfinal gives NaN and an infinite peak. */
+void ctrl_stepinfo_data(ctrl_stepinfo *si, const double *y, const double *t, ctrl_int ns,
+                        double yfinal, double st, const double rt[2], int discrete);
+
+/* stepinfo(sys): si[i + ny*j] for each I/O pair; unstable models give NaN
+ * and an infinite peak, as MATLAB. */
+int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double st, const double rt[2],
+                     ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

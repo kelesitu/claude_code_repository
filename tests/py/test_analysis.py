@@ -207,6 +207,7 @@ def main():
     n_checks += check_loop(lib, rng, fails)
     n_checks += check_disc(lib, rng, fails)
     n_checks += check_margin(lib, rng, fails)
+    n_checks += check_time(lib, rng, fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
     for f in fails[:40]:
         print("  FAIL", f)
@@ -852,6 +853,133 @@ def check_margin(lib, rng, fails):
         got = mg.ngm > 0 and mg.wgm[0] == 0.0 and mg.gm[0] == 0.0
         if got != want:
             fails.append(f"allmargin integrators k={k}: w=0 entry {got}")
+    return nc_
+
+class StepInfo(ct.Structure):
+    _fields_ = [(n, ct.c_double) for n in ("rise", "settle", "smin", "smax", "overshoot",
+                                            "undershoot", "peak", "tpeak")]
+
+
+def stepinfo_ref(y, t, yf, st, rt, disc):
+    """stepinfo(y, t, yfinal) as measured from MATLAB (round-5 data)"""
+    nan = float("nan")
+    ip = int(np.argmax(np.abs(y)))
+    r = y / yf
+    out = dict(peak=abs(y[ip]), tpeak=t[ip], overshoot=100 * max(0.0, r.max() - 1),
+               undershoot=-100 * min(0.0, r.min()))
+    e = np.abs(y - yf); tol = st * e.max()
+    k = np.nonzero(e > tol)[0]
+    if len(k) == 0:
+        out["settle"] = t[0]
+    elif k[-1] == len(y) - 1:
+        out["settle"] = nan
+    elif disc:
+        out["settle"] = t[k[-1] + 1]
+    else:
+        k = k[-1]
+        out["settle"] = t[k] + (e[k] - tol) / (e[k] - e[k + 1]) * (t[k + 1] - t[k])
+    dy = yf - y[0]; z = (y - y[0]) * np.sign(dy)
+
+    def cross(lv):
+        i = int(np.nonzero(z >= lv * abs(dy))[0][0])
+        if i == 0 or disc:
+            return t[i], i
+        return t[i - 1] + (lv * abs(dy) - z[i - 1]) / (z[i] - z[i - 1]) * (t[i] - t[i - 1]), i
+    t1, _ = cross(rt[0]); t2, i2 = cross(rt[1])
+    out.update(rise=t2 - t1, smin=y[i2:].min(), smax=y[i2:].max())
+    return out
+
+
+def check_time(lib, rng, fails):
+    """step response against expm / the recursion, the Tfinal grid rule,
+    stepinfo against an independent implementation of the measured rules"""
+    import scipy.linalg as sl
+    L = lib.L
+    nc_ = 0
+    for trial in range(30):
+        Ts = 0.0 if trial % 2 == 0 else 0.2
+        n = 1 + trial % 5
+        p, m = 1 + trial % 2, 1 + (trial // 2) % 2
+        A, B, C, D = rss(rng, n, p, m, Ts)
+        E = None
+        if trial % 6 == 4:
+            E = np.eye(n) + 0.2 * rng.standard_normal((n, n))
+        lib.reset()
+        s = lib.mk(E @ A if E is not None else A, E @ B if E is not None else B, C, D, Ts, E)
+        dt, nt = (0.05 if Ts == 0 else Ts), 60
+        y = arr(nt * p * m); x = arr(nt * n * m)
+        st = L.ctrl_ss_step(ptr(y), ptr(x), ct.byref(s), ct.c_double(dt), ct.c_ssize_t(nt), ct.byref(lib.ar))
+        Y = y.reshape((nt, p, m), order="F"); X = x.reshape((nt, n, m), order="F")
+        Yw = np.zeros_like(Y); Xw = np.zeros_like(X)
+        for k in range(nt):
+            if Ts == 0:
+                tk = k * dt
+                # x(t) = int_0^t e^{A tau} B dtau via the augmented exponential
+                M = np.zeros((n + m, n + m)); M[:n, :n] = A; M[:n, n:] = np.eye(n) @ B
+                Xw[k] = sl.expm(M * tk)[:n, n:]
+            else:
+                Xw[k] = sum(np.linalg.matrix_power(A, i) @ B for i in range(k)) if k else 0 * B
+            Yw[k] = C @ Xw[k] + D
+        ok = st == 0
+        ok &= check(f"step y Ts={Ts}", Y, Yw, 1e-10, fails)
+        ok &= check(f"step x Ts={Ts}", X, Xw, 1e-10, fails)
+        nc_ += 2
+        # Tfinal grid (continuous): dt = Tf/round(Tf/min(Tf/100, ln(100)/(50 max|Re p|)))
+        dtg, ntg, ni = ct.c_double(), ct.c_ssize_t(), ct.c_ssize_t()
+        Tf = 3.0
+        assert L.ctrl_ss_stepgrid(ct.byref(dtg), ct.byref(ntg), ct.byref(ni), ct.byref(s),
+                                  ct.c_double(Tf), ct.byref(lib.ar)) == 0
+        if Ts == 0:
+            lam, V = np.linalg.eig(A); W = np.linalg.inv(V)
+            res = np.abs(C @ V).max(0) * np.abs(W @ B).max(1) / np.abs(lam)
+            sig = np.abs(lam.real)[res >= 0.1 * res.max()].max()
+            d0 = min(Tf / 100, np.log(100) / (50 * sig)); k = round(Tf / d0)
+            want = (Tf / k, k + 1)
+        else:
+            want = (Ts, int(np.floor(Tf / Ts + 1e-9)) + 1)
+        if abs(dtg.value - want[0]) > 1e-12 or ntg.value != want[1]:
+            fails.append(f"stepgrid Tf Ts={Ts}: {dtg.value} {ntg.value} vs {want}")
+        nc_ += 1
+        # stepinfo of the system (stable models): same rules on the C grid
+        si = (StepInfo * (p * m))()
+        rt = (ct.c_double * 2)(0.1, 0.9)
+        assert L.ctrl_ss_stepinfo(si, ct.byref(s), ct.c_double(0.02), rt, ct.byref(lib.ar)) == 0
+        assert L.ctrl_ss_stepgrid(ct.byref(dtg), ct.byref(ntg), ct.byref(ni), ct.byref(s),
+                                  ct.c_double(0.0), ct.byref(lib.ar)) == 0
+        N = ni.value
+        y = arr(N * p * m)
+        assert L.ctrl_ss_step(ptr(y), None, ct.byref(s), ct.c_double(dtg.value), ct.c_ssize_t(N), ct.byref(lib.ar)) == 0
+        Y = y.reshape((N, p, m), order="F")
+        tt = np.arange(N) * dtg.value
+        yf = (D - C @ np.linalg.solve(A, B)) if Ts == 0 else (D + C @ np.linalg.solve(np.eye(n) - A, B))
+        for j in range(m):
+            for i in range(p):
+                ref = stepinfo_ref(Y[:, i, j], tt, yf[i, j], 0.02, (0.1, 0.9), Ts != 0)
+                got = si[i + p * j]
+                for f in ref:
+                    a, b = getattr(got, f), ref[f]
+                    if not ((np.isnan(a) and np.isnan(b)) or abs(a - b) <= 1e-9 * max(1, abs(b))):
+                        fails.append(f"stepinfo {f} trial {trial}: {a} vs {b}")
+                nc_ += 1
+    # data form, with options
+    for trial in range(20):
+        t = np.linspace(0, 8, 400 + trial)
+        z, wn = 0.1 + 0.08 * trial, 1 + 0.2 * trial
+        wd = wn * np.sqrt(max(1 - z * z, 1e-9))
+        y = 1.3 * (1 - np.exp(-z * wn * t) * (np.cos(wd * t) + z * wn / wd * np.sin(wd * t)))
+        y = y + 0.2 * (trial % 3)
+        yf = 1.3 + 0.2 * (trial % 3)
+        st_, rt_ = (0.02, (0.1, 0.9)) if trial % 2 else (0.05, (0.05, 0.95))
+        si = StepInfo()
+        L.ctrl_stepinfo_data(ct.byref(si), ptr(np.asfortranarray(y)), ptr(np.asfortranarray(t)),
+                             ct.c_ssize_t(len(t)), ct.c_double(yf), ct.c_double(st_),
+                             (ct.c_double * 2)(*rt_), ct.c_int(0))
+        ref = stepinfo_ref(y, t, yf, st_, rt_, False)
+        for f in ref:
+            a, b = getattr(si, f), ref[f]
+            if not ((np.isnan(a) and np.isnan(b)) or abs(a - b) <= 1e-9 * max(1, abs(b))):
+                fails.append(f"stepinfo_data {f} trial {trial}: {a} vs {b}")
+        nc_ += 1
     return nc_
 
 

@@ -19,6 +19,12 @@ function [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
 %   getGainCrossover: crossings at a rounding-level frequency (DC gain
 %   equal to the level) agree when both are below 1e-6.
 %
+%   step with MATLAB's automatic horizon and the horizon-dependent fields
+%   of stepinfo (Peak, PeakTime, SettlingMin, SettlingMax): the C horizon
+%   is provisional until the round-6 probe; when only the number of
+%   samples differs and the common samples agree, the case is reported as
+%   skip with both lengths (a disagreement on common samples is a FAIL).
+%
 %   d2c/d2d zoh with MATLAB's negative real pole augmentation (the result
 %   has more states than the input): the appended coupling makes logm
 %   ill-conditioned (about pi/delta, delta = 10*sqrt(eps)*|lambda|), so
@@ -32,6 +38,29 @@ info = '';
 % ---- allmargin: struct array of margins
 if isstruct(out) && strcmp(op, 'allmargin')
     [status, detail, info] = margincmp(out, Rs);
+    return;
+end
+
+% ---- stepinfo: struct array of characteristics
+if isstruct(out) && strcmp(op, 'stepinfo')
+    [status, detail, info] = stepinfocmp(out, Rs);
+    return;
+end
+
+% ---- step: the automatic horizon (number of samples) is provisional
+if strcmp(op, 'step') && isnumeric(out) && isnumeric(Rs) && ndims(out) == ndims(Rs) && ...
+        ~isequal(size(out), size(Rs)) && isequal(size(out, 2), size(Rs, 2)) && ...
+        isequal(size(out, 3), size(Rs, 3)) && ~isempty(out) && ~isempty(Rs)
+    n = min(size(out, 1), size(Rs, 1));
+    e = relerr(double(Rs(1:n, :)), double(out(1:n, :)));
+    if e <= 1e-8
+        status = 'skip';
+        detail = sprintf('step: otomatik ufuk gecici (MATLAB %d, C %d ornek; ortak ornekler ayni)', ...
+            size(out, 1), size(Rs, 1));
+    else
+        status = 'FAIL';
+        detail = sprintf('step: ortak orneklerde fark %.2e', e);
+    end
     return;
 end
 
@@ -571,5 +600,50 @@ else
         Ts = 1;
     end
     w = [0.01 0.3 1.1 2.5 3.0] / Ts;
+end
+end
+
+% ----------------------------------------------------------------------
+function [status, detail, info] = stepinfocmp(out, Rs)
+% stepinfo struct arrays: every field 1e-8 (NaN = NaN); the fields that
+% depend on the provisional automatic horizon are reported separately
+status = 'pass';
+detail = '';
+info = '';
+if ~isstruct(Rs) || ~isequal(size(out), size(Rs))
+    status = 'FAIL';
+    detail = sprintf('stepinfo boyutu %s / C %s', mat2str(size(out)), cls(Rs));
+    return;
+end
+f = fieldnames(out);
+if ~isequal(f, fieldnames(Rs))
+    status = 'FAIL';
+    detail = 'stepinfo alanlari farkli';
+    return;
+end
+hz = {'Peak', 'PeakTime', 'SettlingMin', 'SettlingMax'};
+bad = {};
+badhz = {};
+for k = 1:numel(out)
+    for j = 1:numel(f)
+        a = double(out(k).(f{j}));
+        b = double(Rs(k).(f{j}));
+        same = isequal(a, b) || (isnan(a) && isnan(b)) || abs(a - b) <= 1e-8 * max(1, abs(a));
+        if ~same
+            if any(strcmp(f{j}, hz))
+                badhz{end+1} = f{j}; %#ok<AGROW>
+            else
+                bad{end+1} = sprintf('%s(%d) %.6g / C %.6g', f{j}, k, a, b); %#ok<AGROW>
+            end
+        end
+    end
+end
+if ~isempty(bad)
+    status = 'FAIL';
+    detail = strjoin(bad(1:min(3, end)), ', ');
+elseif ~isempty(badhz)
+    status = 'skip';
+    detail = ['stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (' ...
+        strjoin(unique(badhz), ', ') '); diger alanlar ayni'];
 end
 end

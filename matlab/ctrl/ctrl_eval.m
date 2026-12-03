@@ -37,7 +37,8 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'pole', 'isstable', 'dcgain', 'evalfr', 'sigma', 'norm', 'gram', 'ctrb', 'obsv', ...
     'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite', 'getPeakGain', ...
     'tzero', 'zero', 'damp', 'setValue', 'getLoopTransfer', 'getIOTransfer', ...
-    'getSensitivity', 'getCompSensitivity', 'c2d', 'd2c', 'd2d'};
+    'getSensitivity', 'getCompSensitivity', 'c2d', 'd2c', 'd2d', 'freqresp', 'step', ...
+    'stepinfo'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -712,6 +713,30 @@ switch op
         Rs = ctrl_mex('freqresp', p, w);
         info.out = {w(:)};
 
+    case 'step'
+        % [y, t, x] = step(sys), step(sys, Tfinal), step(sys, t); y is
+        % nt-by-ny-by-nu, t a column, x nt-by-nx-by-nu (ss models)
+        if numel(a) > 2 || (numel(a) == 2 && ~isnumeric(a{2})) || isnumeric(a{1})
+            error('ctrl:unsupported', 'step: only step(sys), step(sys, Tfinal) and step(sys, t)');
+        end
+        if nout >= 3 && ~isa(a{1}, 'ss')
+            error('ctrl:unsupported', 'step: the state trajectory needs an ss model');
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        if islftlike(a{1})
+            p = ctrl_mex('getValue', p);
+        end
+        mode = [];
+        if numel(a) == 2
+            mode = double(a{2}(:));
+        end
+        c = ctrl_mex('step', p, mode, double(nout >= 3));
+        Rs = c{1};
+        info.out = c(2:3);
+
+    case 'stepinfo'
+        Rs = stepinfo_eval(a, reg);
+
     case 'sigma'
         if numel(a) < 2 || ~isnumeric(a{2}) || numel(a) > 3
             error('ctrl:unsupported', 'sigma: only sigma(sys, w[, type]) with a frequency vector');
@@ -1311,5 +1336,71 @@ switch op
             Ts = a{4};
         end
         s = struct('cls', 'zpk', 'z', {z}, 'p', {p}, 'k', double(k), 'Ts', Ts);
+end
+end
+
+% ------------------------------------------------------------------------
+function S = stepinfo_eval(a, reg)
+% stepinfo(sys, opts...) and stepinfo(y[, t[, yfinal]], opts...);
+% opts: 'SettlingTimeThreshold', st, 'RiseTimeLimits', [lo hi]
+k = find(cellfun(@ischar, a), 1);
+if isempty(k)
+    k = numel(a) + 1;
+end
+pos = a(1:k-1);
+opt = a(k:end);
+st = 0.02;
+rt = [0.1 0.9];
+if mod(numel(opt), 2) ~= 0
+    error('ctrl:unsupported', 'stepinfo: options come in name/value pairs');
+end
+for i = 1:2:numel(opt)
+    nm = lower(opt{i});
+    v = double(opt{i+1});
+    if strncmp(nm, 'settlingtimethreshold', max(numel(nm), 2)) && numel(nm) >= 2
+        st = v;
+    elseif strncmp(nm, 'risetimelimits', max(numel(nm), 2)) && numel(nm) >= 2
+        rt = v(:)';
+    else
+        error('ctrl:unsupported', 'stepinfo: unknown option ''%s''', opt{i});
+    end
+end
+if isnumeric(pos{1})
+    % data form: y ns-by-... ; t ([] = 1:ns); yfinal (default y(end,:))
+    y = double(pos{1});
+    sz = size(y);
+    ns = sz(1);
+    Y = reshape(y, ns, []);
+    if numel(sz) == 2
+        osz = [sz(2) 1];
+    else
+        osz = sz(2:end);
+    end
+    t = [];
+    if numel(pos) >= 2
+        t = double(pos{2}(:));
+    end
+    if numel(pos) >= 3 && ~isempty(pos{3})
+        yf = double(pos{3}(:)');
+    else
+        yf = Y(end, :);
+    end
+    if numel(yf) == 1 && size(Y, 2) > 1
+        yf = repmat(yf, 1, size(Y, 2));
+    end
+    S = ctrl_mex('stepinfo_data', Y, t, yf, st, rt, 0);
+    S = reshape(S, osz);
+    if isvector(y) && size(y, 1) == 1      % a row vector is one response
+        S = ctrl_mex('stepinfo_data', y(:), t, y(end), st, rt, 0);
+    end
+else
+    if numel(pos) > 1
+        error('ctrl:unsupported', 'stepinfo: only stepinfo(sys, options)');
+    end
+    [p, ~] = ctrl_pack(pos{1}, reg);
+    if islftlike(pos{1})
+        p = ctrl_mex('getValue', p);
+    end
+    S = ctrl_mex('stepinfo', p, st, rt);
 end
 end
