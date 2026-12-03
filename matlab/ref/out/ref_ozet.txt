@@ -16,3 +16,4 @@ time       toplam  196 | basarili  196 | MATLAB hatasi   0 | betik hatasi   0
 disc       toplam  281 | basarili  239 | MATLAB hatasi  42 | betik hatasi   0
 loop       toplam  108 | basarili  100 | MATLAB hatasi   8 | betik hatasi   0
 probe      toplam  659 | basarili  658 | MATLAB hatasi   1 | betik hatasi   0
+probe2     toplam  325 | basarili  325 | MATLAB hatasi   0 | betik hatasi   0
