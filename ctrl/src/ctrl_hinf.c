@@ -146,69 +146,77 @@ static int ham_imag(double *wl, ctrl_int *nw, const ctrl_ss *s, double g, ctrl_a
     return CTRL_OK;
 }
 
-/* continuous explicit equivalent of s (bilinear map for discrete models);
- * *onaxis = 1 and *wax = its frequency if a pole lies on the stability
- * boundary */
+static double map_back(double wc, double Ts)
+{
+    double ts = Ts > 0.0 ? Ts : 1.0;
+    if (Ts == 0.0) return wc;
+    if (wc == HUGE_VAL) return 3.141592653589793 / ts;
+    return 2.0 * atan(wc) / ts;
+}
+
+/* continuous explicit equivalent of s. Continuous descriptor models are
+ * made explicit (ctrl_ss_explicit; CTRL_E_IMPROPER for improper models).
+ * Discrete models use the bilinear map z = (1 + s)/(1 - s) on the pencil,
+ * which also covers a singular E (z = Inf maps to s = 1):
+ *   F = A + E, Ac = F\(A - E), Bc = sqrt2 F\B, Cc = sqrt2 C F^-1 E,
+ *   Dc = D - C F\B.
+ * *onaxis = 1 if a pole lies on the stability boundary (wax: the lowest
+ * such continuous frequency; F singular: a pole at z = -1, wax = Inf). */
 static int to_continuous(ctrl_ss *c, int *onaxis, double *wax, const ctrl_ss *s,
                          ctrl_arena *ar)
 {
-    ctrl_int n = s->nx, m = s->nu, p = s->ny, i;
-    double *W, *AB;
+    ctrl_int n = s->nx, m = s->nu, p = s->ny, i, j;
     ctrl_cplx *pl;
     int st;
     *c = *s;
     *onaxis = 0;
     *wax = 0.0;
-    if (n == 0) return CTRL_OK;
-    if (s->E) {
-        W = ctrl_arena_doubles(ar, n * n);
-        AB = ctrl_arena_doubles(ar, n * (n + m) + 1);
-        if (!W || !AB) return CTRL_E_NOMEM;
-        memcpy(W, s->E, (size_t)(n * n) * sizeof(double));
-        ctrl__mcopy(n, n, s->A, n, AB, n);
-        if (m > 0) ctrl__mcopy(n, m, s->B, n, AB + n * n, n);
-        st = ctrl__solve(n, n + m, W, n, AB, n, ar);
-        if (st == CTRL_E_SINGULAR) return CTRL_E_NOTIMPL;
-        if (st) return st;
-        c->A = AB; c->B = AB + n * n; c->E = NULL;
-    }
-    if (s->Ts != 0.0) {
-        /* Ac = (A+I)\(A-I), Bc = sqrt2 (A+I)\B, Cc = sqrt2 C (A+I)^-1,
-         * Dc = D - C (A+I)\B */
+    if (n == 0) { c->E = NULL; return CTRL_OK; }
+    if (s->Ts == 0.0) {
+        CTRL_TRY(ctrl_ss_explicit(c, s, ar));
+        n = c->nx;
+    } else {
         double *F = ctrl_arena_doubles(ar, n * n), *X = ctrl_arena_doubles(ar, n * (n + m) + 1);
-        double *Ct = ctrl_arena_doubles(ar, n * p + 1), *F2 = ctrl_arena_doubles(ar, n * n);
+        double *Ct = ctrl_arena_doubles(ar, n * p + 1), *Ft = ctrl_arena_doubles(ar, n * n);
         double *Ac = ctrl_arena_doubles(ar, n * n), *Bc = ctrl_arena_doubles(ar, n * m + 1);
         double *Cc = ctrl_arena_doubles(ar, p * n + 1), *Dc = ctrl_arena_doubles(ar, p * m + 1);
         double r2 = sqrt(2.0);
-        ctrl_int j;
-        if (!F || !X || !Ct || !F2 || !Ac || !Bc || !Cc || !Dc) return CTRL_E_NOMEM;
-        for (i = 0; i < n * n; ++i) F[i] = c->A[i];
-        for (i = 0; i < n; ++i) F[i + i * n] += 1.0;
-        memcpy(F2, F, (size_t)(n * n) * sizeof(double));
-        ctrl__mcopy(n, n, c->A, n, X, n);
-        for (i = 0; i < n; ++i) X[i + i * n] -= 1.0;
-        if (m > 0) ctrl__mcopy(n, m, c->B, n, X + n * n, n);
+        if (!F || !X || !Ct || !Ft || !Ac || !Bc || !Cc || !Dc) return CTRL_E_NOMEM;
+        for (j = 0; j < n; ++j)
+            for (i = 0; i < n; ++i) {
+                double e = s->E ? s->E[i + j * n] : (i == j ? 1.0 : 0.0);
+                F[i + j * n] = s->A[i + j * n] + e;
+                Ft[j + i * n] = F[i + j * n];
+                X[i + j * n] = s->A[i + j * n] - e;
+            }
+        if (m > 0) ctrl__mcopy(n, m, s->B, n, X + n * n, n);
         st = ctrl__solve(n, n + m, F, n, X, n, ar);
         if (st == CTRL_E_SINGULAR) { *onaxis = 1; *wax = HUGE_VAL; return CTRL_OK; }   /* z = -1 */
         if (st) return st;
-        /* Cc' = sqrt2 (A+I)' \ C' */
+        /* (C F^-1)' = F' \ C' */
         for (j = 0; j < p; ++j)
-            for (i = 0; i < n; ++i) Ct[i + j * n] = c->C[j + i * p];
-        for (j = 0; j < n; ++j)
-            for (i = 0; i < n; ++i) F[i + j * n] = F2[j + i * n];
+            for (i = 0; i < n; ++i) Ct[i + j * n] = s->C[j + i * p];
         if (p > 0) {
-            st = ctrl__solve(n, p, F, n, Ct, n, ar);
+            st = ctrl__solve(n, p, Ft, n, Ct, n, ar);
             if (st) return st;
         }
+        /* Cc = sqrt2 (C F^-1) E */
+        for (j = 0; j < n; ++j)
+            for (i = 0; i < p; ++i) {
+                ctrl_int q;
+                double v = 0.0;
+                if (!s->E) v = Ct[j + i * n];
+                else for (q = 0; q < n; ++q) v += Ct[q + i * n] * s->E[q + j * n];
+                Cc[i + j * p] = r2 * v;
+            }
         memcpy(Ac, X, (size_t)(n * n) * sizeof(double));
         for (i = 0; i < n * m; ++i) Bc[i] = r2 * X[n * n + i];
-        for (j = 0; j < n; ++j)
-            for (i = 0; i < p; ++i) Cc[i + j * p] = r2 * Ct[j + i * n];
-        memcpy(Dc, c->D, (size_t)(p * m) * sizeof(double));
+        memcpy(Dc, s->D, (size_t)(p * m) * sizeof(double));
         if (p > 0 && m > 0)
-            ctrl__gemm("N", "N", p, m, n, -1.0, c->C, p, X + n * n, n, 1.0, Dc, p);
-        c->A = Ac; c->B = Bc; c->C = Cc; c->D = Dc; c->Ts = 0.0;
+            ctrl__gemm("N", "N", p, m, n, -1.0, s->C, p, X + n * n, n, 1.0, Dc, p);
+        c->A = Ac; c->B = Bc; c->C = Cc; c->D = Dc; c->E = NULL; c->Ts = 0.0;
     }
+    if (n == 0) return CTRL_OK;
     pl = ctrl_arena_cplx(ar, n);
     if (!pl) return CTRL_E_NOMEM;
     CTRL_TRY(ctrl__eig(c->A, n, pl, ar));
@@ -223,13 +231,43 @@ static int to_continuous(ctrl_ss *c, int *onaxis, double *wax, const ctrl_ss *s,
     return CTRL_OK;
 }
 
-static double map_back(double wc, double Ts)
+/* MATLAB evaluates the response at the frequencies of poles on the
+ * stability boundary: the result is Inf or a huge rounding-level value.
+ * gain at the original model's frequency wd (rad/s; discrete: rad/s with Ts) */
+static int onaxis_peak(double *gpk, double *fpk, const ctrl_ss *s, const ctrl_ss *c,
+                       double lo, double hi, ctrl_arena *ar)
 {
-    double ts = Ts > 0.0 ? Ts : 1.0;
-    if (Ts == 0.0) return wc;
-    if (wc == HUGE_VAL) return 3.141592653589793 / ts;
-    return 2.0 * atan(wc) / ts;
+    ctrl_int n = c->nx, ns = s->ny < s->nu ? s->ny : s->nu, i;
+    ctrl_cplx *pl;
+    double *sv, best = -1.0, wb = 0.0;
+    size_t mark = ctrl_arena_mark(ar);
+    int st;
+    pl = ctrl_arena_cplx(ar, n + 1);
+    sv = ctrl_arena_doubles(ar, ns + 1);
+    if (!pl || !sv) FAIL(CTRL_E_NOMEM);
+    st = ctrl__eig(c->A, n, pl, ar);
+    if (st) FAIL(st);
+    for (i = 0; i < n; ++i) {
+        double mag = hypot(pl[i].re, pl[i].im), w, wd, g;
+        if (!(fabs(pl[i].re) <= 1e-12 * (1.0 + mag)) || pl[i].im < 0.0) continue;
+        w = fabs(pl[i].im);
+        if (w < lo || w > hi) continue;
+        wd = map_back(w, s->Ts);
+        if (ns == 0) {
+            g = 0.0;
+        } else {
+            st = ctrl_ss_sigma(sv, s, 1, &wd, 0, ar);
+            if (st) FAIL(st);
+            g = sv[0];
+        }
+        if (g > best) { best = g; wb = wd; }
+    }
+    *gpk = best < 0.0 ? HUGE_VAL : best;
+    *fpk = wb;
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
 }
+
 
 int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
                      const double *band, ctrl_arena *ar)
@@ -243,6 +281,12 @@ int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
     if (tol <= 0.0 || !(tol == tol)) tol = 1e-2;
     if (tol > 1e-6) tol = 1e-6;           /* polished below anyway */
     st = to_continuous(&c, &onaxis, &wax, s, ar);
+    if (st == CTRL_E_IMPROPER) {             /* continuous improper: Inf at Inf */
+        *gpk = HUGE_VAL;
+        *fpk = HUGE_VAL;
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
     if (st) FAIL(st);
     if (band) {
         lo = band[0]; hi = band[1];
@@ -254,11 +298,31 @@ int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
         if (lo < 0.0) lo = 0.0;
         if (hi < lo) FAIL(CTRL_E_ARG);
     }
-    if (onaxis && wax >= lo && wax <= hi) {
+    if (onaxis && wax == HUGE_VAL && hi == HUGE_VAL) {   /* discrete pole at z = -1 */
+        double wd = map_back(HUGE_VAL, s->Ts), *sv;
+        ctrl_int ns = s->ny < s->nu ? s->ny : s->nu;
+        sv = ctrl_arena_doubles(ar, ns + 1);
+        if (!sv) FAIL(CTRL_E_NOMEM);
         *gpk = HUGE_VAL;
-        *fpk = map_back(wax, s->Ts);
+        if (ns > 0) {
+            st = ctrl_ss_sigma(sv, s, 1, &wd, 0, ar);
+            if (st) FAIL(st);
+            *gpk = sv[0];
+        }
+        *fpk = wd;
         ctrl_arena_release(ar, mark);
         return CTRL_OK;
+    }
+    if (onaxis && wax != HUGE_VAL) {
+        double g0 = 0.0, f0 = 0.0;
+        st = onaxis_peak(&g0, &f0, s, &c, lo, hi, ar);
+        if (st) FAIL(st);
+        if (f0 >= 0.0 && g0 >= 0.0 && (wax >= lo && wax <= hi)) {
+            *gpk = g0;
+            *fpk = f0;
+            ctrl_arena_release(ar, mark);
+            return CTRL_OK;
+        }
     }
     n = c.nx;
     wl = ctrl_arena_doubles(ar, 2 * n + 8);

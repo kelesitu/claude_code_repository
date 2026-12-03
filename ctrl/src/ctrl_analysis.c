@@ -58,27 +58,12 @@ static double norm1(ctrl_int n, const double *A)
     return best;
 }
 
-/* explicit form of a descriptor model: A <- E\A, B <- E\B (new arrays in
- * the arena; *x shares C, D with s). Explicit models are shared. */
+/* explicit form of a descriptor model (ctrl_ss_explicit: E\A for an
+ * invertible E, elimination of the nondynamic part for a singular E);
+ * explicit models are shared. */
 static int make_explicit(ctrl_ss *x, const ctrl_ss *s, ctrl_arena *ar)
 {
-    ctrl_int n = s->nx, m = s->nu;
-    double *W, *AB;
-    int st;
-    *x = *s;
-    if (!s->E || n == 0) { x->E = NULL; return CTRL_OK; }
-    W = ctrl_arena_doubles(ar, n * n);
-    AB = ctrl_arena_doubles(ar, n * (n + m));
-    if (!W || !AB) return CTRL_E_NOMEM;
-    memcpy(W, s->E, (size_t)(n * n) * sizeof(double));
-    ctrl__mcopy(n, n, s->A, n, AB, n);
-    if (m > 0) ctrl__mcopy(n, m, s->B, n, AB + n * n, n);
-    st = ctrl__solve(n, n + m, W, n, AB, n, ar);
-    if (st) return st;
-    x->A = AB;
-    x->B = AB + n * n;
-    x->E = NULL;
-    return CTRL_OK;
+    return ctrl_ss_explicit(x, s, ar);
 }
 
 /* real Schur form A = U T U' (dgees, no ordering). T, U n-by-n (T holds A
@@ -209,6 +194,7 @@ int ctrl_ss_ctrb(double *Co, const ctrl_ss *s, ctrl_arena *ar)
     if (n == 0 || m == 0) return CTRL_OK;
     st = make_explicit(&x, s, ar);
     if (st) FAIL(st);
+    if (x.nx != n) FAIL(CTRL_E_DIM);          /* singular E: reduce first */
     ctrl__mcopy(n, m, x.B, n, Co, n);
     for (k = 1; k < n; ++k)
         ctrl__gemm("N", "N", n, m, n, 1.0, x.A, n, Co + (k - 1) * n * m, n, 0.0,
@@ -228,6 +214,7 @@ int ctrl_ss_obsv(double *Ob, const ctrl_ss *s, ctrl_arena *ar)
     if (n == 0 || p == 0) return CTRL_OK;
     st = make_explicit(&x, s, ar);
     if (st) FAIL(st);
+    if (x.nx != n) FAIL(CTRL_E_DIM);          /* singular E: reduce first */
     ALLOC_D(blk, p * n);
     ALLOC_D(nxt, p * n);
     ctrl__mcopy(p, n, x.C, p, blk, p);
@@ -497,6 +484,7 @@ int ctrl_ss_gram(double *W, const ctrl_ss *s, int type, ctrl_arena *ar)
     if (n == 0) return CTRL_OK;
     st = make_explicit(&x, s, ar);
     if (st) FAIL(st);
+    if (x.nx != n) FAIL(CTRL_E_DIM);          /* singular E: reduce first */
     st = ctrl_ss_isstable(&stable, &x, ar);
     if (st) FAIL(st);
     if (!stable) FAIL(CTRL_E_ARG);
@@ -527,19 +515,20 @@ int ctrl_ss_gram(double *W, const ctrl_ss *s, int type, ctrl_arena *ar)
 int ctrl_ss_norm2(double *nrm, const ctrl_ss *s, ctrl_arena *ar)
 {
     ctrl_ss x;
-    ctrl_int n = s->nx, p = s->ny, m = s->nu, i, j;
+    ctrl_int n, p = s->ny, m = s->nu, i, j;
     double *Wc, *CW, tr = 0.0;
     int st, stable;
     size_t mark = ctrl_arena_mark(ar);
     *nrm = 0.0;
     st = make_explicit(&x, s, ar);
-    if (st == CTRL_E_SINGULAR) { *nrm = HUGE_VAL; return CTRL_OK; }   /* improper */
-    if (st) FAIL(st);
+    if (st == CTRL_E_IMPROPER && s->Ts == 0.0) { *nrm = HUGE_VAL; FAIL(CTRL_OK); }
+    if (st) FAIL(st);                /* discrete improper: MATLAB error norm3 */
+    n = x.nx;
     if (s->Ts == 0.0) {
         for (i = 0; i < p * m; ++i)
-            if (s->D[i] != 0.0) { *nrm = HUGE_VAL; ctrl_arena_release(ar, mark); return CTRL_OK; }
+            if (x.D[i] != 0.0) { *nrm = HUGE_VAL; ctrl_arena_release(ar, mark); return CTRL_OK; }
     } else {
-        for (i = 0; i < p * m; ++i) tr += s->D[i] * s->D[i];
+        for (i = 0; i < p * m; ++i) tr += x.D[i] * x.D[i];
     }
     if (n > 0 && p > 0 && m > 0) {
         st = ctrl_ss_isstable(&stable, &x, ar);
@@ -811,6 +800,119 @@ int ctrl_expm(double *F, ctrl_int n, const double *A, ctrl_arena *ar)
  * c2d
  * ==================================================================== */
 
+/* Tustin for a descriptor model (MATLAB keeps the E matrix):
+ * Ed = E - A/c, Ad = E + A/c, Bd = (2/c) E Ed^-1 B, Cd = C,
+ * Dd = D + C (cE - A)^-1 B = D + (1/c) C Ed^-1 B */
+static int c2d_tustin_dss(ctrl_ss *out, const ctrl_ss *s, double Ts, double prewarp,
+                          ctrl_arena *ar)
+{
+    ctrl_int n = s->nx, m = s->nu, p = s->ny, i;
+    double c = (prewarp > 0.0) ? prewarp / tan(prewarp * Ts / 2.0) : 2.0 / Ts;
+    double *Ed, *X;
+    size_t mark;
+    int st;
+    st = ctrl_ss_alloc_e(out, n, p, m, Ts, 1, ar);
+    if (st) return st;
+    mark = ctrl_arena_mark(ar);
+    ALLOC_D(Ed, n * n);
+    ALLOC_D(X, n * m + 1);
+    for (i = 0; i < n * n; ++i) {
+        Ed[i] = s->E[i] - s->A[i] / c;
+        out->E[i] = Ed[i];
+        out->A[i] = s->E[i] + s->A[i] / c;
+    }
+    ctrl__mcopy(n, m, s->B, n, X, n);
+    st = ctrl__solve(n, m, Ed, n, X, n, ar);         /* X = Ed^-1 B */
+    if (st) FAIL(st);
+    if (m > 0) ctrl__gemm("N", "N", n, m, n, 2.0 / c, s->E, n, X, n, 0.0, out->B, n);
+    memcpy(out->C, s->C, (size_t)(p * n) * sizeof(double));
+    memcpy(out->D, s->D, (size_t)(p * m) * sizeof(double));
+    if (p > 0 && m > 0) ctrl__gemm("N", "N", p, m, n, 1.0 / c, s->C, p, X, n, 1.0, out->D, p);
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* (c + v)/(c - v) for complex v; *inf = 1 when v == c */
+static ctrl_cplx bilin(double c, ctrl_cplx v, int *inf)
+{
+    ctrl_cplx r;
+    double nr = c + v.re, ni = v.im, dr = c - v.re, di = -v.im, q;
+    *inf = (dr == 0.0 && di == 0.0);
+    if (*inf) { r.re = r.im = 0.0; return r; }
+    if (fabs(dr) >= fabs(di)) {
+        double t = di / dr;
+        q = dr + di * t;
+        r.re = (nr + ni * t) / q;
+        r.im = (ni - nr * t) / q;
+    } else {
+        double t = dr / di;
+        q = di + dr * t;
+        r.re = (nr * t + ni) / q;
+        r.im = (ni * t - nr) / q;
+    }
+    return r;
+}
+
+int ctrl_zpk_c2d_tustin(ctrl_zpk *out, const ctrl_zpk *h, double Ts, double prewarp,
+                        ctrl_arena *ar)
+{
+    ctrl_int ne = h->ny * h->nu, e, i, tz = 0, tp = 0, oz = 0, op = 0;
+    ctrl_int *nz, *np;
+    ctrl_cplx *z, *p;
+    double *k, c;
+    size_t mark;
+    int st;
+    if (h->Ts != 0.0 || !(Ts > 0.0)) return CTRL_E_TS;
+    c = (prewarp > 0.0) ? prewarp / tan(prewarp * Ts / 2.0) : 2.0 / Ts;
+    for (e = 0; e < ne; ++e) {
+        ctrl_int d = h->np[e] - h->nz[e];
+        tz += h->nz[e] + (d > 0 ? d : 0);
+        tp += h->np[e] + (d < 0 ? -d : 0);
+    }
+    mark = ctrl_arena_mark(ar);
+    nz = ctrl_arena_ints(ar, ne + 1);
+    np = ctrl_arena_ints(ar, ne + 1);
+    z = ctrl_arena_cplx(ar, tz + 1);
+    p = ctrl_arena_cplx(ar, tp + 1);
+    k = ctrl_arena_doubles(ar, ne + 1);
+    if (!nz || !np || !z || !p || !k) FAIL(CTRL_E_NOMEM);
+    for (e = 0; e < ne; ++e) {
+        const ctrl_cplx *ze = h->z + h->zoff[e], *pe = h->p + h->poff[e];
+        double gr = h->k[e], gi = 0.0, t;
+        ctrl_int d = h->np[e] - h->nz[e], z0 = oz, p0 = op;
+        int inf;
+        /* gain: k prod(c - z_i) / prod(c - p_j); a zero (pole) at s = c
+         * maps to infinity and contributes -2c instead */
+        for (i = 0; i < h->nz[e]; ++i) {
+            ctrl_cplx v = bilin(c, ze[i], &inf), f;
+            if (inf) { f.re = -2.0 * c; f.im = 0.0; }
+            else { z[oz++] = v; f.re = c - ze[i].re; f.im = -ze[i].im; }
+            t = gr * f.re - gi * f.im;
+            gi = gr * f.im + gi * f.re;
+            gr = t;
+        }
+        for (i = 0; i < h->np[e]; ++i) {
+            ctrl_cplx v = bilin(c, pe[i], &inf), f;
+            double q;
+            if (inf) { f.re = -2.0 * c; f.im = 0.0; }
+            else { p[op++] = v; f.re = c - pe[i].re; f.im = -pe[i].im; }
+            q = f.re * f.re + f.im * f.im;
+            t = (gr * f.re + gi * f.im) / q;
+            gi = (gi * f.re - gr * f.im) / q;
+            gr = t;
+        }
+        for (i = 0; i < d; ++i) { z[oz].re = -1.0; z[oz].im = 0.0; ++oz; }
+        for (i = 0; i < -d; ++i) { p[op].re = -1.0; p[op].im = 0.0; ++op; }
+        nz[e] = oz - z0;
+        np[e] = op - p0;
+        k[e] = gr;
+    }
+    st = ctrl_zpk_create(out, h->ny, h->nu, nz, z, np, p, k, Ts, ar);
+    if (st) FAIL(st);
+    /* the result lies above the scratch: keep both (small) */
+    return CTRL_OK;
+}
+
 int ctrl_ss_c2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method method,
                 double prewarp, ctrl_arena *ar)
 {
@@ -820,14 +922,18 @@ int ctrl_ss_c2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method metho
     size_t mark;
     int st;
     if (s->Ts != 0.0 || !(Ts > 0.0)) return CTRL_E_TS;
+    if (method == CTRL_C2D_TUSTIN && s->E && n > 0)
+        return c2d_tustin_dss(out, s, Ts, prewarp, ar);
     mark = ctrl_arena_mark(ar);
     st = make_explicit(&x, s, ar);
-    if (st == CTRL_E_SINGULAR) FAIL(CTRL_E_IMPROPER);
     if (st) FAIL(st);
+    n = x.nx;
     st = ctrl_ss_alloc(out, n, p, m, Ts, ar);
     if (st) FAIL(st);
     memcpy(out->C, x.C, (size_t)(p * n) * sizeof(double));
     memcpy(out->D, x.D, (size_t)(p * m) * sizeof(double));
+    if (method == CTRL_C2D_IMPULSE)          /* MATLAB drops D: Dd = Ts C B */
+        ctrl__mzero(p, m, out->D, p);
     if (n == 0) return CTRL_OK;
 
     if (method == CTRL_C2D_TUSTIN) {
@@ -907,9 +1013,10 @@ int ctrl_ss_c2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method metho
                 out->D[i + j * p] += v;
             }
     } else if (method == CTRL_C2D_IMPULSE) {
-        /* Ad = Phi, Bd = Ts Phi B, Cd = C, Dd = D + Ts C B */
+        /* Ad = Phi, Bd = Ts Phi B, Cd = C, Dd = Ts C B (the continuous D
+         * is not used, as in MATLAB) */
         ctrl__gemm("N", "N", n, m, n, Ts, out->A, n, x.B, n, 0.0, out->B, n);
-        ctrl__gemm("N", "N", p, m, n, Ts, x.C, p, x.B, n, 1.0, out->D, p);
+        ctrl__gemm("N", "N", p, m, n, Ts, x.C, p, x.B, n, 0.0, out->D, p);
     } else {
         FAIL(CTRL_E_ARG);
     }

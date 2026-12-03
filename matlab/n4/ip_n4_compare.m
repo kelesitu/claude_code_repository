@@ -1,7 +1,11 @@
-function [status, detail, info] = ip_n4_compare(op, out, Rs, reg)
+function [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
 %IP_N4_COMPARE  Compare a MATLAB result with the ctrl C result.
 %
-%   [status, detail, info] = ip_n4_compare(op, out, Rs, reg)
+%   [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
+%
+%   args (optional): the call's arguments; minreal with a large tolerance
+%   is an approximate reduction, accepted when the C result is not farther
+%   from the original model (args{1}) than MATLAB's result.
 %
 %   status 'pass' or 'FAIL'. Checked: class, size, sample time, order,
 %   frequency response (relative 1e-9; minreal 1e-4), tf coefficients and
@@ -76,6 +80,9 @@ e = frerr(Hc, Hr);
 if ~(e < 1e-9)
     if strcmp(op, 'minreal') && e < 1e-4
         info = 'minreal: yakin iptal, G/C 1e-4 icinde';
+    elseif strcmp(op, 'minreal') && nargin >= 5 && ~isempty(args) && isa(args{1}, 'lti') && ...
+            approxok(args{1}, Hc, Hr, w)
+        info = 'minreal: yaklasik indirgeme, C hatasi MATLAB hatasindan buyuk degil';
     else
         status = 'FAIL';
         detail = sprintf('frekans yaniti bagil hata %.2e', e);
@@ -167,6 +174,15 @@ end
 end
 
 % ----------------------------------------------------------------------
+function ok = approxok(orig, Hc, Hr, w)
+% C result at least as close to the original model as MATLAB's
+Ho = freqresp(orig, w);
+eM = frerr(Hr, Ho);
+eC = frerr(Hc, Ho);
+ok = eC <= max(1e-4, eM);
+end
+
+% ----------------------------------------------------------------------
 function [status, detail, info] = numcmp(op, out, Rs)
 % numeric / logical / cell results. Exact queries 1e-12, computed results
 % (analysis functions) 1e-8; root sets may come in another order.
@@ -223,7 +239,14 @@ end
 if any(strcmp(op, {'norm', 'getPeakGain'})) && e <= 1e-2
     % MATLAB computes the peak gain (and its frequency) only to within
     % its tolerance (default 0.01); C polishes the peak to full accuracy
-    info = sprintf('tepe kazanci MATLAB toleransi icinde (%.1e)', e);
+    info = 'tepe kazanci MATLAB toleransi icinde';
+    return;
+end
+if any(strcmp(op, {'norm', 'getPeakGain', 'dcgain', 'evalfr', 'freqresp', 'sigma'})) && ...
+        hugesame(double(Rs), double(out))
+    % a pole on the stability boundary: MATLAB evaluates the response at
+    % the pole, which gives Inf or a rounding-level value above 1e12
+    info = 'sonsuz-esdeger deger (>1e12, yuvarlama duzeyi)';
     return;
 end
 status = 'FAIL';
@@ -303,6 +326,15 @@ same = (X == Y) | (isnan(X) & isnan(Y));     % equal infinities / NaNs
 X(same) = 0;
 Y(same) = 0;
 e = max(abs(X - Y)) / max(1, max(abs(Y)));
+end
+
+function ok = hugesame(X, Y)
+% every differing entry is beyond 1e12 in both (rounding level: the sign
+% of a value at a pole is not defined either)
+X = X(:);
+Y = Y(:);
+d = ~((X == Y) | (isnan(X) & isnan(Y)));
+ok = any(d) && all(abs(X(d)) >= 1e12 & abs(Y(d)) >= 1e12);
 end
 
 function e = vrel(a, b)

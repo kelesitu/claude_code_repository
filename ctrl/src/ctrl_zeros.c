@@ -173,25 +173,18 @@ int ctrl_ss_tzero(ctrl_cplx *z, ctrl_int *nz, ctrl_int *nrank, const ctrl_ss *s,
     *nz = 0;
     if (nrank) *nrank = 0;
     if (s->E) {
-        /* descriptor: invertible E -> explicit; otherwise the square pencil */
+        /* descriptor: zeros of the explicit model (ctrl_ss_explicit: E\A, or
+         * the nondynamic part eliminated); improper models: finite
+         * eigenvalues of the square system pencil */
         ctrl_ss x;
-        double *W, *AB;
-        int ok;
-        W = ctrl_arena_doubles(ar, n * n + 1);
-        AB = ctrl_arena_doubles(ar, n * (n + m) + 1);
-        if (!W || !AB) { ctrl_arena_release(ar, mark); return CTRL_E_NOMEM; }
-        memcpy(W, s->E, (size_t)(n * n) * sizeof(double));
-        ctrl__mcopy(n, n, s->A, n, AB, n);
-        if (m > 0) ctrl__mcopy(n, m, s->B, n, AB + n * n, n);
-        ok = n == 0 || ctrl__solve(n, n + m, W, n, AB, n, ar) == CTRL_OK;
-        if (ok) {
-            /* keep E\A only if E is well conditioned enough to be trusted */
-            x = *s;
-            x.A = AB; x.B = AB + n * n; x.E = NULL;
+        st = n == 0 ? CTRL_OK : ctrl_ss_explicit(&x, s, ar);
+        if (st == CTRL_OK) {
+            if (n == 0) { x = *s; x.E = NULL; }
             st = ctrl_ss_tzero(z, nz, nrank, &x, ar);
             ctrl_arena_release(ar, mark);
             return st;
         }
+        if (st != CTRL_E_IMPROPER) { ctrl_arena_release(ar, mark); return st; }
         if (p != m) { ctrl_arena_release(ar, mark); return CTRL_E_NOTIMPL; }
         {
             ctrl_int N = n + p;

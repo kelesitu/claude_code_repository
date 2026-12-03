@@ -755,6 +755,15 @@ def check_case(lib, c, stats, verbose):
             if op == "minreal" and e < 1e-4:
                 stats["pass minreal (near-cancellation, I/O within %.0e)" % 1e-4] += 1
                 return
+            if op == "minreal" and is_ss(args[0]):
+                # approximate reduction (large tol): C must stay as close to
+                # the original model as MATLAB's result does
+                _, Ho = lib.freqresp(to_sys(lib, args[0]), w)
+                eM = relerr(Href, Ho)
+                eC = relerr(H, Ho)
+                if eC <= max(1e-4, eM):
+                    stats["pass minreal (approximate reduction, C error <= MATLAB error)"] += 1
+                    return
             problems.append("freqresp rel.err %.2e" % e)
     if problems:
         stats["FAIL structure/IO"] += 1

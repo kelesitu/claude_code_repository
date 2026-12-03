@@ -26,6 +26,7 @@
  *   setBlockValue(lft, id, value)
  *   Faz0b: pole isstable dcgain ctrb obsv norm2 | sigma(w[,type]) |
  *          evalfr(re, im) | gram(type: 'c' 'o' 'C' 'O') | c2d(Ts, method, prewarp)
+ *          | explicit (ss(sys, 'explicit'))
  *          (method 0 zoh 1 foh 2 impulse 3 tustin) | expm(A) |
  *          lqr(A, B, Q, R, N, discrete) -> {K, S, e} | tzero -> {z, nrank} |
  *          damp -> {wn, zeta, p} | peakgain(tol, band) -> {gpeak, fpeak}
@@ -450,8 +451,17 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         strcmp(op, "ctrb") && strcmp(op, "obsv") && strcmp(op, "sigma") &&
         strcmp(op, "gram") && strcmp(op, "norm2") && strcmp(op, "c2d") &&
         strcmp(op, "evalfr") && strcmp(op, "tzero") && strcmp(op, "damp") &&
-        strcmp(op, "peakgain"))
+        strcmp(op, "peakgain") && strcmp(op, "explicit"))
         return -1000;
+    if (!strcmp(op, "c2d") && a->kind == 1 && a->s.cls == CTRL_CLS_ZPK &&
+        (int)scalar(args[2]) == (int)CTRL_C2D_TUSTIN) {
+        /* MATLAB maps the zeros and poles of a zpk model directly */
+        ctrl_zpk r;
+        TRY(ctrl_zpk_c2d_tustin(&r, &a->s.zpk, scalar(args[1]),
+                                nargs >= 4 ? scalar(args[3]) : 0.0, ar));
+        *res = write_zpk(&r);
+        return CTRL_OK;
+    }
     TRY(to_ss_value(&x, a, ar));
     if (!strcmp(op, "pole")) {
         ctrl_cplx *p = ctrl_arena_cplx(ar, x.nx > 0 ? x.nx : 1);
@@ -459,6 +469,17 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         if (!p) return CTRL_E_NOMEM;
         TRY(ctrl_ss_pole(p, &np, &x, ar));
         *res = cmat(np, p);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "explicit")) {
+        /* ss(sys, 'explicit'): explicit model of a descriptor model */
+        ctrl_ss xe;
+        st = ctrl_ss_explicit(&xe, &x, ar);
+        if (st == CTRL_E_IMPROPER)
+            mexErrMsgIdAndTxt("Control:ltiobject:ssExplicit",
+                              "Cannot compute an explicit realization because the model is improper.");
+        TRY(st);
+        *res = write_ss(&xe);
         return CTRL_OK;
     }
     if (!strcmp(op, "isstable")) {
@@ -474,9 +495,17 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         *res = dmat(x.ny, x.nu, G);
         return CTRL_OK;
     }
+    if ((!strcmp(op, "ctrb") || !strcmp(op, "obsv") || !strcmp(op, "gram")) && x.E) {
+        /* singular E: the explicit model after elimination (MATLAB size) */
+        ctrl_ss xe;
+        TRY(ctrl_ss_explicit(&xe, &x, ar));
+        x = xe;
+    }
     if (!strcmp(op, "ctrb") || !strcmp(op, "obsv")) {
+        /* MATLAB: n-by-(m*max(n,1)) and (p*max(n,1))-by-n */
         int c = op[0] == 'c';
-        ctrl_int r = c ? x.nx : x.nx * x.ny, k = c ? x.nx * x.nu : x.nx;
+        ctrl_int n1 = x.nx > 0 ? x.nx : 1;
+        ctrl_int r = c ? x.nx : n1 * x.ny, k = c ? n1 * x.nu : x.nx;
         double *M = ctrl_arena_doubles(ar, r * k > 0 ? r * k : 1);
         if (!M) return CTRL_E_NOMEM;
         TRY(c ? ctrl_ss_ctrb(M, &x, ar) : ctrl_ss_obsv(M, &x, ar));
@@ -526,7 +555,11 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
     }
     if (!strcmp(op, "norm2")) {
         double v;
-        TRY(ctrl_ss_norm2(&v, &x, ar));
+        st = ctrl_ss_norm2(&v, &x, ar);
+        if (st == CTRL_E_IMPROPER)
+            mexErrMsgIdAndTxt("Control:analysis:norm3",
+                              "The \"norm\" command cannot compute the H2 norm of improper discrete-time models.");
+        TRY(st);
         *res = mxCreateDoubleScalar(v);
         return CTRL_OK;
     }
@@ -578,8 +611,12 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
     {
         /* c2d(sys, Ts, method, prewarp) -> ss */
         ctrl_ss r;
-        TRY(ctrl_ss_c2d(&r, &x, scalar(args[1]), (ctrl_c2d_method)(int)scalar(args[2]),
-                        nargs >= 4 ? scalar(args[3]) : 0.0, ar));
+        st = ctrl_ss_c2d(&r, &x, scalar(args[1]), (ctrl_c2d_method)(int)scalar(args[2]),
+                         nargs >= 4 ? scalar(args[3]) : 0.0, ar);
+        if (st == CTRL_E_IMPROPER)
+            mexErrMsgIdAndTxt("Control:transformation:NotSupportedImproperIZF",
+                              "The \"zoh\", \"foh\", and \"impulse\" methods cannot be used for improper (non-causal) models.");
+        TRY(st);
         *res = write_ss(&r);
         return CTRL_OK;
     }

@@ -92,10 +92,15 @@ for i = 1:size(S, 1)
     L{end+1} = ip_ref_eval(id('size'), 'size', {sys});
     L{end+1} = ip_ref_eval(id('size2'), 'size', {sys}, 2);
 end
-% non-finite and complex data
-L{end+1} = ip_ref_eval(['query/isfinite/nan/' tag], 'isfinite', {ss(-1, 1, NaN, 0)});
-L{end+1} = ip_ref_eval(['query/isfinite/inf/' tag], 'isfinite', {tf(1, [1 Inf])});
-L{end+1} = ip_ref_eval(['query/isreal/complex/' tag], 'isreal', {ss(-1 + 1i, 1, 1, 0)});
+% non-finite and complex data: MATLAB rejects some of these models when
+% they are created, so the construction itself is the measured operation
+L{end+1} = ip_ref_eval(['query/isfinite/nan/' tag], 'ss', {-1, 1, NaN, 0});
+L{end+1} = ip_ref_eval(['query/isfinite/inf/' tag], 'tf', {1, [1 Inf]});
+L{end+1} = ip_ref_eval(['query/isreal/complex_ss/' tag], 'ss', {-1 + 1i, 1, 1, 0});
+Sc = trymodel(@() ss(-1 + 1i, 1, 1, 0));
+if ~isempty(Sc)
+    L{end+1} = ip_ref_eval(['query/isreal/complex/' tag], 'isreal', {Sc});
+end
 L{end+1} = ip_ref_eval(['query/isempty/empty_ss/' tag], 'isempty', {ss([], zeros(0, 2), zeros(0, 0), zeros(0, 2))});
 end
 
@@ -159,4 +164,14 @@ x = [-20 -3 0 1.5 40];
 L{end+1} = ip_ref_eval('query/db2mag', 'db2mag', {x});
 L{end+1} = ip_ref_eval('query/mag2db', 'mag2db', {[0 1e-3 0.5 1 10]});
 L{end+1} = ip_ref_eval('query/mag2db/negative', 'mag2db', {-1});
+end
+
+% ------------------------------------------------------------------------
+function S = trymodel(f)
+% the model f() or [] when MATLAB refuses to create it
+try
+    S = f();
+catch
+    S = [];
+end
 end

@@ -49,7 +49,12 @@ switch op
         info.OutputName = zout;
 
     case {'ss', 'tf', 'zpk'}
-        if numel(a) == 1 && ctrl_ismodel(a{1})
+        if strcmp(op, 'ss') && numel(a) == 2 && ctrl_ismodel(a{1}) && ischar(a{2}) && ...
+                strcmpi(a{2}, 'explicit') && ~islftlike(a{1})
+            % ss(sys, 'explicit'): explicit model (singular E eliminated)
+            [p, reg] = ctrl_pack(a{1}, reg);
+            Rs = ctrl_mex('explicit', p);
+        elseif numel(a) == 1 && ctrl_ismodel(a{1})
             % genss: current value; ss(uss): nominal value, class ss (R2019b)
             if isa(a{1}, 'ultidyn') || (isa(a{1}, 'uss') && ~strcmp(op, 'ss'))
                 error('ctrl:unsupported', '%s of uncertain models is not supported', op);
@@ -398,6 +403,7 @@ switch op
             end
         else
             one(a, op);
+            notclass(a{1}, op, {'tf', 'zpk'});
             [p, reg] = ctrl_pack(a{1}, reg);
         end
         Rs = ctrl_mex(op, p);
@@ -407,7 +413,14 @@ switch op
         if numel(a) ~= 2 || ~ischar(a{2}) || ~isfield(types, a{2})
             error('ctrl:unsupported', 'gram: only gram(sys, ''c''|''o''|''cf''|''of'')');
         end
+        notclass(a{1}, op, {'tf', 'zpk'});
+        if islftlike(a{1})
+            % gram has no genss/uss method: MATLAB reaches the ss method
+            % with an extra (block) argument
+            error('MATLAB:TooManyInputs', 'Too many input arguments.');
+        end
         [p, reg] = ctrl_pack(a{1}, reg);
+        nosingular_e(ctrl_mex('ss', p), 'gram');
         Rs = ctrl_mex('gram', p, types.(a{2}));
 
     case 'norm'
@@ -473,6 +486,10 @@ switch op
         one(a, op);
         [p, reg] = ctrl_pack(a{1}, reg);
         [ny, nu] = ctrl_dims(p);
+        if nout >= 2 && ~(ny == 1 && nu == 1)
+            error('Control:analysis:zero3', ...
+                'The second output argument (gain) of the "zero" command is only available for SISO models.');
+        end
         if ny == 1 && nu == 1
             h = ctrl_mex('zpk', p);
             Rs = h.z{1};
@@ -491,6 +508,13 @@ switch op
         info.out = {r{2}, real_if(r{3})};
 
     case {'lqr', 'dlqr'}
+        if any(strcmp(class(a{1}), {'tf', 'zpk'}))
+            % no tf/zpk method: MATLAB calls the matrix form lqr(A,B,Q,R)
+            if numel(a) < 4
+                error('MATLAB:narginchk:notEnoughInputs', 'Not enough input arguments.');
+            end
+            error('ctrl:unsupported', '%s: unsupported argument form', op);
+        end
         if ctrl_ismodel(a{1})
             if strcmp(op, 'dlqr') || numel(a) < 3 || numel(a) > 4
                 error('ctrl:unsupported', '%s: unsupported argument form', op);
@@ -535,9 +559,20 @@ switch op
             error('ctrl:unsupported', 'c2d: method %s is not supported yet', method);
         end
         [p, reg] = ctrl_pack(a{1}, reg);
+        if nout >= 2
+            % [sysd, G] = c2d(sys, Ts): G maps [x(0); u(0)] to xd[0]
+            if ~strcmp(p.cls, 'ss') || ~strcmp(method, 'zoh')
+                error('ctrl:unsupported', 'c2d: the second output only for ss models with zoh');
+            end
+            nosingular_e(ctrl_mex('ss', p), 'c2d');
+        end
         Rs = ctrl_mex('c2d', p, double(a{2}), codes.(method), double(w0));
-        if ~strcmp(p.cls, 'ss')
+        if ~strcmp(p.cls, 'ss') && ~strcmp(Rs.cls, p.cls)
             Rs = ctrl_mex(p.cls, Rs);
+        end
+        if nout >= 2
+            nd = size(Rs.A, 1);
+            info.out = {[eye(nd), zeros(nd, size(Rs.B, 2))]};
         end
 
     case 'sigma'
@@ -580,7 +615,7 @@ switch op
         s = ctrl_mex('ss', p);
         if strcmp(op, 'ssdata')
             if ~isempty(s.E)
-                error('ctrl:unsupported', 'ssdata of descriptor models is not supported yet');
+                s = ctrl_mex('explicit', s);   % MATLAB: the explicit form
             end
             Rs = s.A;
             info.out = {s.B, s.C, s.D, s.Ts};
@@ -654,6 +689,26 @@ end
 % ----------------------------------------------------------------------
 function b = islftlike(x)
 b = any(strcmp(class(x), {'genss', 'uss', 'tunableGain', 'AnalysisPoint', 'ultidyn'}));
+end
+
+function nosingular_e(s, op)
+% MATLAB: Control:general:NotSupportedSingularE (rank test of ctrl_ss_explicit)
+n = size(s.A, 1);
+if ~isempty(s.E) && n > 0 && min(svd(s.E)) <= ...
+        100 * n * eps * max(norm(s.A, 'fro'), norm(s.E, 'fro'))
+    error('Control:general:NotSupportedSingularE', ...
+        ['The "%s" command cannot be used for models with a singular E matrix. ' ...
+        'Use the "isproper" command to first derive an explicit representation of your model.'], op);
+end
+end
+
+function notclass(x, op, classes)
+% MATLAB: Control:general:NotSupportedModelsofClass for these classes
+c = class(x);
+if any(strcmp(c, classes))
+    error('Control:general:NotSupportedModelsofClass', ...
+        'The "%s" command cannot be used for models of class "%s".', op, c);
+end
 end
 
 function one(a, op)

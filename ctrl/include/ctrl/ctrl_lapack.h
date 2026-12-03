@@ -180,6 +180,15 @@ void CTRL_F77(dtgsen)(const ctrl_lint *ijob, const ctrl_lint *wantq, const ctrl_
                       const ctrl_lint *lwork, ctrl_lint *iwork, const ctrl_lint *liwork,
                       ctrl_lint *info);
 
+/* A R - L B = scale C, D R - L E = scale F ((A,D), (B,E) upper quasi-triangular) */
+void CTRL_F77(dtgsyl)(const char *trans, const ctrl_lint *ijob, const ctrl_lint *m,
+                      const ctrl_lint *n, const double *a, const ctrl_lint *lda,
+                      const double *b, const ctrl_lint *ldb, double *c, const ctrl_lint *ldc,
+                      const double *d, const ctrl_lint *ldd, const double *e,
+                      const ctrl_lint *lde, double *f, const ctrl_lint *ldf, double *scale,
+                      double *dif, double *work, const ctrl_lint *lwork, ctrl_lint *iwork,
+                      ctrl_lint *info CTRL_SL_DECL1);
+
 void CTRL_F77(dgeqrf)(const ctrl_lint *m, const ctrl_lint *n, double *a,
                       const ctrl_lint *lda, double *tau, double *work,
                       const ctrl_lint *lwork, ctrl_lint *info);

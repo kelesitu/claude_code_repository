@@ -17,18 +17,32 @@
  *   ctrl_lqr           lqr / dlqr (Riccati via ordered Schur / QZ)
  *   ctrl_expm          expm (scaling and squaring, Pade 13; Higham 2005)
  *   ctrl_ss_c2d        c2d: zoh, foh, impulse, tustin (prewarp)
+ *   ctrl_zpk_c2d_tustin c2d(zpk, Ts, 'tustin'): zeros and poles mapped
  *   ctrl_ss_tzero      tzero(sys): invariant zeros, normal rank (ctrl_zeros.c)
  *   ctrl_ss_damp       damp(sys) (ctrl_zeros.c)
  *   ctrl_ss_peakgain   norm(sys, Inf), getPeakGain (ctrl_hinf.c)
+ *   ctrl_ss_explicit   explicit model of a descriptor model (ctrl_descr.c)
  */
 #ifndef CTRL_ANALYSIS_H
 #define CTRL_ANALYSIS_H
 
 #include "ctrl/ctrl_ss.h"
+#include "ctrl/ctrl_zpk.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Explicit model with the same transfer function. E invertible:
+ * A = E\A, B = E\B (C, D shared with s). E singular: the infinite
+ * (nondynamic) part is eliminated (Wong sequences with SVD rank
+ * decisions, ctrl_descr.c), x->nx is the number of finite poles;
+ * CTRL_E_IMPROPER if the model is improper.
+ * Explicit input models are returned as they are (shared). */
+int ctrl_ss_explicit(ctrl_ss *x, const ctrl_ss *s, ctrl_arena *ar);
+
+/* *singular = 1 when s has an E matrix with infinite eigenvalues of (A, E) */
+int ctrl_ss_singular_e(int *singular, const ctrl_ss *s, ctrl_arena *ar);
 
 /* p: room for nx entries; *np = number of finite poles */
 int ctrl_ss_pole(ctrl_cplx *p, ctrl_int *np, const ctrl_ss *s, ctrl_arena *ar);
@@ -90,6 +104,13 @@ typedef enum {
  * models with an invertible E are made explicit first. */
 int ctrl_ss_c2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method method,
                 double prewarp, ctrl_arena *ar);
+
+/* c2d of a zpk model with Tustin (prewarp > 0: prewarping), as MATLAB:
+ * every zero and pole is mapped by z = (c + s)/(c - s), c = 2/Ts or
+ * prewarp/tan(prewarp*Ts/2), in the given order; np - nz zeros (or
+ * nz - np poles) at z = -1 are appended; k <- k prod(c - z)/prod(c - p). */
+int ctrl_zpk_c2d_tustin(ctrl_zpk *out, const ctrl_zpk *h, double Ts, double prewarp,
+                        ctrl_arena *ar);
 
 /* Invariant zeros (finite values where the system pencil loses rank below
  * its normal rank). z: room for nx entries; *nz count; *nrank normal rank

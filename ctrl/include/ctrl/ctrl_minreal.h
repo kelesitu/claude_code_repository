@@ -6,10 +6,12 @@
  *        pole with |z - p| <= tol*max(1,|p|); remaining zeros and poles keep
  *        their order; the gain is unchanged.
  *   tf : through zpk (roots), then back to tf (k*poly(z) / poly(p)).
- *   ss : orthogonal controllability then observability staircase with rank
- *        threshold tol*norm([A B],1) (resp. tol*norm([A' C'],1)); the
- *        realization differs from MATLAB's, the order and I/O agree except
- *        for modes within a few orders of magnitude of the threshold.
+ *   ss : PBH test per eigenvalue cluster (unobservable modes first, then
+ *        the uncontrollable ones of the rest) with the threshold
+ *        10*tol*(norm(A,1)+norm(B,1)) (dually for C), fitted to MATLAB's
+ *        decisions; removal by orthogonal projection. The model is
+ *        returned unchanged when nothing is removed (as MATLAB); otherwise
+ *        the realization differs from MATLAB's, the I/O agrees.
  * Descriptor (dss) models: CTRL_E_IMPROPER (MATLAB errors for improper
  * state-space models); improper tf/zpk are fine (pole-zero cancellation).
  */

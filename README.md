@@ -9,7 +9,7 @@ Hedef ortam: Windows 7+, MATLAB R2019b+, Visual Studio 2017 (MSVC), Parallel Com
 | Faz | İçerik | Durum |
 |---|---|---|
 | Faz0 Nesne | Desteklenecek nesneler (`ss`, `tf`, `zpk`, `genss`, `tunableGain`, `AnalysisPoint`, `ultidyn`/`uss`) ve C çekirdeği | Tamam; N4'te MATLAB ile doğrulandı (2 tur) |
-| Faz0b | Toolbox fonksiyonlarının C çekirdeği ve MEX'leri | Sürüyor: ilk grup yazıldı, referans turu bekleniyor ([plan](docs/faz0b_plan.md)) |
+| Faz0b | Toolbox fonksiyonlarının C çekirdeği ve MEX'leri | Sürüyor: ilk grup yazıldı ve round-5'e göre düzeltildi, round 6 bekleniyor ([plan](docs/faz0b_plan.md)) |
 | Faz1 | MATLAB → C dönüştürücü ve kabul testleri | — |
 | Faz2 | Interior-point çözücü çekirdeği ve fmincon doğrulaması | — |
 | Faz3 | Kalan seçenekler, performans, dokümantasyon | — |
@@ -71,6 +71,19 @@ MATLAB'ı açın ve depo kök klasörüne geçin.
    ```
 
    Geri gönderilecekler: `matlab/ref/out/` altındaki `ref_query.mat`, `ref_freq.mat`, `ref_time.mat`, `ref_disc.mat`, `ref_loop.mat` ve `ref_ozet.txt`; `matlab/n4/out/n4_rapor.txt` ve `n4_sonuc.mat`.
+
+6. **Round 6: kural sondaları ve round-5 düzeltmelerinin doğrulanması.** Yeni `probe` kategorisi MATLAB'ın açık kalan birkaç kuralını ölçer (tekil E'li tanımlayıcı modellerin açık biçimi, uygun olmayan `tf`'nin `ss` gerçeklemesi, `minreal` toleransının derece ile değişimi, tek çıktılı `pade(T, N)`); `query` kategorisindeki betik hatası giderildiği için o kategori yeniden üretilir:
+
+   ```matlab
+   delete(gcp('nocreate'))
+   addpath matlab/ref matlab/ctrl matlab/n4
+   ip_ref_run('probe')
+   ip_ref_run('query', 'Resume', false)
+   ctrl_build
+   ip_n4_run('Parallel', true)
+   ```
+
+   Geri gönderilecekler: `matlab/ref/out/ref_probe.mat`, `ref_query.mat`, `ref_ozet.txt`; `matlab/n4/out/n4_rapor.txt` ve `n4_sonuc.mat`.
 
 ### Kütüphaneyi MATLAB'dan kullanmak (deneme)
 
