@@ -29,8 +29,10 @@
  *   n-by-3 [kind blockid ch], kind 0 external / 1 w / 2 z, ch 1-based
  *   Faz0b: pole isstable dcgain ctrb obsv norm2 | sigma(w[,type]) |
  *          evalfr(re, im) | gram(type: 'c' 'o' 'C' 'O') | c2d(Ts, method, prewarp)
+ *          | d2c(method, prewarp) | d2d(Ts, method, prewarp)
  *          | explicit (ss(sys, 'explicit'))
- *          (method 0 zoh 1 foh 2 impulse 3 tustin) | expm(A) |
+ *          (method 0 zoh 1 foh 2 impulse 3 tustin 4 matched; matched and
+ *          tustin of zpk return zpk) | expm(A) | logm(A) |
  *          lqr(A, B, Q, R, N, discrete) -> {K, S, e} | tzero -> {z, nrank} |
  *          damp -> {wn, zeta, p} | peakgain(tol, band) -> {gpeak, fpeak} |
  *          pade(T, N) -> {num, den}
@@ -413,12 +415,121 @@ static int to_ss_value(ctrl_ss *out, obj *o, ctrl_arena *ar)
     return CTRL_OK;
 }
 
+/* MATLAB's error for a reason reported by the discretization functions */
+static void disc_error(int why, const char *cmd)
+{
+    switch (why) {
+    case CTRL_DISC_POLE_Z0:
+        mexErrMsgIdAndTxt("Control:transformation:ZOHConversion1",
+                          "The \"zoh\" and \"foh\" methods cannot be used for discrete models with poles near z=0.");
+        break;
+    case CTRL_DISC_SISO:
+        mexErrMsgIdAndTxt("Control:transformation:MatchedMethodRequiresSISOModel",
+                          "The \"matched\" method of the \"%s\" command requires a SISO model.", cmd);
+        break;
+    case CTRL_DISC_MATCH_Z0:
+        mexErrMsgIdAndTxt("Control:transformation:d2c05",
+                          "The \"matched\" method of the \"d2c\" command cannot be used for models with poles or zeros at z=0.");
+        break;
+    case CTRL_DISC_MATCH_NEGPOLE:
+        mexErrMsgIdAndTxt("Control:transformation:d2c04",
+                          "The \"matched\" method of the \"d2c\" command cannot be used for models with negative real poles with odd multiplicity.");
+        break;
+    case CTRL_DISC_MATCH_NEGZERO:
+        mexErrMsgIdAndTxt("Control:transformation:d2c10",
+                          "The \"matched\" method of the \"d2c\" command cannot be used for models with negative real zeros with odd multiplicity.");
+        break;
+    default:
+        break;
+    }
+}
+
+/* c2d(sys, Ts, 4 = matched), d2c(sys, method, prewarp),
+ * d2d(sys, Ts, method, prewarp); methods 0 zoh, 3 tustin, 4 matched.
+ * zpk models with tustin and every matched call work on zeros and poles
+ * (result zpk; the caller converts back to the input class); the others
+ * on the ss realization. Returns -1000 for other calls. */
+static int run_disc(const char *op, int nargs, const mxArray **args, obj *a, mxArray **res,
+                    ctrl_arena *ar)
+{
+    int c2d = !strcmp(op, "c2d"), d2d = !strcmp(op, "d2d"), method, why = 0, st;
+    double Ts = 0.0, w0;
+    ctrl_sys x;
+    if (!c2d && !d2d && strcmp(op, "d2c")) return -1000;
+    if (c2d && (nargs < 3 || (int)scalar(args[2]) != (int)CTRL_C2D_MATCHED)) return -1000;
+    if (nargs < (d2d ? 3 : 2)) mexErrMsgIdAndTxt("ctrl:arg", "%s: missing arguments", op);
+    if (c2d || d2d) Ts = scalar(args[1]);
+    method = (int)scalar(args[(c2d || d2d) ? 2 : 1]);
+    w0 = nargs > ((c2d || d2d) ? 3 : 2) ? scalar(args[(c2d || d2d) ? 3 : 2]) : 0.0;
+    if (method == (int)CTRL_C2D_MATCHED ||
+        (method == (int)CTRL_C2D_TUSTIN && a->kind == 1 && a->s.cls == CTRL_CLS_ZPK)) {
+        ctrl_zpk r;
+        ctrl_sys z;
+        TRY(to_sys(&z, a, CTRL_CLS_ZPK, ar));
+        TRY(ctrl_sys_convert(&x, &z, CTRL_CLS_ZPK, ar));
+        if (method == (int)CTRL_C2D_MATCHED) {
+            st = c2d ? ctrl_zpk_c2d_matched(&r, &x.zpk, Ts, &why, ar)
+                     : (d2d ? CTRL_E_ARG : ctrl_zpk_d2c_matched(&r, &x.zpk, &why, ar));
+        } else {
+            st = d2d ? ctrl_zpk_d2d_tustin(&r, &x.zpk, Ts, w0, ar)
+                     : ctrl_zpk_d2c_tustin(&r, &x.zpk, w0, ar);
+        }
+        if (st == CTRL_E_ARG) disc_error(why, c2d ? "c2d" : "d2c");
+        TRY(st);
+        *res = write_zpk(&r);
+        return CTRL_OK;
+    }
+    if (a->kind == 1 && a->s.cls != CTRL_CLS_SS && ctrl_sys_ny(&a->s) * ctrl_sys_nu(&a->s) > 1) {
+        /* MIMO tf/zpk: entry by entry (SISO ss realization of each entry,
+         * result in the input class), as MATLAB: the entries stay
+         * independent (no shared states between them) */
+        ctrl_int ny = ctrl_sys_ny(&a->s), nu = ctrl_sys_nu(&a->s), i, j;
+        ctrl_sys acc, col, e, es, ed, ec, t;
+        for (j = 0; j < nu; ++j) {
+            for (i = 0; i < ny; ++i) {
+                ctrl_ss r;
+                TRY(ctrl_sys_subsys(&e, &a->s, 1, &i, 1, &j, ar));
+                TRY(ctrl_sys_convert(&es, &e, CTRL_CLS_SS, ar));
+                st = d2d ? ctrl_ss_d2d(&r, &es.ss, Ts, (ctrl_c2d_method)method, w0, &why, ar)
+                         : ctrl_ss_d2c(&r, &es.ss, (ctrl_c2d_method)method, w0, &why, ar);
+                if (st == CTRL_E_ARG) disc_error(why, op);
+                TRY(st);
+                ctrl_sys_wrap_ss(&ed, &r);
+                TRY(ctrl_sys_convert(&ec, &ed, a->s.cls, ar));
+                if (i == 0) col = ec;
+                else { TRY(ctrl_sys_vertcat(&t, &col, &ec, ar)); col = t; }
+            }
+            if (j == 0) acc = col;
+            else { TRY(ctrl_sys_horzcat(&t, &acc, &col, ar)); acc = t; }
+        }
+        *res = write_sys(&acc);
+        return CTRL_OK;
+    }
+    {
+        ctrl_ss s, r;
+        TRY(to_ss_value(&s, a, ar));
+        st = d2d ? ctrl_ss_d2d(&r, &s, Ts, (ctrl_c2d_method)method, w0, &why, ar)
+                 : ctrl_ss_d2c(&r, &s, (ctrl_c2d_method)method, w0, &why, ar);
+        if (st == CTRL_E_ARG) disc_error(why, op);
+        if (st == CTRL_E_IMPROPER)
+            mexErrMsgIdAndTxt("Control:transformation:NotSupportedImproperIZF",
+                              "The \"zoh\", \"foh\", and \"impulse\" methods cannot be used for improper (non-causal) models.");
+        TRY(st);
+        *res = write_ss(&r);
+        return CTRL_OK;
+    }
+}
+
 /* Faz0b analysis operations; returns -1000 when op is not one of them */
 static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
                         mxArray **res, ctrl_arena *ar)
 {
     ctrl_ss x;
     int st;
+    if (a) {
+        st = run_disc(op, nargs, args, a, res, ar);
+        if (st != -1000) return st;
+    }
     if (!strcmp(op, "lqr")) {
         /* lqr(A, B, Q, R, N, discrete) -> {K, S, e} */
         ctrl_int n = (ctrl_int)mxGetM(args[0]), m = (ctrl_int)mxGetN(args[1]);
@@ -456,6 +567,15 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         mxSetCell(c, 0, dmat(1, N + 1, nm));
         mxSetCell(c, 1, dmat(1, N + 1, dn));
         *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "logm")) {
+        ctrl_int n = (ctrl_int)mxGetM(args[0]);
+        double *F = ctrl_arena_doubles(ar, n * n + 1);
+        if (!F) return CTRL_E_NOMEM;
+        if ((ctrl_int)mxGetN(args[0]) != n) return CTRL_E_DIM;
+        TRY(ctrl_logm(F, n, dvals(args[0], "A"), ar));
+        *res = dmat(n, n, F);
         return CTRL_OK;
     }
     if (!strcmp(op, "expm")) {
@@ -717,8 +837,8 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         return CTRL_OK;
     }
     if (nargs < 1) mexErrMsgIdAndTxt("ctrl:arg", "missing model argument");
-    if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "pade")) {
-        if (nargs < (op[0] == 'l' ? 6 : (op[0] == 'p' ? 2 : 1)))
+    if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "logm") || !strcmp(op, "pade")) {
+        if (nargs < (!strcmp(op, "lqr") ? 6 : (op[0] == 'p' ? 2 : 1)))
             mexErrMsgIdAndTxt("ctrl:arg", "%s: missing arguments", op);
         return run_analysis(op, nargs, args, NULL, res, ar);
     }

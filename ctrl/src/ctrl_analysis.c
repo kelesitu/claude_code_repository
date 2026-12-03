@@ -961,9 +961,9 @@ int ctrl_ss_c2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method metho
 
     if (method == CTRL_C2D_TUSTIN) {
         /* c = 2/Ts or w0 / tan(w0 Ts / 2); Ad = (cI-A)\(cI+A),
-         * Bd = sqrt(2c) (cI-A)\B, Cd = sqrt(2c) C (cI-A)^-1, Dd = D + C (cI-A)\B */
+         * Bd = 2 (cI-A)\B, Cd = c C (cI-A)^-1, Dd = D + C (cI-A)\B
+         * (MATLAB R2019b, element by element) */
         double c = (prewarp > 0.0) ? prewarp / tan(prewarp * Ts / 2.0) : 2.0 / Ts;
-        double k = sqrt(2.0 * c);
         double *Mi, *R;
         ALLOC_D(Mi, n * n);
         ALLOC_D(R, n * (n + m));
@@ -986,9 +986,9 @@ int ctrl_ss_c2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method metho
             st = ctrl__solve(n, p, Mc, n, Ct, n, ar);
             if (st) FAIL(st);
             memcpy(out->A, R, (size_t)(n * n) * sizeof(double));
-            for (i = 0; i < n * m; ++i) out->B[i] = k * R[n * n + i];
+            for (i = 0; i < n * m; ++i) out->B[i] = 2.0 * R[n * n + i];
             transpose(n, p, Ct, out->C);
-            for (i = 0; i < p * n; ++i) out->C[i] *= k;
+            for (i = 0; i < p * n; ++i) out->C[i] *= c;
             ctrl__gemm("N", "N", p, m, n, 1.0, x.C, p, R + n * n, n, 1.0, out->D, p);
         }
         return CTRL_OK;

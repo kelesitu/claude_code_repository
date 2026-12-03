@@ -205,6 +205,7 @@ def main():
     n_checks += check_descriptor(lib, rng, fails)
     n_checks += check_minreal_zpk(lib, rng, fails)
     n_checks += check_loop(lib, rng, fails)
+    n_checks += check_disc(lib, rng, fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
     for f in fails[:40]:
         print("  FAIL", f)
@@ -531,6 +532,199 @@ def check_loop(lib, rng, fails):
                                 ptr(bad), ct.byref(lib.ar)) != -2:
             fails.append("setBlockValue wrong size not refused")
         nc += 1
+    return nc
+
+
+def check_disc(lib, rng, fails):
+    """logm, d2c / d2d (zoh, tustin) and the matched method: round trips
+    through c2d and closed forms (MATLAB agreement is checked by N4)"""
+    import ref_check as R
+    L = lib.L
+    nc = 0
+    # logm against SciPy (including near-defective and rotation-like blocks)
+    for trial in range(30):
+        n = 1 + trial % 6
+        X = rng.standard_normal((n, n)) * (0.2 + trial % 4)
+        if trial % 5 == 0 and n >= 2:
+            X[0, 1] = 1e3                     # strongly non-normal
+        A = sl.expm(X)
+        Lm = arr(n * n)
+        lib.reset()
+        st = L.ctrl_logm(ptr(Lm), ct.c_ssize_t(n), ptr(np.asfortranarray(A)), ct.byref(lib.ar))
+        nc += 1
+        if st != 0:
+            fails.append(f"logm st {st}")
+            continue
+        check("logm", Lm.reshape((n, n), order="F"), sl.logm(A).real, 1e-10, fails)
+
+    def resp(A, B, C, D, Ts, ws=(0.3, 2.0, 7.0), E=None):
+        n = A.shape[0]
+        Ee = np.eye(n) if E is None else E
+        pts = [1j * w if Ts == 0 else np.exp(1j * w * Ts) for w in ws]
+        return np.array([D + C @ np.linalg.solve(z * Ee - A, B) for z in pts])
+
+    def d2c(s, meth, w0=0.0):
+        out = SS(); why = ct.c_int(0)
+        st = L.ctrl_ss_d2c(ct.byref(out), ct.byref(s), ct.c_int(meth), ct.c_double(w0),
+                           ct.byref(why), ct.byref(lib.ar))
+        return st, why.value, out
+
+    def c2d(s, Ts, meth, w0=0.0):
+        out = SS()
+        assert L.ctrl_ss_c2d(ct.byref(out), ct.byref(s), ct.c_double(Ts), ct.c_int(meth),
+                             ct.c_double(w0), ct.byref(lib.ar)) == 0
+        return out
+
+    for trial in range(30):
+        n = 2 + trial % 4; p = 1 + trial % 2; m = 1 + (trial // 2) % 2
+        Ts = 0.1
+        A, B, C, D = rss(rng, n, p, m, Ts)
+        if trial % 3 == 0:
+            # a negative real pole: MATLAB's augmentation (one extra state)
+            Q = np.linalg.qr(rng.standard_normal((n, n)))[0]
+            ev = np.abs(rng.uniform(0.2, 0.8, n)); ev[0] = -0.5
+            A = Q @ np.diag(ev) @ Q.T
+        nneg = int(np.sum((np.linalg.eigvals(A).real < 0) & (abs(np.linalg.eigvals(A).imag) < 1e-12)))
+        lib.reset()
+        s = lib.mk(A, B, C, D, Ts)
+        # zoh: c2d(d2c(sys)) reproduces sys (the coupling of an appended
+        # state changes the response by about its square, 1e-14)
+        st, why, sc = d2c(s, 0)
+        nc += 1
+        if st != 0:
+            fails.append(f"d2c zoh st {st} why {why}")
+            continue
+        if sc.nx != n + nneg:
+            fails.append(f"d2c zoh order {sc.nx} != {n + nneg}")
+        sd = c2d(sc, Ts, 0)
+        Ad, Bd, Cd, Dd, _ = ss_out(sd)
+        check("d2c zoh round trip", resp(Ad, Bd, Cd, Dd, Ts), resp(A, B, C, D, Ts), 1e-9, fails); nc += 1
+        # tustin (with and without prewarping): exact inverse of c2d
+        for w0 in (0.0, 3.0):
+            st, why, sc = d2c(s, 3, w0)
+            sd = c2d(sc, Ts, 3, w0)
+            Ad, Bd, Cd, Dd, _ = ss_out(sd)
+            check("d2c tustin round trip", resp(Ad, Bd, Cd, Dd, Ts), resp(A, B, C, D, Ts), 1e-11, fails)
+            nc += 1
+        # d2d: zoh with integer ratio = M^q; tustin = c2d(d2c)
+        for Ts2, meth in ((0.3, 0), (0.05, 0), (0.05, 3), (0.25, 3)):
+            out = SS(); why = ct.c_int(0)
+            st = L.ctrl_ss_d2d(ct.byref(out), ct.byref(s), ct.c_double(Ts2), ct.c_int(meth), ct.c_double(0.0),
+                               ct.byref(why), ct.byref(lib.ar))
+            nc += 1
+            if st != 0:
+                fails.append(f"d2d st {st}")
+                continue
+            A2, B2, C2, D2, _ = ss_out(out)
+            if meth == 0 and abs(Ts2 / Ts - round(Ts2 / Ts)) < 1e-9:
+                q = int(round(Ts2 / Ts))
+                Mp = np.linalg.matrix_power(np.block([[A, B], [np.zeros((m, n)), np.eye(m)]]), q)
+                check("d2d zoh integer", np.hstack([A2, B2]), Mp[:n], 1e-12, fails)
+            else:
+                st, why, sc = d2c(s, meth)
+                sw = c2d(sc, Ts2, meth)
+                Aw, Bw, Cw, Dw, _ = ss_out(sw)
+                check(f"d2d {meth}", resp(A2, B2, C2, D2, Ts2), resp(Aw, Bw, Cw, Dw, Ts2), 1e-9, fails)
+    # descriptor Tustin keeps E
+    for trial in range(6):
+        A, B, C, D = rss(rng, 3, 1, 1, 0.1)
+        E = np.eye(3) + 0.3 * rng.standard_normal((3, 3))
+        lib.reset()
+        s = lib.mk(E @ A, E @ B, C, D, 0.1, E)
+        st, why, sc = d2c(s, 3)
+        Ac, Bc, Cc, Dc, Ec = ss_out(sc)
+        nc += 1
+        if Ec is None:
+            fails.append("d2c tustin dropped E")
+            continue
+        Aw, Bw, Cw, Dw = A, B, C, D
+        cc = 2 / 0.1
+        ws = (0.3, 2.0, 7.0)
+        Hc = [Dc + Cc @ np.linalg.solve(1j * w * Ec - Ac, Bc) for w in ws]
+        Hw = [Dw + Cw @ np.linalg.solve(((cc + 1j * w) / (cc - 1j * w)) * np.eye(3) - Aw, Bw) for w in ws]
+        check("d2c tustin dss", np.array(Hc), np.array(Hw), 1e-11, fails)
+    # zoh errors: pole at z = 0
+    lib.reset()
+    s = lib.mk(np.array([[0.0]]), np.array([[1.0]]), np.array([[1.0]]), np.array([[0.0]]), 0.1)
+    st, why, _ = d2c(s, 0)
+    nc += 1
+    if st != -1 or why != 1:
+        fails.append(f"d2c pole at 0: st {st} why {why}")
+
+    # matched: c2d then d2c gives the model back (no zeros added when
+    # np - nz <= 1); errors for MIMO, roots at z = 0, odd negative roots
+    def mkz(z, pz, k, Ts):
+        Z = np.empty((1, 1), dtype=object); P = np.empty((1, 1), dtype=object)
+        Z[0, 0] = np.array(z, complex); P[0, 0] = np.array(pz, complex)
+        return R.Lib.mk_zpk(lib, Z, P, np.array([[k]]), Ts)
+    for trial in range(12):
+        npl = 1 + trial % 4
+        nz = npl - (trial % 2)
+        z = list(-np.abs(rng.standard_normal(nz)) - 0.3)
+        pz = list(-np.abs(rng.standard_normal(npl)) - 0.2)
+        if npl >= 2 and trial % 3 == 0:
+            pz[0] = complex(-0.4, 2.0); pz[1] = complex(-0.4, -2.0)
+        if trial % 4 == 1:
+            pz.append(0.0)                     # integrator: gain at s0 = 1e-3/Ts
+        k = rng.standard_normal()
+        lib.reset()
+        h = mkz(z, pz, k, 0.0)
+        hd = R.ZPK(); why = ct.c_int(0)
+        st = L.ctrl_zpk_c2d_matched(ct.byref(hd), ct.byref(h), ct.c_double(0.1), ct.byref(why), ct.byref(lib.ar))
+        nc += 1
+        if st != 0:
+            fails.append(f"c2d matched st {st}")
+            continue
+        Zd, Pd, Kd = R.get_zpk(hd)
+        check("c2d matched poles", np.sort_complex(Pd[0, 0]), np.sort_complex(np.exp(np.array(pz, complex) * 0.1)),
+              1e-14, fails)
+        s0 = 1e-3 / 0.1 if trial % 4 == 1 else 0.0
+        Hc = k * np.prod(s0 - np.array(z, complex)) / np.prod(s0 - np.array(pz, complex))
+        zq = np.exp(s0 * 0.1)
+        Hd = Kd[0, 0] * np.prod(zq - Zd[0, 0]) / np.prod(zq - Pd[0, 0])
+        check("c2d matched gain", np.array([Hd]), np.array([Hc]), 1e-12, fails); nc += 1
+        if trial % 4 == 1:
+            continue                           # zeros at z = -1 added: no round trip
+        hc = R.ZPK()
+        st = L.ctrl_zpk_d2c_matched(ct.byref(hc), ct.byref(hd), ct.byref(why), ct.byref(lib.ar))
+        nc += 1
+        if st != 0:
+            fails.append(f"d2c matched st {st} why {why.value}")
+            continue
+        Zc, Pc, Kc = R.get_zpk(hc)
+        check("matched round trip k", np.array([Kc[0, 0]]), np.array([k]), 1e-10, fails)
+        check("matched round trip p", np.sort_complex(Pc[0, 0]), np.sort_complex(np.array(pz, complex)), 1e-10, fails)
+    for z, pz, want in (([], [-0.5], 4), ([-0.3], [0.5], 5), ([0.2], [0.0], 3), ([0.2], [-0.5, -0.5], 0)):
+        lib.reset()
+        h = mkz(z, pz, 1.0, 0.1)
+        hc = R.ZPK(); why = ct.c_int(0)
+        st = L.ctrl_zpk_d2c_matched(ct.byref(hc), ct.byref(h), ct.byref(why), ct.byref(lib.ar))
+        nc += 1
+        if why.value != want or (want == 0) != (st == 0):
+            fails.append(f"d2c matched reason {why.value} (st {st}) != {want}")
+        if want == 0 and st == 0:
+            Zc, Pc, Kc = R.get_zpk(hc)
+            check("d2c matched pair", np.sort_complex(Pc[0, 0]),
+                  np.sort_complex(np.array([complex(np.log(0.5), -np.pi), complex(np.log(0.5), np.pi)]) / 0.1),
+                  1e-14, fails)
+    # zpk Tustin d2c against the ss route
+    for trial in range(10):
+        nz = trial % 3; npl = nz + trial % 2 + 1
+        z = list(rng.uniform(-0.9, 0.9, nz)); pz = list(rng.uniform(-0.9, 0.9, npl))
+        k = rng.standard_normal()
+        lib.reset()
+        h = mkz(z, pz, k, 0.1)
+        hc = R.ZPK()
+        assert L.ctrl_zpk_d2c_tustin(ct.byref(hc), ct.byref(h), ct.c_double(0.0), ct.byref(lib.ar)) == 0
+        Zc, Pc, Kc = R.get_zpk(hc)
+        for w in (0.3, 2.0, 11.0):
+            sq = 1j * w
+            zq = (20 + sq) / (20 - sq)
+            Hd = k * np.prod(zq - np.array(z, complex)) / np.prod(zq - np.array(pz, complex))
+            Hc = Kc[0, 0] * np.prod(sq - Zc[0, 0]) / np.prod(sq - Pc[0, 0])
+            nc += 1
+            if abs(Hd - Hc) > 1e-10 * max(1, abs(Hd)):
+                fails.append(f"zpk d2c tustin {Hc} vs {Hd}")
     return nc
 
 

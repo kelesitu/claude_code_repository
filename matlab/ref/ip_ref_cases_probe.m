@@ -12,12 +12,16 @@ function cases = ip_ref_cases_probe()
 %                       the model size)
 %   probe/pade          pade(T, N) with one output, and its product with a
 %                       model (as used in your code)
+%   probe/matched       c2d/d2c 'matched' with a root at s = 0 (z = 1) at
+%                       several sample times: the frequency where the
+%                       gain is matched
 rng(3106, 'twister');
 L = {};
 L = ip_ref_section(L, 'probe/dss_explicit', @() sec_dss());
 L = ip_ref_section(L, 'probe/improper_ss', @() sec_improper());
 L = ip_ref_section(L, 'probe/minreal_rule', @() sec_minreal());
 L = ip_ref_section(L, 'probe/pade', @() sec_pade());
+L = ip_ref_section(L, 'probe/matched', @() sec_matched());
 cases = [L{:}];
 end
 
@@ -155,5 +159,20 @@ for T = [0.1 0.7]
         [num, den] = pade(T, N);
         L{end+1} = ip_ref_eval([id '/tf_product'], 'mtimes', {G, tf(num, den)});
     end
+end
+end
+
+% ------------------------------------------------------------------------
+function L = sec_matched()
+L = {};
+% the gain is matched at s = 0 unless a root is there; the shifted point
+% (s0 = 0.01 at Ts = 0.1 in the round-5 data) is measured at other Ts
+for Ts = [0.02 0.5 2]
+    id = sprintf('probe/matched/Ts%g', Ts);
+    L{end+1} = ip_ref_eval([id '/integ'], 'c2d', {zpk([], 0, 3), Ts, 'matched'});
+    L{end+1} = ip_ref_eval([id '/integ_lag'], 'c2d', {zpk(-2, [0 -1 -5], 4), Ts, 'matched'});
+    L{end+1} = ip_ref_eval([id '/diff'], 'c2d', {zpk(0, [-1 -3], 2), Ts, 'matched'});
+    L{end+1} = ip_ref_eval([id '/d2c_integ'], 'd2c', {zpk(0.5, [1 0.3], 2, Ts), 'matched'});
+    L{end+1} = ip_ref_eval([id '/plain'], 'c2d', {zpk(-2, [-1 -4], 3), Ts, 'matched'});
 end
 end

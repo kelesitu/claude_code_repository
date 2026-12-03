@@ -37,7 +37,7 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'pole', 'isstable', 'dcgain', 'evalfr', 'sigma', 'norm', 'gram', 'ctrb', 'obsv', ...
     'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite', 'getPeakGain', ...
     'tzero', 'zero', 'damp', 'setValue', 'getLoopTransfer', 'getIOTransfer', ...
-    'getSensitivity', 'getCompSensitivity'};
+    'getSensitivity', 'getCompSensitivity', 'c2d', 'd2c', 'd2d'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -597,37 +597,52 @@ switch op
         Rs = c{1};
         info.out = c(2:3);
 
-    case 'c2d'
-        % c2d(sys, Ts) | c2d(sys, Ts, method) | c2d(sys, Ts, c2dOptions)
-        if numel(a) < 2 || numel(a) > 3 || ~ctrl_ismodel(a{1}) || islftlike(a{1})
-            error('ctrl:unsupported', 'c2d: only c2d(ss/tf/zpk, Ts[, method])');
+    case {'c2d', 'd2c', 'd2d'}
+        % c2d(sys, Ts[, method | c2dOptions]), d2c(sys[, method | d2cOptions]),
+        % d2d(sys, Ts[, method | d2dOptions]); the result has the input class
+        notclass(a{1}, op, {'genss'});
+        nfix = 1 + ~strcmp(op, 'd2c');          % sys (and Ts)
+        if numel(a) < nfix || numel(a) > nfix + 1 || ~ctrl_ismodel(a{1}) || islftlike(a{1})
+            error('ctrl:unsupported', '%s: only %s(ss/tf/zpk%s[, method])', op, op, ...
+                repmat(', Ts', 1, nfix - 1));
         end
         method = 'zoh';  w0 = 0;
-        if numel(a) == 3
-            if ischar(a{3})
-                method = a{3};
+        if numel(a) == nfix + 1
+            if ischar(a{end})
+                method = lower(a{end});
             else
-                method = a{3}.Method;
-                w0 = a{3}.PrewarpFrequency;
+                method = a{end}.Method;
+                if isprop(a{end}, 'PrewarpFrequency') || isfield(a{end}, 'PrewarpFrequency')
+                    w0 = a{end}.PrewarpFrequency;
+                end
             end
         end
-        codes = struct('zoh', 0, 'foh', 1, 'impulse', 2, 'tustin', 3);
-        if ~isfield(codes, method)
-            error('ctrl:unsupported', 'c2d: method %s is not supported yet', method);
+        codes = struct('zoh', 0, 'foh', 1, 'impulse', 2, 'tustin', 3, 'matched', 4);
+        allowed = struct('c2d', {{'zoh', 'foh', 'impulse', 'tustin', 'matched'}}, ...
+            'd2c', {{'zoh', 'tustin', 'matched'}}, 'd2d', {{'zoh', 'tustin'}});
+        if ~any(strcmp(method, allowed.(op)))
+            error('ctrl:unsupported', '%s: method %s is not supported', op, method);
+        end
+        if ~strcmp(method, 'tustin')
+            w0 = 0;
         end
         [p, reg] = ctrl_pack(a{1}, reg);
-        if nout >= 2
+        if strcmp(op, 'c2d') && nout >= 2
             % [sysd, G] = c2d(sys, Ts): G maps [x(0); u(0)] to xd[0]
             if ~strcmp(p.cls, 'ss') || ~strcmp(method, 'zoh')
                 error('ctrl:unsupported', 'c2d: the second output only for ss models with zoh');
             end
             nosingular_e(ctrl_mex('ss', p), 'c2d');
         end
-        Rs = ctrl_mex('c2d', p, double(a{2}), codes.(method), double(w0));
-        if ~strcmp(p.cls, 'ss') && ~strcmp(Rs.cls, p.cls)
+        if strcmp(op, 'd2c')
+            Rs = ctrl_mex('d2c', p, codes.(method), double(w0));
+        else
+            Rs = ctrl_mex(op, p, double(a{2}), codes.(method), double(w0));
+        end
+        if isfield(Rs, 'cls') && isfield(p, 'cls') && ~strcmp(Rs.cls, p.cls)
             Rs = ctrl_mex(p.cls, Rs);
         end
-        if nout >= 2
+        if strcmp(op, 'c2d') && nout >= 2
             nd = size(Rs.A, 1);
             info.out = {[eye(nd), zeros(nd, size(Rs.B, 2))]};
         end

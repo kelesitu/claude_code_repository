@@ -102,8 +102,51 @@ typedef enum {
     CTRL_C2D_ZOH = 0,
     CTRL_C2D_FOH = 1,
     CTRL_C2D_IMPULSE = 2,
-    CTRL_C2D_TUSTIN = 3
+    CTRL_C2D_TUSTIN = 3,
+    CTRL_C2D_MATCHED = 4    /* zpk SISO only: ctrl_zpk_c2d_matched */
 } ctrl_c2d_method;
+
+/* Reasons given through *why with CTRL_E_ARG (MATLAB error ids):
+ *   CTRL_DISC_POLE_Z0        zoh d2c/d2d: pole at z = 0 (ZOHConversion1)
+ *   CTRL_DISC_SISO           matched: MIMO model
+ *                            (MatchedMethodRequiresSISOModel)
+ *   CTRL_DISC_MATCH_Z0       d2c matched: pole or zero at z = 0 (d2c05)
+ *   CTRL_DISC_MATCH_NEGPOLE  d2c matched: negative real pole with odd
+ *                            multiplicity (d2c04)
+ *   CTRL_DISC_MATCH_NEGZERO  d2c matched: the same for a zero (d2c10);
+ *                            zeros are checked before poles, as MATLAB */
+#define CTRL_DISC_POLE_Z0 1
+#define CTRL_DISC_SISO 2
+#define CTRL_DISC_MATCH_Z0 3
+#define CTRL_DISC_MATCH_NEGPOLE 4
+#define CTRL_DISC_MATCH_NEGZERO 5
+
+/* L = logm(A), real principal logarithm (inverse scaling and squaring on
+ * the complex Schur form; the real part is returned). CTRL_E_SINGULAR if
+ * A has a zero eigenvalue. (ctrl_disc.c) */
+int ctrl_logm(double *L, ctrl_int n, const double *A, ctrl_arena *ar);
+
+/* d2c (method ZOH or TUSTIN, prewarp > 0: Tustin with prewarping) and
+ * d2d to sample time Ts. why may be NULL. Rules: see ctrl_disc.c. zoh
+ * makes descriptor models explicit; Tustin keeps E. */
+int ctrl_ss_d2c(ctrl_ss *out, const ctrl_ss *s, ctrl_c2d_method method, double prewarp,
+                int *why, ctrl_arena *ar);
+int ctrl_ss_d2d(ctrl_ss *out, const ctrl_ss *s, double Ts, ctrl_c2d_method method,
+                double prewarp, int *why, ctrl_arena *ar);
+
+/* Tustin d2c / d2d of zpk models: zeros and poles mapped (as MATLAB);
+ * excess poles of the discrete model give zeros at s = c. */
+int ctrl_zpk_d2c_tustin(ctrl_zpk *out, const ctrl_zpk *h, double prewarp, ctrl_arena *ar);
+int ctrl_zpk_d2d_tustin(ctrl_zpk *out, const ctrl_zpk *h, double Ts, double prewarp,
+                        ctrl_arena *ar);
+
+/* matched pole-zero method (SISO zpk): roots mapped by z = exp(s Ts)
+ * (c2d) or s = log(z)/Ts (d2c); c2d adds max(0, np - nz - 1) zeros at
+ * z = -1; the gain matches at s = 0, or at s = 1e-3/Ts when a root is at
+ * s = 0 (z = 1). */
+int ctrl_zpk_c2d_matched(ctrl_zpk *out, const ctrl_zpk *h, double Ts, int *why,
+                         ctrl_arena *ar);
+int ctrl_zpk_d2c_matched(ctrl_zpk *out, const ctrl_zpk *h, int *why, ctrl_arena *ar);
 
 /* Discretize a continuous model with sample time Ts. prewarp > 0 gives
  * Tustin with frequency prewarping at that frequency (rad/s). Descriptor

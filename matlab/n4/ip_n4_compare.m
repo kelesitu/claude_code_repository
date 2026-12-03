@@ -12,6 +12,12 @@ function [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
 %   zpk zeros/poles/gains (1e-8), block names of genss/uss.
 %   info (not a failure): whether the state-space matrices are identical
 %   element by element (ss results, and getValue of genss/uss).
+%
+%   d2c/d2d zoh with MATLAB's negative real pole augmentation (the result
+%   has more states than the input): the appended coupling makes logm
+%   ill-conditioned (about pi/delta, delta = 10*sqrt(eps)*|lambda|), so
+%   both MATLAB and C are accurate to about 1e-9 only; these cases use 1e-6
+%   and report the actual error in info.
 
 status = 'pass';
 detail = '';
@@ -78,12 +84,29 @@ if order(ref) ~= nxc
     return;
 end
 
+% d2c/d2d with zoh and negative real poles: MATLAB appends a state per
+% such pole, coupled by about 1e-7, and takes a matrix logarithm that is
+% ill conditioned at that pair (about pi/1e-7); results then agree to
+% about 1e-8, not 1e-9 (also when the realizations differ, e.g. after
+% eliminating a singular E)
+tolfr = 1e-9;
+tolcf = 1e-8;
+logaug = any(strcmp(op, {'d2c', 'd2d'})) && nargin >= 5 && ~isempty(args) && ...
+    isa(args{1}, 'lti') && order(ref) > order(args{1});
+if logaug
+    tolfr = 1e-6;
+    tolcf = 1e-6;
+end
+
 % ---- frequency response of the (current / nominal) value
 w = frgrid(Ts);
 Hr = freqresp(ref, w);
 Hc = ctrl_mex('freqresp', val, w);
 e = frerr(Hc, Hr);
-if ~(e < 1e-9)
+if logaug && e >= 1e-9 && e < tolfr
+    info = sprintf('negatif reel kutup eklemesi (logm kosulu): yanit hatasi %.1e', e);
+end
+if ~(e < tolfr)
     if strcmp(op, 'minreal') && e < 1e-4
         info = 'minreal: yakin iptal, G/C 1e-4 icinde';
     elseif strcmp(op, 'minreal') && nargin >= 5 && ~isempty(args) && isa(args{1}, 'lti') && ...
@@ -150,7 +173,7 @@ switch cm
         for i = 1:numel(num)
             worst = max([worst, vrel(Rs.num{i}, num{i}), vrel(Rs.den{i}, den{i})]);
         end
-        if ~(worst < 1e-8)
+        if ~(worst < tolcf)
             status = 'FAIL';
             detail = sprintf('tf katsayilari bagil hata %.2e', worst);
             return;
@@ -170,7 +193,7 @@ switch cm
             worst = max([worst, w1, w2]);
             same = same && s1 && s2;
         end
-        if ~(worst < 1e-8)
+        if ~(worst < tolcf)
             status = 'FAIL';
             detail = sprintf('zpk degerleri bagil hata %.2e', worst);
             return;
