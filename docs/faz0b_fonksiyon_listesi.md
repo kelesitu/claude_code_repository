@@ -27,7 +27,7 @@ Bu dosyayı doldurmanın iki yolu var:
 | 13 | 'isempty'| | | | | | | | |
 | 14 | 'isfinite'| | | | | | | | |
 | 15 | 'isreal'| | | | | | | | |
-| 16 | 'istable'| | | | | | | | |
+| 16 | 'isstable'| | | | | | | | |
 | 17 | 'order'| | | | | | | | |
 | 18 | 'size'| | | | | | | | |
 | 19 | 'permute'| | | | | | | | |
@@ -120,7 +120,7 @@ Dönüştürücü (Faz1) bunları da C'ye çevirecek. Kullandıklarınızı yazm
 Kullandıklarınız:
 
 ```
-(buraya yazın)
+eig, svd, norm, max, min, abs, angle, unwrap, log10, sqrt, exp, real, imag, sort, find, any, all, logspace, linspace, interp1, trapz, cumsum, isnan, isinf, linspace
 ```
 
 ## 5. Yapı bilgileri (yaklaşık değerler yeterli)
