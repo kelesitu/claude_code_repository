@@ -830,7 +830,8 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         ctrl_int k;
         mxArray *S;
         if (x.ny != x.nu)
-            mexErrMsgIdAndTxt("ctrl:unsupported", "allmargin: the model must be square (loop transfer)");
+            mexErrMsgIdAndTxt("Control:analysis:allmargin1",
+                              "ALLMARGIN requires a nonempty linear model with as many inputs as outputs.");
         S = mxCreateStructMatrix((mwSize)x.ny, 1, 7, fn);
         for (k = 0; k < x.ny; ++k) {
             ctrl_margins mg;

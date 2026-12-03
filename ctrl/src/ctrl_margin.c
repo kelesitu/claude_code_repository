@@ -247,8 +247,12 @@ int ctrl_ss_bandwidth(double *fb, const ctrl_ss *s, double drop, ctrl_arena *ar)
     if (s->ny != 1 || s->nu != 1) return CTRL_E_DIM;
     CTRL_TRY(ctrl_ss_dcgain(&dc, s, ar));
     dc = fabs(dc);
-    if (!(dc < HUGE_VAL) || dc == 0.0) {
+    if (!(dc < HUGE_VAL)) {
         *fb = nan_val();
+        return CTRL_OK;
+    }
+    if (dc == 0.0) {                 /* MATLAB: Inf for a zero DC gain */
+        *fb = HUGE_VAL;
         return CTRL_OK;
     }
     thr = dc * pow(10.0, drop / 20.0);
@@ -524,15 +528,26 @@ int ctrl_ss_allmargin(ctrl_margins *mg, const ctrl_ss *s, ctrl_int loop, ctrl_ar
     if (st) FAIL(st);
     for (i = 0; i < nc && mg->npm < cap - 1; ++i) {
         double ph, pm, lag;
+        if (wc[i] > 0.0 && wc[i] < 1e-6) {
+            /* |G(0)| = 1: the crossing found at a rounding-level frequency
+             * is w = 0 (MATLAB lists it there, PM -180, DM Inf) */
+            ctrl_cplx H0;
+            st = resp_at(&H0, &L, 0.0, ar);
+            if (st) FAIL(st);
+            if (fabs(hypot(H0.re, H0.im) - 1.0) <= 1e-9) wc[i] = 0.0;
+        }
         st = resp_at(&H, &L, wc[i], ar);
         if (st) FAIL(st);
+        /* the response of a real model is real at w = 0 and at Nyquist:
+         * a rounding-level imaginary part would turn PM = -180 into 180 */
+        if (wc[i] == 0.0 || (disc && wc[i] >= PI_ / ts * (1.0 - 1e-12))) H.im = 0.0;
         ph = atan2(H.im, H.re) * 180.0 / PI_;
         pm = fmod(ph + 360.0, 360.0) - 180.0;
         lag = (pm >= 0.0 ? pm : pm + 360.0) * PI_ / 180.0;
         mg->wpm[mg->npm] = wc[i];
         mg->pm[mg->npm++] = pm;
         mg->wdm[mg->ndm] = wc[i];
-        mg->dm[mg->ndm++] = lag / wc[i] / (disc ? ts : 1.0);
+        mg->dm[mg->ndm++] = wc[i] > 0.0 ? lag / wc[i] / (disc ? ts : 1.0) : HUGE_VAL;
     }
     /* |G(Inf)| > 1: any delay destabilizes (MATLAB: 0 at w = Inf, also for
      * discrete models, where G(Inf) is the feedthrough) */
@@ -546,7 +561,8 @@ int ctrl_ss_allmargin(ctrl_margins *mg, const ctrl_ss *s, ctrl_int loop, ctrl_ar
         r = h.np[0] - h.nz[0];
         hinf = r < 0 ? HUGE_VAL : (r == 0 ? fabs(K) : 0.0);
     }
-    if (hinf > 1.0) {
+    if (hinf > 1.0 && stable_full) {
+        /* only for a stable closed loop (probe: no entry when unstable) */
         mg->wdm[mg->ndm] = HUGE_VAL;
         mg->dm[mg->ndm++] = 0.0;
     } else if (disc && stable_full) {
