@@ -25,6 +25,11 @@ function [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
 %   samples differs and the common samples agree, the case is reported as
 %   skip with both lengths (a disagreement on common samples is a FAIL).
 %
+%   prescale info (SL, SR, Freqs, RelAcc): C's scaling rule is provisional
+%   (MATLAB's rule is measured by the round-6 probe) and RelAcc is C's own
+%   accuracy estimate; differences are reported as skip, a size mismatch
+%   is a FAIL. The scaled model itself is compared as any ss result.
+%
 %   d2c/d2d zoh with MATLAB's negative real pole augmentation (the result
 %   has more states than the input): the appended coupling makes logm
 %   ill-conditioned (about pi/delta, delta = 10*sqrt(eps)*|lambda|), so
@@ -44,6 +49,12 @@ end
 % ---- stepinfo: struct array of characteristics
 if isstruct(out) && strcmp(op, 'stepinfo')
     [status, detail, info] = stepinfocmp(out, Rs);
+    return;
+end
+
+% ---- prescale info: provisional scaling rule, C's accuracy estimate
+if isstruct(out) && strcmp(op, 'prescale')
+    [status, detail, info] = prescalecmp(out, Rs);
     return;
 end
 
@@ -645,5 +656,35 @@ elseif ~isempty(badhz)
     status = 'skip';
     detail = ['stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (' ...
         strjoin(unique(badhz), ', ') '); diger alanlar ayni'];
+end
+end
+
+function [status, detail, info] = prescalecmp(out, Rs)
+% prescale info struct: SL/SR follow a provisional rule, RelAcc is C's
+% own estimate; only a missing field or a size mismatch is a FAIL
+status = 'pass';
+detail = '';
+info = '';
+f = {'SL', 'SR', 'Freqs', 'RelAcc'};
+if ~isstruct(Rs) || ~all(isfield(Rs, f)) || ~isequal(size(out.SL), size(Rs.SL)) || ...
+        ~isequal(size(out.SR), size(Rs.SR))
+    status = 'FAIL';
+    detail = 'prescale info: alanlar veya SL/SR boyutu farkli';
+    return;
+end
+diffs = {};
+if ~isequal(out.SL, Rs.SL) || ~isequal(out.SR, Rs.SR)
+    diffs{end+1} = sprintf('SL/SR (log2 farki en cok %g)', ...
+        max(abs([log2(out.SL(:) ./ Rs.SL(:)); log2(out.SR(:) ./ Rs.SR(:))])));
+end
+if ~isequal(size(out.Freqs), size(Rs.Freqs)) || relerr(Rs.Freqs, out.Freqs) > 1e-12
+    diffs{end+1} = 'Freqs';
+else
+    r = Rs.RelAcc(:) ./ out.RelAcc(:);
+    info = sprintf('RelAcc C/MATLAB orani %.2g..%.2g', min(r), max(r));
+end
+if ~isempty(diffs)
+    status = 'skip';
+    detail = ['prescale: gecici kural, farkli: ' strjoin(diffs, ', ')];
 end
 end

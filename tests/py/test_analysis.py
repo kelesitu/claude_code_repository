@@ -208,6 +208,7 @@ def main():
     n_checks += check_disc(lib, rng, fails)
     n_checks += check_margin(lib, rng, fails)
     n_checks += check_time(lib, rng, fails)
+    n_checks += check_scale(lib, rng, fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
     for f in fails[:40]:
         print("  FAIL", f)
@@ -981,6 +982,112 @@ def check_time(lib, rng, fails):
                 fails.append(f"stepinfo_data {f} trial {trial}: {a} vs {b}")
         nc_ += 1
     return nc_
+
+
+
+def gebal_ref(A, B, C, wc=2.0):
+    """reference of the explicit prescale rule: dgebal loop (radix 2, 2-norms,
+    0.95) on the states of [A B; wc*C 0] without the diagonal of A"""
+    A = A.copy(); B = B.copy(); C = C.copy() * wc; n = A.shape[0]; d = np.ones(n)
+    for _ in range(200):
+        noconv = False
+        for i in range(n):
+            c = np.sqrt(np.sum(np.delete(A[:, i], i) ** 2) + np.sum(C[:, i] ** 2))
+            r = np.sqrt(np.sum(np.delete(A[i, :], i) ** 2) + np.sum(B[i, :] ** 2))
+            if c == 0 or r == 0:
+                continue
+            g, f, s0 = r / 2, 1.0, c + r
+            while c < g:
+                f *= 2; c *= 2; r /= 2; g /= 2
+            g = c / 2
+            while g >= r:
+                f /= 2; c /= 2; g /= 2; r *= 2
+            if c + r >= 0.95 * s0:
+                continue
+            d[i] *= f; A[i, :] /= f; B[i, :] /= f; A[:, i] *= f; C[:, i] *= f
+            noconv = True
+        if not noconv:
+            break
+    return d
+
+
+def check_scale(lib, rng, fails):
+    """prescale: the scaled model, the explicit rule, the report grid and
+    the accuracy estimate"""
+    L = lib.L
+    nc_ = 0
+    eps = np.finfo(float).eps
+
+    def mats(o, n, p, m):
+        g = lambda P, r, c: np.ctypeslib.as_array(P, shape=(r * c,)).reshape((r, c), order="F").copy()
+        return g(o.A, n, n), g(o.B, n, m), g(o.C, p, n), g(o.D, p, m), (g(o.E, n, n) if o.E else None)
+
+    for trial in range(40):
+        Ts = 0.0 if trial % 3 else 0.1
+        n = 2 + trial % 6
+        p, m = 1 + trial % 2, 1 + (trial // 2) % 3
+        A, B, C, D = rss(rng, n, p, m, Ts)
+        T = np.diag(10.0 ** (2 * rng.standard_normal(n)))
+        Ti = np.linalg.inv(T)
+        A, B, C = Ti @ A @ T, Ti @ B, C @ T
+        E = None
+        if trial % 5 == 4:
+            E = np.diag(10.0 ** rng.standard_normal(n)) @ (np.eye(n) + 0.3 * rng.standard_normal((n, n)))
+            A = E @ A; B = E @ B
+        lib.reset()
+        s = lib.mk(A, B, C, D, Ts, E)
+        o = SS(); SL = arr(n); SR = arr(n)
+        assert L.ctrl_ss_prescale(ct.byref(o), ptr(SL), ptr(SR), ct.byref(s), ct.byref(lib.ar)) == 0
+        Ao, Bo, Co, Do, Eo = mats(o, n, p, m)
+        ok = np.all(np.log2(SL) == np.round(np.log2(SL))) and np.all(np.log2(SR) == np.round(np.log2(SR)))
+        ok &= check("prescale A", Ao, np.diag(SL) @ A @ np.diag(SR), 0, fails)
+        ok &= check("prescale B", Bo, np.diag(SL) @ B, 0, fails)
+        ok &= check("prescale C", Co, C @ np.diag(SR), 0, fails)
+        ok &= check("prescale D", Do, D, 0, fails)
+        if E is None:
+            ok &= Eo is None and np.all(SL * SR == 1.0)
+            ok &= check("prescale rule", SR, gebal_ref(A, B, C), 0, fails)
+        else:
+            ok &= check("prescale E", Eo, np.diag(SL) @ E @ np.diag(SR), 0, fails)
+            # rows of [A E B] and columns of [A; E; C] end near norm 1
+            rn = np.sqrt((Ao ** 2).sum(1) + (Eo ** 2).sum(1) + (Bo ** 2).sum(1))
+            cn = np.sqrt((Ao ** 2).sum(0) + (Eo ** 2).sum(0) + (Co ** 2).sum(0))
+            ok &= bool(np.all(np.abs(np.log2(cn)) <= 0.5 + 1e-12)) and bool(np.all(np.abs(np.log2(rn)) < 2.5))
+        if not ok:
+            fails.append(f"prescale trial {trial}")
+        # frequency response unchanged; accuracy estimate
+        w = np.array([0.3, 2.0])
+        EE = np.eye(n) if E is None else E
+        EO = np.eye(n) if Eo is None else Eo
+        ra = arr(2)
+        assert L.ctrl_ss_relacc(ptr(ra), ct.byref(o), ct.c_ssize_t(2), ptr(w), ct.byref(lib.ar)) == 0
+        for k, wk in enumerate(w):
+            z = 1j * wk if Ts == 0 else np.exp(1j * wk * Ts)
+            M = z * EO - Ao
+            X = np.linalg.solve(M, Bo)
+            H = Co @ X + Do
+            H0 = C @ np.linalg.solve(z * EE - A, B) + D
+            # the badly scaled original is the less accurate side (cond up to ~1e8)
+            check("prescale fr", H, H0, 1e-9 * max(1, np.abs(H0).max()), fails)
+            want = eps * np.linalg.norm(M, 1) * np.linalg.norm(np.linalg.inv(M), 1) * \
+                np.linalg.norm(Co, 1) * np.linalg.norm(X, 1) / np.linalg.norm(H, 1)
+            check("relacc", ra[k], want, 1e-8 * want, fails)
+        nc_ += 3
+    # report grids
+    lib.reset()
+    s = lib.mk(-np.eye(2), np.ones((2, 1)), np.ones((1, 2)), np.zeros((1, 1)))
+    for band, want in (((0.1, 100.0), [0.1, 1, 10, 100]), ((0.3, 70.0), [0.3, 1, 10, 70]),
+                       ((1e-3, 1e-1), [1e-3, 1e-2, 1e-1]), (None, [1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10, 100, 1e3, 2e4])):
+        w = arr(64); nw = ct.c_ssize_t()
+        bp = (ct.c_double * 2)(*band) if band else None
+        assert L.ctrl_ss_prescale_freqs(ptr(w), ct.byref(nw), ct.c_ssize_t(64), ct.byref(s), bp, ct.byref(lib.ar)) == 0
+        check(f"prescale freqs {band}", w[:nw.value], np.array(want, float), 1e-12, fails)
+        nc_ += 1
+    sd = lib.mk(-0.5 * np.eye(2), np.ones((2, 1)), np.ones((1, 2)), np.zeros((1, 1)), 0.1)
+    w = arr(64); nw = ct.c_ssize_t()
+    assert L.ctrl_ss_prescale_freqs(ptr(w), ct.byref(nw), ct.c_ssize_t(64), ct.byref(sd), None, ct.byref(lib.ar)) == 0
+    check("prescale freqs discrete", w[:nw.value], np.r_[10.0 ** np.arange(-5, 2), np.pi / 0.1], 1e-12, fails)
+    return nc_ + 1
 
 
 if __name__ == "__main__":

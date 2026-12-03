@@ -40,7 +40,8 @@
  *          step(mode, wantx) -> {y, t, x}: mode [] automatic grid, scalar
  *          Tfinal, vector t (uniform, from 0) | stepinfo(st, rt) -> ny-by-nu
  *          struct | stepinfo_data(Y, t, yfinal, st, rt, disc) (Y ns-by-K,
- *          t ns or [] for 1:ns, yfinal K) -> 1-by-K struct
+ *          t ns or [] for 1:ns, yfinal K) -> 1-by-K struct |
+ *          prescale(band or []) -> {ss, SL, SR, Freqs, RelAcc}
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -637,7 +638,7 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         strcmp(op, "evalfr") && strcmp(op, "tzero") && strcmp(op, "damp") &&
         strcmp(op, "peakgain") && strcmp(op, "explicit") && strcmp(op, "gaincross") &&
         strcmp(op, "bandwidth") && strcmp(op, "allmargin") && strcmp(op, "step") &&
-        strcmp(op, "stepinfo"))
+        strcmp(op, "stepinfo") && strcmp(op, "prescale"))
         return -1000;
     if (!strcmp(op, "c2d") && a->kind == 1 && a->s.cls == CTRL_CLS_ZPK &&
         (int)scalar(args[2]) == (int)CTRL_C2D_TUSTIN) {
@@ -655,6 +656,33 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         if (!p) return CTRL_E_NOMEM;
         TRY(ctrl_ss_pole(p, &np, &x, ar));
         *res = cmat(np, p);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "prescale")) {
+        /* prescale(sys, band or []) -> {scaled ss, SL, SR, Freqs, RelAcc} */
+        ctrl_ss r;
+        ctrl_int n = x.nx, nw = 0;
+        double *SL = ctrl_arena_doubles(ar, n + 1), *SR = ctrl_arena_doubles(ar, n + 1);
+        double *w = ctrl_arena_doubles(ar, 64), *ra = ctrl_arena_doubles(ar, 64), band[2];
+        const double *bp = NULL;
+        mxArray *c;
+        if (!SL || !SR || !w || !ra) return CTRL_E_NOMEM;
+        if (nargs >= 2 && mxGetNumberOfElements(args[1]) > 0) {
+            if (mxGetNumberOfElements(args[1]) != 2) return CTRL_E_DIM;
+            band[0] = dvals(args[1], "band")[0];
+            band[1] = dvals(args[1], "band")[1];
+            bp = band;
+        }
+        TRY(ctrl_ss_prescale(&r, SL, SR, &x, ar));
+        TRY(ctrl_ss_prescale_freqs(w, &nw, 64, &x, bp, ar));
+        TRY(ctrl_ss_relacc(ra, &r, nw, w, ar));
+        c = mxCreateCellMatrix(1, 5);
+        mxSetCell(c, 0, write_ss(&r));
+        mxSetCell(c, 1, dmat(n, 1, SL));
+        mxSetCell(c, 2, dmat(n, 1, SR));
+        mxSetCell(c, 3, dmat(nw, 1, w));
+        mxSetCell(c, 4, dmat(nw, 1, ra));
+        *res = c;
         return CTRL_OK;
     }
     if (!strcmp(op, "explicit")) {

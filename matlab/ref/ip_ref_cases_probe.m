@@ -25,6 +25,10 @@ function cases = ip_ref_cases_probe()
 %   probe/freqgrid      [H, w] = freqresp(sys) and [sv, w] = sigma(sys)
 %                       without a frequency vector on simple models:
 %                       MATLAB's automatic frequency grid
+%   probe/prescale      [scaledsys, info] = prescale(sys) on random badly
+%                       scaled models (orders 2-8, MIMO, discrete,
+%                       descriptor), with B and C scaled separately: the
+%                       scaling rule and the default accuracy grid
 rng(3106, 'twister');
 L = {};
 L = ip_ref_section(L, 'probe/dss_explicit', @() sec_dss());
@@ -35,6 +39,7 @@ L = ip_ref_section(L, 'probe/matched', @() sec_matched());
 L = ip_ref_section(L, 'probe/margin', @() sec_margin());
 L = ip_ref_section(L, 'probe/timegrid', @() sec_timegrid());
 L = ip_ref_section(L, 'probe/freqgrid', @() sec_freqgrid());
+L = ip_ref_section(L, 'probe/prescale', @() sec_prescale());
 cases = [L{:}];
 end
 
@@ -346,4 +351,50 @@ end
 % sigma with a frequency range {wmin, wmax}
 L{end+1} = ip_ref_eval('probe/freqgrid/so_z0.05/range', 'sigma', {F{4, 2}, {0.1, 10}}, 2);
 L{end+1} = ip_ref_eval('probe/freqgrid/fo_a1/range', 'sigma', {F{1, 2}, {1e-3, 1e3}}, 2);
+end
+
+% ------------------------------------------------------------------------
+function L = sec_prescale()
+% random models with a badly scaled state basis; the same model with B or
+% C multiplied by a power of 10 (weighting of B and C); 2-by-2 structured
+% models; discrete and descriptor models; focus bands
+L = {};
+k = 0;
+for n = [2 3 4 5 6 8]
+    for io = [1 1; 2 1; 1 2; 2 3]'
+        k = k + 1;
+        G = ip_ref_rss(n, io(1), io(2), 0);
+        G = ss2ss(G, diag(10 .^ (2 * randn(n, 1))));
+        id = sprintf('probe/prescale/r%d_n%d_%dx%d', k, n, io(1), io(2));
+        L{end+1} = ip_ref_eval(id, 'prescale', {G}, 2);
+    end
+end
+G0 = ss2ss(ip_ref_rss(4, 1, 1, 0), diag(10 .^ [-2 0 1 3]));
+for e = [-6 -3 -1 1 3 6]
+    Gb = ss(G0.A, G0.B * 10^e, G0.C, G0.D);
+    Gc = ss(G0.A, G0.B, G0.C * 10^e, G0.D);
+    L{end+1} = ip_ref_eval(sprintf('probe/prescale/Bx1e%d', e), 'prescale', {Gb}, 2);
+    L{end+1} = ip_ref_eval(sprintf('probe/prescale/Cx1e%d', e), 'prescale', {Gc}, 2);
+end
+L{end+1} = ip_ref_eval('probe/prescale/Ascale1e3', 'prescale', ...
+    {ss(1e3 * G0.A, G0.B, G0.C, G0.D)}, 2);
+L{end+1} = ip_ref_eval('probe/prescale/Ascale1e-3', 'prescale', ...
+    {ss(1e-3 * G0.A, G0.B, G0.C, G0.D)}, 2);
+for a12 = [1e-4 1e-2 1 1e2 1e4]
+    A = [-1 a12; -1 / a12 -2];
+    L{end+1} = ip_ref_eval(sprintf('probe/prescale/two_a12_%g', a12), 'prescale', ...
+        {ss(A, [1; 0], [0 1], 0)}, 2);
+    L{end+1} = ip_ref_eval(sprintf('probe/prescale/two_b_%g', a12), 'prescale', ...
+        {ss([-1 1; -1 -2], [a12; 1], [1 1], 0)}, 2);
+end
+for i = 1:4
+    Gd = ss2ss(ip_ref_rss(3 + i, 1, 1, 0.1 * i), diag(10 .^ (2 * randn(3 + i, 1))));
+    L{end+1} = ip_ref_eval(sprintf('probe/prescale/disc%d', i), 'prescale', {Gd}, 2);
+    Ge = ip_ref_rdss(2 + i, 0, 1, 1, 0, 'zero');
+    L{end+1} = ip_ref_eval(sprintf('probe/prescale/dss%d', i), 'prescale', {Ge}, 2);
+end
+L{end+1} = ip_ref_eval('probe/prescale/band_low', 'prescale', {G0, {1e-3, 1e-1}}, 2);
+L{end+1} = ip_ref_eval('probe/prescale/band_high', 'prescale', {G0, {10, 1e4}}, 2);
+L{end+1} = ip_ref_eval('probe/prescale/band_odd', 'prescale', {G0, {0.3, 70}}, 2);
+L{end+1} = ip_ref_eval('probe/prescale/static', 'prescale', {ss(2)}, 2);
 end

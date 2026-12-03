@@ -28,6 +28,7 @@
  *   ctrl_ss_step       step response on a uniform grid (ctrl_time.c)
  *   ctrl_ss_stepgrid   MATLAB's time grid of step(sys) and step(sys, Tf)
  *   ctrl_stepinfo_data stepinfo(y, t, yfinal); ctrl_ss_stepinfo stepinfo(sys)
+ *   ctrl_ss_prescale   prescale: diagonal state scaling (ctrl_scale.c)
  */
 #ifndef CTRL_ANALYSIS_H
 #define CTRL_ANALYSIS_H
@@ -256,6 +257,19 @@ void ctrl_stepinfo_data(ctrl_stepinfo *si, const double *y, const double *t, ctr
  * and an infinite peak, as MATLAB. */
 int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double st, const double rt[2],
                      ctrl_arena *ar);
+
+/* prescale: scaled model *out and its scalings (powers of 2, nx each):
+ * out = (diag(SL) A diag(SR), diag(SL) B, C diag(SR), D, diag(SL) E diag(SR));
+ * SL = 1 ./ SR for explicit models.  The rule is in ctrl_scale.c. */
+int ctrl_ss_prescale(ctrl_ss *out, double *SL, double *SR, const ctrl_ss *s, ctrl_arena *ar);
+/* frequencies of the accuracy report: decades of band = {fmin, fmax} (ends
+ * included); band NULL: 1e-5 ... 1e3, 2e4 (pi/Ts at most); at most maxw */
+int ctrl_ss_prescale_freqs(double *w, ctrl_int *nw, ctrl_int maxw, const ctrl_ss *s,
+                           const double *band, ctrl_arena *ar);
+/* relative accuracy estimate of the frequency response at w (rad/TimeUnit):
+ * eps cond1(zE - A) |C|_1 |X|_1 / |H|_1, X = (zE - A)^-1 B, H = C X + D */
+int ctrl_ss_relacc(double *relacc, const ctrl_ss *s, ctrl_int nw, const double *w,
+                   ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

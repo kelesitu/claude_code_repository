@@ -737,6 +737,24 @@ switch op
     case 'stepinfo'
         Rs = stepinfo_eval(a, reg);
 
+    case 'prescale'
+        % [scaledsys, info] = prescale(sys[, {fmin, fmax}]) for ss models;
+        % info: SL, SR (scalings), Freqs, RelAcc (C's accuracy estimate)
+        if numel(a) > 2 || ~isa(a{1}, 'ss') || islftlike(a{1}) || ...
+                (numel(a) == 2 && ~(iscell(a{2}) && numel(a{2}) == 2))
+            error('ctrl:unsupported', 'prescale: only prescale(ss[, {fmin, fmax}])');
+        end
+        band = [];
+        if numel(a) == 2
+            band = double([a{2}{:}]);
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        c = ctrl_mex('prescale', p, band);
+        Rs = c{1};
+        if nout >= 2
+            info.out = {struct('SL', c{2}, 'SR', c{3}, 'Freqs', c{4}, 'RelAcc', c{5})};
+        end
+
     case 'sigma'
         if numel(a) < 2 || ~isnumeric(a{2}) || numel(a) > 3
             error('ctrl:unsupported', 'sigma: only sigma(sys, w[, type]) with a frequency vector');
