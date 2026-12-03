@@ -35,7 +35,8 @@
  *          tustin of zpk return zpk) | expm(A) | logm(A) |
  *          lqr(A, B, Q, R, N, discrete) -> {K, S, e} | tzero -> {z, nrank} |
  *          damp -> {wn, zeta, p} | peakgain(tol, band) -> {gpeak, fpeak} |
- *          pade(T, N) -> {num, den}
+ *          pade(T, N) -> {num, den} | gaincross(g) -> column |
+ *          bandwidth(drop) | allmargin -> ny-by-1 struct array
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -591,7 +592,8 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         strcmp(op, "ctrb") && strcmp(op, "obsv") && strcmp(op, "sigma") &&
         strcmp(op, "gram") && strcmp(op, "norm2") && strcmp(op, "c2d") &&
         strcmp(op, "evalfr") && strcmp(op, "tzero") && strcmp(op, "damp") &&
-        strcmp(op, "peakgain") && strcmp(op, "explicit"))
+        strcmp(op, "peakgain") && strcmp(op, "explicit") && strcmp(op, "gaincross") &&
+        strcmp(op, "bandwidth") && strcmp(op, "allmargin"))
         return -1000;
     if (!strcmp(op, "c2d") && a->kind == 1 && a->s.cls == CTRL_CLS_ZPK &&
         (int)scalar(args[2]) == (int)CTRL_C2D_TUSTIN) {
@@ -729,6 +731,50 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         mxSetCell(c, 1, dmat(np, 1, ze));
         mxSetCell(c, 2, cmat(np, pl));
         *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "gaincross")) {
+        /* getGainCrossover(sys, g) -> column vector */
+        ctrl_int nc;
+        double *wc = ctrl_arena_doubles(ar, 2 * x.nx + x.ny + x.nu + 1);
+        if (!wc) return CTRL_E_NOMEM;
+        TRY(ctrl_ss_gaincross(wc, &nc, &x, scalar(args[1]), ar));
+        *res = dmat(nc, 1, wc);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "bandwidth")) {
+        double fb;
+        if (x.ny != 1 || x.nu != 1)
+            mexErrMsgIdAndTxt("Control:general:FirstArgSISOModel",
+                              "The first input argument of the \"bandwidth\" command must be a SISO model.");
+        TRY(ctrl_ss_bandwidth(&fb, &x, nargs >= 2 ? scalar(args[1]) : -3.0, ar));
+        *res = mxCreateDoubleScalar(fb);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "allmargin")) {
+        /* ny-by-1 struct array (loop-at-a-time margins for MIMO models) */
+        static const char *fn[7] = {"GainMargin", "GMFrequency", "PhaseMargin", "PMFrequency",
+                                    "DelayMargin", "DMFrequency", "Stable"};
+        ctrl_int k;
+        mxArray *S;
+        if (x.ny != x.nu)
+            mexErrMsgIdAndTxt("ctrl:unsupported", "allmargin: the model must be square (loop transfer)");
+        S = mxCreateStructMatrix((mwSize)x.ny, 1, 7, fn);
+        for (k = 0; k < x.ny; ++k) {
+            ctrl_margins mg;
+            size_t mk = ctrl_arena_mark(ar);
+            st = ctrl_ss_allmargin(&mg, &x, k, ar);
+            if (st) { mxDestroyArray(S); return st; }
+            mxSetField(S, (mwIndex)k, "GainMargin", dmat(1, mg.ngm, mg.gm));
+            mxSetField(S, (mwIndex)k, "GMFrequency", dmat(1, mg.ngm, mg.wgm));
+            mxSetField(S, (mwIndex)k, "PhaseMargin", dmat(1, mg.npm, mg.pm));
+            mxSetField(S, (mwIndex)k, "PMFrequency", dmat(1, mg.npm, mg.wpm));
+            mxSetField(S, (mwIndex)k, "DelayMargin", dmat(1, mg.ndm, mg.dm));
+            mxSetField(S, (mwIndex)k, "DMFrequency", dmat(1, mg.ndm, mg.wdm));
+            mxSetField(S, (mwIndex)k, "Stable", mxCreateLogicalScalar((mxLogical)(mg.stable ? 1 : 0)));
+            ctrl_arena_release(ar, mk);
+        }
+        *res = S;
         return CTRL_OK;
     }
     if (!strcmp(op, "peakgain")) {

@@ -44,20 +44,20 @@ Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır.
 | 36–37 | `step`, `stepinfo` | zaman | Sırada; MATLAB'ın otomatik ızgarası da gerekli (cevap 2) |
 | 38 | `sigma` | frekans | Verilen `w` ile **yazıldı** (tip 0–3); otomatik ızgara sırada (cevap 2) |
 | 39–40 | `evalfr`, `dcgain` | frekans | **Yazıldı** |
-| 41 | `bandwidth` | frekans | Referans bekleniyor |
+| 41 | `bandwidth` | frekans | **Yazıldı**: DC kazancına göre ilk düşüş kesişimi (MATLAB ile 1e-13); SISO değilse `FirstArgSISOModel`; sonsuz DC kazancında NaN, düşüş yoksa Inf; DC kazancı 0 durumu round-6 `probe` ile ölçülüyor |
 | 42 | `getPeakGain` | frekans | **Yazıldı** (tol, `[fmin fmax]` bandı, 2 çıktı); Bruinsma–Steinbuch + tepe cilalama |
-| 43 | `getGainCrossover` | frekans | Referans bekleniyor; MIMO'da tüm tekil değer kesişimleri (Hamilton özdeğerleri) |
+| 43 | `getGainCrossover` | frekans | **Yazıldı**: en büyük tekil değerin kesişimleri (MIMO'da da; veriyle doğrulandı), sütun vektörü; tanımlayıcı/uygun olmayan modeller dahil; MATLAB ile 4e-14 |
 | 44 | `norm` | frekans | H2 ve `Inf` (`'inf'`, tol, `[ninf, fpeak]`) **yazıldı**; tanımlayıcı ve uygun olmayan modeller dahil |
 | 45–46 | `db2mag`, `mag2db` | sayısal | **Yazıldı** |
 | 47 | `pole` | kök | **Yazıldı** |
 | 48–50 | `zero`, `damp`, `tzero` | kök | **Yazıldı**: `tzero` (2 çıktı, `(A,B,C,D[,E])` biçimi), `zero` (SISO'da kazanç), `damp` (3 çıktı) |
-| 51–52 | `allmargin`, `margin` | frekans | Referans bekleniyor |
+| 51–52 | `allmargin`, `margin` | frekans | **Yazıldı**: tüm kazanç/faz/gecikme payları, w = 0 ve w = ∞ (ayrıkta Nyquist) uçları, MIMO'da döngü-döngü (diğer döngüler kapalı), `Stable`; `margin` |log GM| ve |PM| en küçüğünü seçer, SISO değilse `margin1`. 52 durumun hepsinde yapı aynı; değerler MATLAB'ın kendi yaklaşıklığı kadar (≤1e-3) farklı (aşağıda) |
 | 53–54 | `lqr`, `dlqr` | tasarım | **Yazıldı** (Riccati: sıralı Schur / QZ) |
 | 55 | `gram` | tasarım | **Yazıldı** (`c`, `o`, `cf`, `of`) |
 | 56–57 | `ctrb`, `obsv` | tasarım | **Yazıldı** |
 | 58–65 | `isinf`, `isnan`, `any`, `all`, `min`, `max`, `svd`, `eig` | sayısal | Sayısal dizilerde Faz1 dönüştürücüsünün işi; `eig(sys)` referansla kontrol ediliyor |
 
-"Yazıldı": C'de var, SciPy/NumPy'ye karşı birim testi geçti (`tests/py/test_analysis.py`, 1668 kontrol); round-5 N4 farkları düzeltildi (aşağıda), tekrar N4 bekleniyor.
+"Yazıldı": C'de var, SciPy/NumPy'ye karşı birim testi geçti (`tests/py/test_analysis.py`, 2115 kontrol); round-5 N4 farkları düzeltildi (aşağıda), tekrar N4 bekleniyor.
 
 ## Analiz noktası işlemleri (round-5 verisinden)
 
@@ -99,6 +99,9 @@ AnalysisPoint kanalı c'nin girişi z_c (modelden gelen), çıkışı w_c (model
 - **`d2c`/`d2d` zoh:** MATLAB'ın kuralı: A `dgebal('S')` ile ölçeklenir, gerçel Schur biçiminde her negatif reel 1×1 blok için bir durum eklenir (değeri λ, bağlaşım δ = 10·√eps·|λ|), sonra `logm([[A B];[0 I]])/Ts`. Bu bağlaşım logm'yi kötü koşullu yapar (koşul ~π/δ): matrisler ~1e-7, yanıt ~1e-9 farklıdır; N4 yalnızca bu eklemenin olduğu durumlarda 1e-6 toleransı kullanır ve gerçek hatayı bilgi olarak yazar. `d2d` oranı tamsayıysa `M^q` (ikili üs alma, eleman eleman aynı), değilse `expm(r·logm(M))`. z = 0'da kutup → `ZOHConversion1`.
 - **`d2c`/`d2d` tustin:** Kapalı formüller (açık ve tanımlayıcı), MATLAB ile eleman eleman aynı; `zpk`'da kökler eşlenir, fazla kutuplar s = c'de sıfır verir.
 - **matched:** z = exp(sTs) / s = log(z)/Ts; çift katlı negatif reel kökler log|r|/Ts ± iπ/Ts çiftine gider; `c2d` np − nz − 1 tane z = −1 sıfırı ekler. Kazanç s = 0'da, kök s = 0'daysa s0 = 1e-3/Ts'de eşlenir (yalnızca Ts = 0.1 verisi var; round-6 `probe` başka Ts ile ölçüyor).
+- **Kazanç kesişimleri (`getGainCrossover`, `bandwidth`, faz payı):** σ, G(jω)'nın tekil değeri ⇔ jω (ayrıkta e^{jωTs}) doğrusal bir demetin özdeğeri (x, dual durum, v, u değişkenleriyle; ters alma yok, tanımlayıcı/uygun olmayan modelleri de kapsar). Eksen (birim çember) üzerindeki adaylardan σ_max'ın gerçekten g olduğu frekanslar tutulur, sekant adımlarıyla cilalanır. DC kazancı tam g ise MATLAB gibi yuvarlama düzeyinde küçük bir frekans verir.
+- **`allmargin`:** Faz kesişimleri G(s) − G(−s)'in sanal eksendeki sıfırları (ayrık modeller çift doğrusal dönüşümle sürekliye taşınır). Uçlar sıfır/kutup sayımından: s = 0'da z0 sıfır, p0 kutup varsa faz açı(c) + 90(z0 − p0)'a, ∞'da göreli derece r ile açı(k) − 90r'ye gider; −180'e (mod 360) giderse orada GM (1/|G|, 0 veya Inf). Gecikme payı (PM ≥ 0 ? PM : PM + 360)/ω (ayrıkta örnek sayısı). MATLAB'ın ek girdileri: |G(∞)| > 1 ise (ayrıkta da besleme terimi) DM = 0 @ Inf; ayrıkta nominal kapalı çevrim kararlı ama bir örnek gecikmeyle kararsızsa DM = 1 @ π/Ts (iki durumdan çıkarıldı, round-6 `probe` ile sınanıyor).
+- **MATLAB'ın margin doğruluğu:** MATLAB kesişimleri bir toleransa kadar iyileştiriyor: örneğin `tf(5, conv([1 -1],[1 4]))`'te kesin ωc = 0.716853, MATLAB 0.716457 (|G| = 1.0002). C kesin değeri verir; N4 margin'leri 5e-3 bağıl (1e-4 mutlak) toleransla karşılaştırır ve farkı bilgi olarak yazar. fmincon'un sayısal türevleri için kesin (pürüzsüz) değer daha uygundur.
 - **`tzero`:** Emami-Naeini & Van Dooren indirgemesi (SVD ile rank kararları), ardından ikili sistemde aynısı; kalan kare demetin sonlu genelleştirilmiş özdeğerleri. Normal rank ikinci çıktıdır.
 - **`norm(sys, Inf)`, `getPeakGain`:** Bruinsma–Steinbuch (Hamilton matrisinin sanal eksen özdeğerleri), sonra altın oran aramasıyla tepe frekansında cilalama; ayrık modeller çift doğrusal dönüşümle. Kararsız modelde MATLAB gibi L∞ normu; kararlılık sınırındaki kutupta `Inf`. MATLAB sonucu yalnızca kendi toleransı (%1) kadar doğru olduğundan N4 bu fonksiyonlarda %1'e kadar farkı ayrıca bildirir.
 - **`minreal` (ss):** Her özdeğer kümesi (1e-6 içinde) için PBH testi: `[A − λI, B]`'nin eşik altındaki en küçük tekil değerleri (küme katlılığı kadar) kontrol edilemeyen yönleri verir; eşik `10·tol·(‖A‖₁ + ‖B‖₁)` (gözlenebilirlik için ikili). Önce gözlenemeyen, sonra kalan modelin kontrol edilemeyen modları atılır; atma, değişmez alt uzayın dik tümleyenine izdüşümle. Kural round-5'teki 40 `minreal/ss` durumunun hepsinde MATLAB'ın derecesini veriyor (sabit 8–14 aralığında çalışıyor, 10 seçildi); tol = 1e-4 gibi büyük toleranslarda MATLAB yaklaşık indirgeme yapar, N4 burada C sonucunun özgün modele MATLAB'ınkinden uzak olmamasını arar.

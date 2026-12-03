@@ -162,8 +162,8 @@ static double map_back(double wc, double Ts)
  *   Dc = D - C F\B.
  * *onaxis = 1 if a pole lies on the stability boundary (wax: the lowest
  * such continuous frequency; F singular: a pole at z = -1, wax = Inf). */
-static int to_continuous(ctrl_ss *c, int *onaxis, double *wax, const ctrl_ss *s,
-                         ctrl_arena *ar)
+int ctrl__to_continuous(ctrl_ss *c, int *onaxis, double *wax, const ctrl_ss *s,
+                        ctrl_arena *ar)
 {
     ctrl_int n = s->nx, m = s->nu, p = s->ny, i, j;
     ctrl_cplx *pl;
@@ -280,7 +280,7 @@ int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
     size_t mark = ctrl_arena_mark(ar);
     if (tol <= 0.0 || !(tol == tol)) tol = 1e-2;
     if (tol > 1e-6) tol = 1e-6;           /* polished below anyway */
-    st = to_continuous(&c, &onaxis, &wax, s, ar);
+    st = ctrl__to_continuous(&c, &onaxis, &wax, s, ar);
     if (st == CTRL_E_IMPROPER) {             /* continuous improper: Inf at Inf */
         *gpk = HUGE_VAL;
         *fpk = HUGE_VAL;

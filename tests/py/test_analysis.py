@@ -206,6 +206,7 @@ def main():
     n_checks += check_minreal_zpk(lib, rng, fails)
     n_checks += check_loop(lib, rng, fails)
     n_checks += check_disc(lib, rng, fails)
+    n_checks += check_margin(lib, rng, fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
     for f in fails[:40]:
         print("  FAIL", f)
@@ -726,6 +727,132 @@ def check_disc(lib, rng, fails):
             if abs(Hd - Hc) > 1e-10 * max(1, abs(Hd)):
                 fails.append(f"zpk d2c tustin {Hc} vs {Hd}")
     return nc
+
+
+class Margins(ct.Structure):
+    _fields_ = [("ngm", ct.c_ssize_t), ("npm", ct.c_ssize_t), ("ndm", ct.c_ssize_t)] + \
+               [(f, ct.POINTER(ct.c_double)) for f in ("gm", "wgm", "pm", "wpm", "dm", "wdm")] + \
+               [("stable", ct.c_int)]
+
+
+def check_margin(lib, rng, fails):
+    """getGainCrossover, bandwidth, allmargin against dense scans refined by
+    bisection (independent of the pencil formulations)"""
+    from scipy.optimize import brentq
+    L = lib.L
+    nc_ = 0
+
+    def H(A, B, C, D, Ts, w, E=None):
+        n = A.shape[0]
+        Ee = np.eye(n) if E is None else E
+        z = 1j * w if Ts == 0 else np.exp(1j * w * Ts)
+        return D + C @ np.linalg.solve(z * Ee - A, B)
+
+    def scan_roots(f, lo, hi, npts=6000):
+        w = np.logspace(np.log10(lo), np.log10(hi), npts)
+        v = np.array([f(x) for x in w])
+        out = []
+        for i in np.where(np.sign(v[:-1]) * np.sign(v[1:]) < 0)[0]:
+            out.append(brentq(f, w[i], w[i + 1], xtol=1e-15, rtol=1e-15))
+        return np.array(out)
+
+    def gaincross(s, g):
+        wc = (ct.c_double * 256)(); n = ct.c_ssize_t(0)
+        assert L.ctrl_ss_gaincross(wc, ct.byref(n), ct.byref(s), ct.c_double(g), ct.byref(lib.ar)) == 0
+        return np.array(wc[:n.value])
+
+    for trial in range(40):
+        Ts = 0.0 if trial % 2 == 0 else 0.1
+        n = 2 + trial % 5
+        p = m = 1 + (trial // 10) % 2
+        A, B, C, D = rss(rng, n, p, m, Ts)
+        E = None
+        if trial % 7 == 3:
+            E = np.eye(n) + 0.2 * rng.standard_normal((n, n))
+            A, B = E @ A, E @ B
+        lib.reset()
+        s = lib.mk(A, B, C, D, Ts, E)
+        hi = np.pi / Ts * (1 - 1e-12) if Ts else 1e4
+        smax = lambda w: np.linalg.svd(H(A, B, C, D, Ts, w, E), compute_uv=False)[0]
+        g = float(np.median([smax(w) for w in np.logspace(-2, np.log10(hi), 40)]))
+        want = scan_roots(lambda w: smax(w) - g, 1e-3, hi)
+        got = gaincross(s, g)
+        nc_ += 1
+        if len(got) != len(want):
+            fails.append(f"gaincross count {len(got)} != {len(want)} (trial {trial})")
+            continue
+        # flat crossings (the gain tends to |D|) are ill-conditioned: accept
+        # a rounding-level residual where the frequencies differ
+        for a_, b_ in zip(got, want):
+            if abs(a_ - b_) > 1e-9 * max(1.0, b_) and abs(smax(a_) - g) > 1e-13 * g:
+                fails.append(f"gaincross {a_} vs {b_} (residual {smax(a_) - g:.1e})")
+        if p == 1:
+            # bandwidth: first crossing of dc * 10^(-3/20)
+            dc = abs(H(A, B, C, D, Ts, 0.0, E)[0, 0])
+            fb = ct.c_double(0)
+            assert L.ctrl_ss_bandwidth(ct.byref(fb), ct.byref(s), ct.c_double(-3.0), ct.byref(lib.ar)) == 0
+            w3 = scan_roots(lambda w: abs(H(A, B, C, D, Ts, w, E)[0, 0]) - dc * 10 ** (-3 / 20), 1e-4, hi)
+            nc_ += 1
+            if len(w3) == 0:
+                if fb.value != np.inf:
+                    fails.append(f"bandwidth {fb.value} != Inf")
+            else:
+                check("bandwidth", [fb.value], [w3[0]], 1e-9, fails)
+
+    # allmargin of SISO loops: gain margins at the phase crossings, phase
+    # and delay margins at the gain crossovers
+    for trial in range(40):
+        Ts = 0.0 if trial % 2 == 0 else 0.1
+        n = 2 + trial % 4
+        A, B, C, D = rss(rng, n, 1, 1, Ts)
+        D = D * (0.3 if trial % 3 else 0.0)
+        C = C * (2.0 + 3.0 * rng.random())
+        lib.reset()
+        s = lib.mk(A, B, C, D, Ts)
+        mg = Margins()
+        assert L.ctrl_ss_allmargin(ct.byref(mg), ct.byref(s), ct.c_ssize_t(0), ct.byref(lib.ar)) == 0
+        hi = np.pi / Ts * (1 - 1e-12) if Ts else 1e4
+        h = lambda w: H(A, B, C, D, Ts, w)[0, 0]
+        wp = [w for w in scan_roots(lambda w: h(w).imag, 1e-4, hi) if h(w).real < 0]
+        wg = scan_roots(lambda w: abs(h(w)) - 1.0, 1e-4, hi)
+        gm = [(mg.wgm[i], mg.gm[i]) for i in range(mg.ngm) if 0 < mg.wgm[i] < (np.pi / Ts if Ts else np.inf) * (1 - 1e-9)]
+        nc_ += 1
+        if len(gm) != len(wp):
+            fails.append(f"allmargin GM count {len(gm)} != {len(wp)} (trial {trial})")
+        else:
+            check("allmargin GM freq", [x[0] for x in gm], wp, 1e-9, fails)
+            check("allmargin GM", [x[1] for x in gm], [1 / abs(h(w)) for w in wp], 1e-9, fails)
+        if mg.npm != len(wg):
+            fails.append(f"allmargin PM count {mg.npm} != {len(wg)} (trial {trial})")
+        else:
+            pm = [(np.degrees(np.angle(h(w))) + 360) % 360 - 180 for w in wg]
+            check("allmargin PM", [mg.pm[i] for i in range(mg.npm)], pm, 1e-9, fails)
+            dm = [np.radians(x if x >= 0 else x + 360) / w / (Ts if Ts else 1) for x, w in zip(pm, wg)]
+            check("allmargin DM", [mg.dm[i] for i in range(len(dm))], dm, 1e-9, fails)
+        # limits: H(0) < 0 gives a margin at w = 0, H(-1) < 0 one at Nyquist
+        h0 = (D + C @ np.linalg.solve((np.eye(n) if Ts else 0 * np.eye(n)) - A, B))[0, 0]
+        has0 = any(mg.wgm[i] == 0.0 for i in range(mg.ngm))
+        if has0 != (h0 < 0):
+            fails.append(f"allmargin w=0 entry {has0} for H(0) = {h0}")
+        Acl = A - B @ C / (1 + D[0, 0])
+        ev = np.linalg.eigvals(Acl)
+        st = bool(np.all(abs(ev) < 1)) if Ts else bool(np.all(ev.real < 0))
+        if bool(mg.stable) != st:
+            fails.append("allmargin Stable")
+    # integrators: k poles at s = 0 -> phase limit -90 k
+    for k, want in ((1, False), (2, True), (3, False)):
+        A = np.diag([0.0] * k + [-1.0]) + np.diag([1.0] * k, 1)
+        B = np.zeros((k + 1, 1)); B[-1, 0] = 1.0
+        C = np.zeros((1, k + 1)); C[0, 0] = 1.0
+        lib.reset()
+        s = lib.mk(A, B, C, np.zeros((1, 1)), 0.0)
+        mg = Margins()
+        assert L.ctrl_ss_allmargin(ct.byref(mg), ct.byref(s), ct.c_ssize_t(0), ct.byref(lib.ar)) == 0
+        nc_ += 1
+        got = mg.ngm > 0 and mg.wgm[0] == 0.0 and mg.gm[0] == 0.0
+        if got != want:
+            fails.append(f"allmargin integrators k={k}: w=0 entry {got}")
+    return nc_
 
 
 if __name__ == "__main__":

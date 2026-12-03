@@ -504,6 +504,53 @@ switch op
         Rs = r{1};
         info.out = {r{2}};
 
+    case 'getGainCrossover'
+        if numel(a) ~= 2 || ~isnumeric(a{2}) || ~isscalar(a{2})
+            error('ctrl:unsupported', 'getGainCrossover: only getGainCrossover(sys, gain)');
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        Rs = ctrl_mex('gaincross', p, double(a{2}));
+
+    case 'bandwidth'
+        if numel(a) > 2
+            error('ctrl:unsupported', 'bandwidth: only bandwidth(sys[, dbdrop])');
+        end
+        drop = -3;
+        if numel(a) == 2
+            drop = double(a{2});
+            if ~(isscalar(drop) && isreal(drop) && drop < 0)
+                error('Control:analysis:bandwidth1', ...
+                    'The second input argument of the "bandwidth" command must be a negative real number.');
+            end
+        end
+        if ~isequal(size(a{1}), [1 1])
+            error('Control:general:FirstArgSISOModel', ...
+                'The first input argument of the "bandwidth" command must be a SISO model.');
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        Rs = ctrl_mex('bandwidth', p, drop);
+
+    case {'allmargin', 'margin'}
+        % allmargin(L), [Gm, Pm, Wcg, Wcp] = margin(L) for models only
+        if numel(a) ~= 1 || isnumeric(a{1})
+            error('ctrl:unsupported', '%s: only %s(sys)', op, op);
+        end
+        if strcmp(op, 'margin') && ~isequal(size(a{1}), [1 1])
+            error('Control:analysis:margin1', 'MARGIN requires a SISO model.');
+        end
+        [p, reg] = ctrl_pack(a{1}, reg);
+        S = ctrl_mex('allmargin', p);
+        if strcmp(op, 'allmargin')
+            Rs = S;
+        else
+            % the gain margin closest to 1 (in log scale) and the smallest
+            % phase margin; none: Inf and NaN
+            [Gm, Wcg] = pickmargin(S.GainMargin, S.GMFrequency, abs(log(S.GainMargin)));
+            [Pm, Wcp] = pickmargin(S.PhaseMargin, S.PMFrequency, abs(S.PhaseMargin));
+            Rs = Gm;
+            info.out = {Pm, Wcg, Wcp};
+        end
+
     case 'tzero'
         % tzero(sys) or tzero(A, B, C, D[, E]); [z, nrank]
         if numel(a) >= 4 && all(cellfun(@isnumeric, a))
@@ -732,6 +779,18 @@ end
 end
 
 % ----------------------------------------------------------------------
+function [v, w] = pickmargin(vals, freqs, key)
+% margin: the entry with the smallest key (the first on ties), as MATLAB
+if isempty(vals)
+    v = Inf;
+    w = NaN;
+    return;
+end
+[~, i] = min(key);
+v = vals(i);
+w = freqs(i);
+end
+
 function v = real_if(v)
 % complex column with no imaginary part -> real (as eig/pole do)
 if ~isreal(v) && ~any(imag(v(:)))

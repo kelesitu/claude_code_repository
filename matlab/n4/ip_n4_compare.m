@@ -13,6 +13,12 @@ function [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
 %   info (not a failure): whether the state-space matrices are identical
 %   element by element (ss results, and getValue of genss/uss).
 %
+%   allmargin/margin: MATLAB refines the crossings only to a tolerance
+%   (errors up to about 1e-3 were measured); the structure (entries, Inf,
+%   Stable) must agree, values within 5e-3 relative or 1e-4 absolute.
+%   getGainCrossover: crossings at a rounding-level frequency (DC gain
+%   equal to the level) agree when both are below 1e-6.
+%
 %   d2c/d2d zoh with MATLAB's negative real pole augmentation (the result
 %   has more states than the input): the appended coupling makes logm
 %   ill-conditioned (about pi/delta, delta = 10*sqrt(eps)*|lambda|), so
@@ -22,6 +28,12 @@ function [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
 status = 'pass';
 detail = '';
 info = '';
+
+% ---- allmargin: struct array of margins
+if isstruct(out) && strcmp(op, 'allmargin')
+    [status, detail, info] = margincmp(out, Rs);
+    return;
+end
 
 % ---- struct results (getBlockValue(M)): field by field
 if isstruct(out)
@@ -269,6 +281,22 @@ if any(strcmp(op, roots)) && isvector(out)
         return;
     end
 end
+if strcmp(op, 'margin')
+    [ok, em] = margintol(double(out), double(Rs));
+    if ok
+        info = sprintf('MATLAB marji yaklasik (%.1e)', em);
+        return;
+    end
+end
+if strcmp(op, 'getGainCrossover')
+    % a crossing at w = 0 (DC gain equal to the level) is reported by both
+    % at a rounding-level frequency (|eigenvalue|)
+    d = abs(double(out(:)) - double(Rs(:)));
+    if all(d <= 1e-8 * abs(double(out(:))) | (abs(double(out(:))) < 1e-6 & abs(double(Rs(:))) < 1e-6))
+        info = 'w = 0 yakininda kesisim (yuvarlama duzeyi)';
+        return;
+    end
+end
 if any(strcmp(op, {'norm', 'getPeakGain'})) && e <= 1e-2
     % MATLAB computes the peak gain (and its frequency) only to within
     % its tolerance (default 0.01); C polishes the peak to full accuracy
@@ -380,6 +408,71 @@ if e < 1e-12
     s = 'realizasyon ayni';
 else
     s = 'realizasyon farkli';
+end
+end
+
+function [status, detail, info] = margincmp(out, Rs)
+% allmargin: same struct size and fields; margins and frequencies within
+% MATLAB's own accuracy (it refines crossings to a tolerance: relative
+% errors up to about 1e-3 were measured), Stable exactly
+status = 'pass';
+detail = '';
+info = '';
+if ~isstruct(Rs) || ~isequal(size(out), size(Rs))
+    status = 'FAIL';
+    detail = sprintf('struct boyutu %s / C %s', mat2str(size(out)), mat2str(size(Rs)));
+    return;
+end
+fm = fieldnames(out);
+if ~isequal(sort(fm), sort(fieldnames(Rs)))
+    status = 'FAIL';
+    detail = 'alanlar farkli';
+    return;
+end
+worst = 0;
+for k = 1:numel(out)
+    for i = 1:numel(fm)
+        a = out(k).(fm{i});
+        b = Rs(k).(fm{i});
+        if strcmp(fm{i}, 'Stable')
+            ok = isequal(logical(a), logical(b));
+            em = 0;
+        else
+            ok = isequal(size(a), size(b));
+            em = 0;
+            if ok
+                [ok, em] = margintol(double(a), double(b));
+            end
+        end
+        if ~ok
+            status = 'FAIL';
+            detail = sprintf('dongu %d alan %s: %s / C %s', k, fm{i}, mat2str(a, 6), mat2str(b, 6));
+            return;
+        end
+        worst = max(worst, em);
+    end
+end
+if worst > 1e-8
+    info = sprintf('MATLAB marji yaklasik (%.1e)', worst);
+end
+end
+
+function [ok, em] = margintol(X, Y)
+% relative 5e-3, or absolute 1e-4 (rounding-level crossings near w = 0);
+% equal infinities and NaNs
+ok = isequal(size(X), size(Y));
+em = 0;
+if ~ok
+    return;
+end
+X = X(:);
+Y = Y(:);
+same = (X == Y) | (isnan(X) & isnan(Y));
+d = abs(X(~same) - Y(~same));
+r = d ./ max(abs(X(~same)), realmin);
+ok = all(isfinite(d)) && all(d <= 1e-4 | r <= 5e-3);
+if any(d > 1e-4)
+    em = max(r(d > 1e-4));
 end
 end
 

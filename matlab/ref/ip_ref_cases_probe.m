@@ -15,6 +15,9 @@ function cases = ip_ref_cases_probe()
 %   probe/matched       c2d/d2c 'matched' with a root at s = 0 (z = 1) at
 %                       several sample times: the frequency where the
 %                       gain is matched
+%   probe/margin        allmargin rules left open by round 5: the extra
+%                       delay margin entries of discrete loops, roots at
+%                       s = 0, non-square MIMO, bandwidth with zero DC gain
 rng(3106, 'twister');
 L = {};
 L = ip_ref_section(L, 'probe/dss_explicit', @() sec_dss());
@@ -22,6 +25,7 @@ L = ip_ref_section(L, 'probe/improper_ss', @() sec_improper());
 L = ip_ref_section(L, 'probe/minreal_rule', @() sec_minreal());
 L = ip_ref_section(L, 'probe/pade', @() sec_pade());
 L = ip_ref_section(L, 'probe/matched', @() sec_matched());
+L = ip_ref_section(L, 'probe/margin', @() sec_margin());
 cases = [L{:}];
 end
 
@@ -175,4 +179,37 @@ for Ts = [0.02 0.5 2]
     L{end+1} = ip_ref_eval([id '/d2c_integ'], 'd2c', {zpk(0.5, [1 0.3], 2, Ts), 'matched'});
     L{end+1} = ip_ref_eval([id '/plain'], 'c2d', {zpk(-2, [-1 -4], 3), Ts, 'matched'});
 end
+end
+
+% ------------------------------------------------------------------------
+function L = sec_margin()
+L = {};
+% discrete loops: one sample of delay destabilizes (or not) with fractional
+% delay margins below and above 1, Nyquist gain of either sign
+G = {'lowpm',   tf(2.5, [1 2 2 1]); ...
+     'midpm',   tf(1.2, [1 1.2 0.5]); ...
+     'highpm',  tf(0.8, [1 1]); ...
+     'negnyq',  tf([-0.9 0.4], [1 0.5 0.3]); ...
+     'bigD',    tf([1.5 0.2 1], [1 0.8 1]); ...
+     'bigDneg', tf([-1.4 0 1], [1 1.1 0.6])};
+for i = 1:size(G, 1)
+    for Ts = [0.1 0.5]
+        Gd = c2d(G{i, 2}, Ts);
+        id = sprintf('probe/margin/%s/Ts%g', G{i, 1}, Ts);
+        L{end+1} = ip_ref_eval([id '/allmargin'], 'allmargin', {Gd});
+        L{end+1} = ip_ref_eval([id '/delay1'], 'isstable', {feedback(Gd * tf(1, [1 0], Ts), 1)});
+    end
+    L{end+1} = ip_ref_eval(sprintf('probe/margin/%s/Ts0/allmargin', G{i, 1}), 'allmargin', {G{i, 2}});
+end
+% roots at s = 0: differentiator, integrator with a zero at 0, -1/s^2
+L{end+1} = ip_ref_eval('probe/margin/diff/allmargin', 'allmargin', {tf([-2 0], [1 3 2])});
+L{end+1} = ip_ref_eval('probe/margin/negint2/allmargin', 'allmargin', {tf(-1, [1 1 0 0])});
+L{end+1} = ip_ref_eval('probe/margin/improper/allmargin', 'allmargin', {tf([-1 2 1], [1 3])});
+L{end+1} = ip_ref_eval('probe/margin/improper/margin', 'margin', {tf([-1 2 1], [1 3])}, 4);
+% non-square and 3x3 MIMO
+L{end+1} = ip_ref_eval('probe/margin/mimo23/allmargin', 'allmargin', {rss(3, 2, 3)});
+L{end+1} = ip_ref_eval('probe/margin/mimo33/allmargin', 'allmargin', {0.5 * rss(4, 3, 3)});
+% bandwidth with zero DC gain, getGainCrossover of an improper model
+L{end+1} = ip_ref_eval('probe/margin/bw_dc0', 'bandwidth', {tf([1 0], [1 2])});
+L{end+1} = ip_ref_eval('probe/margin/gc_improper', 'getGainCrossover', {tf([1 2 3], [1 2]), 4});
 end

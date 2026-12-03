@@ -22,6 +22,9 @@
  *   ctrl_ss_damp       damp(sys) (ctrl_zeros.c)
  *   ctrl_ss_peakgain   norm(sys, Inf), getPeakGain (ctrl_hinf.c)
  *   ctrl_ss_explicit   explicit model of a descriptor model (ctrl_descr.c)
+ *   ctrl_ss_gaincross  getGainCrossover (ctrl_margin.c)
+ *   ctrl_ss_bandwidth  bandwidth (ctrl_margin.c)
+ *   ctrl_ss_allmargin  allmargin, margin (ctrl_margin.c)
  */
 #ifndef CTRL_ANALYSIS_H
 #define CTRL_ANALYSIS_H
@@ -183,6 +186,38 @@ int ctrl_ss_damp(double *wn, double *zeta, ctrl_cplx *p, ctrl_int *np, const ctr
  * Descriptor models need an invertible E (CTRL_E_NOTIMPL otherwise). */
 int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
                      const double *band, ctrl_arena *ar);
+
+/* Frequencies (rad/TimeUnit, ascending; discrete: up to pi/Ts) where the
+ * largest singular value of the frequency response crosses g > 0, as
+ * getGainCrossover. wc: room for 2*nx + ny + nu entries. Descriptor and
+ * improper models are supported. */
+int ctrl_ss_gaincross(double *wc, ctrl_int *nc, const ctrl_ss *s, double g, ctrl_arena *ar);
+
+/* bandwidth(sys, drop) of a SISO model (CTRL_E_DIM otherwise): the first
+ * frequency where the gain falls drop dB (drop < 0) below the DC gain; Inf
+ * if it never does, NaN for an infinite (or zero) DC gain. */
+int ctrl_ss_bandwidth(double *fb, const ctrl_ss *s, double drop, ctrl_arena *ar);
+
+/* allmargin of one feedback loop (negative unity feedback). s square; for
+ * MIMO models loop k is broken with the other loops closed (MATLAB's
+ * loop-at-a-time margins). Arrays (row vectors in MATLAB) are allocated in
+ * the arena and stay valid after the call:
+ *   gm/wgm  gain margins and their frequencies (phase crossings, and the
+ *           limits w -> 0 and w -> Inf / Nyquist where the phase tends to
+ *           -180 mod 360)
+ *   pm/wpm  phase margins (degrees, in [-180, 180)) at the gain crossovers
+ *   dm/wdm  delay margins (time units; discrete: sample periods), plus
+ *           MATLAB's extra entries: 0 at Inf if |G(Inf)| > 1; discrete:
+ *           1 at pi/Ts when one sample of delay destabilizes the loop
+ *   stable  closed loop feedback(s, eye) stable
+ * Discrete models with a pole at z = -1: CTRL_E_NOTIMPL. */
+typedef struct {
+    ctrl_int ngm, npm, ndm;
+    double *gm, *wgm, *pm, *wpm, *dm, *wdm;
+    int stable;
+} ctrl_margins;
+
+int ctrl_ss_allmargin(ctrl_margins *m, const ctrl_ss *s, ctrl_int loop, ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

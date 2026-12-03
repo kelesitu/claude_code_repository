@@ -5,6 +5,7 @@
 #define CTRL_INTERNAL_H
 
 #include "ctrl/ctrl.h"
+#include "ctrl/ctrl_ss.h"
 #include "ctrl/ctrl_lapack.h"
 
 /* leading dimension for a matrix with r rows (LAPACK needs >= 1) */
@@ -36,5 +37,13 @@ int ctrl__zsolve(ctrl_int n, ctrl_int nrhs, ctrl_cplx *A, ctrl_int lda,
 int ctrl__eig(const double *A, ctrl_int n, ctrl_cplx *ev, ctrl_arena *ar);
 int ctrl__eig_pencil_finite(const double *A, const double *E, ctrl_int n, ctrl_cplx *ev,
                             ctrl_int *nf, ctrl_arena *ar);
+
+/* continuous explicit equivalent of s (ctrl_hinf.c): continuous models are
+ * made explicit; discrete ones are mapped by z = (1 + s)/(1 - s), which
+ * keeps the gain (w_d = 2 atan(w_c)/Ts). *onaxis: a pole on the stability
+ * boundary (wax: its lowest continuous frequency). A pole at z = -1 leaves
+ * c = s (c->Ts != 0) with *wax = Inf. */
+int ctrl__to_continuous(ctrl_ss *c, int *onaxis, double *wax, const ctrl_ss *s,
+                        ctrl_arena *ar);
 
 #endif
