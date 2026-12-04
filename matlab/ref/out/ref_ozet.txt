@@ -19,3 +19,4 @@ probe      toplam  659 | basarili  658 | MATLAB hatasi   1 | betik hatasi   0
 probe2     toplam  325 | basarili  325 | MATLAB hatasi   0 | betik hatasi   0
 probe3     toplam  320 | basarili  320 | MATLAB hatasi   0 | betik hatasi   0
 probe4     toplam   75 | basarili   75 | MATLAB hatasi   0 | betik hatasi   0
+robust     toplam  186 | basarili  181 | MATLAB hatasi   5 | betik hatasi   0
