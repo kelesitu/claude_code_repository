@@ -59,7 +59,9 @@
  * with |y - yfinal| > ST max|y - yfinal|, interpolated to the band
  * (discrete: the next sample); overshoot and undershoot relative to 0
  * and yfinal; SettlingMin/Max over the samples from the end of the rise;
- * peak max|y| at its first sample. Unstable models: NaN, peak Inf.
+ * peak max|y| at its first sample. Unstable models: NaN, peak Inf. This
+ * is ctrl_ss_stepinfo_grid; ctrl_ss_stepinfo (ctrl_stepinfo.c) gives the
+ * characteristics of the exact response instead.
  */
 #include <math.h>
 #include <float.h>
@@ -158,13 +160,13 @@ int ctrl_ss_step_nx(ctrl_int *nx, const ctrl_ss *s, ctrl_arena *ar)
     return st;
 }
 
-/* modes of the explicit continuous model e: ev (n), step residue sizes
- * per channel res[k + n (i + p j)] = |(C v_k)_i| |(w_k B)_j| / |lambda_k|
- * (0 for lambda = 0), their signs sgn (+-1 for a real mode, 0 for a
- * complex one) and the 1-norm condition of the eigenvector basis (Inf if
- * singular) */
-static int modes(ctrl_cplx *ev, double *res, signed char *sgn, double *cond, const ctrl_ss *e,
-                 ctrl_arena *ar)
+/* modes of the explicit model e: ev (n), step residue sizes per channel
+ * res[k + n (i + p j)] = |(C v_k)_i| |(w_k B)_j| / |lambda_k| (discrete:
+ * / |1 - lambda_k|; 0 for a zero divisor), their signs sgn (+-1 for a real
+ * mode, 0 for a complex one) and the 1-norm condition of the eigenvector
+ * basis (Inf if singular) */
+int ctrl__step_modes(ctrl_cplx *ev, double *res, signed char *sgn, double *cond, const ctrl_ss *e,
+                     int discrete, ctrl_arena *ar)
 {
     ctrl_int n = e->nx, p = e->ny, m = e->nu, i, j, k, q;
     ctrl_lint ln = n, lwork = 8 * n + 64, info = 0, one = 1;
@@ -243,7 +245,7 @@ static int modes(ctrl_cplx *ev, double *res, signed char *sgn, double *cond, con
     }
     *cond = nv * ni;
     for (k = 0; k < n; ++k) {
-        double lam = cabs2(ev[k]);
+        double lam = discrete ? hypot(1.0 - ev[k].re, ev[k].im) : cabs2(ev[k]);
         for (i = 0; i < p; ++i) {          /* |(C v_k)_i| */
             double re = 0.0, im = 0.0;
             for (q = 0; q < n; ++q) {
@@ -316,7 +318,7 @@ static int estimates(double *T, double *sfast, double *wosc, double *sunst, int 
     sig = (char *)ctrl_arena_alloc(ar, (size_t)n + 1);
     sgn = (signed char *)ctrl_arena_alloc(ar, (size_t)(n * nch) + 1);
     if (!ev || !res || !rst || !rall || !rnd || !kind || !sig || !sgn) FAIL(CTRL_E_NOMEM);
-    st = modes(ev, res, sgn, &cond, e, ar);
+    st = ctrl__step_modes(ev, res, sgn, &cond, e, 0, ar);
     if (st) FAIL(st);
     for (i = 0; i < n; ++i)
         if (cabs2(ev[i]) > scale) scale = cabs2(ev[i]);
@@ -413,7 +415,7 @@ static int settle_steps(ctrl_int *ns, const ctrl_ss *d, const double *yf, const 
 
 /* stable with a margin: poles within 1e-9 of the stability boundary
  * (a discrete integrator computed as 1 - eps) count as unstable */
-static int stable_margin(int *stable, const ctrl_ss *s, ctrl_arena *ar)
+int ctrl__stable_margin(int *stable, const ctrl_ss *s, ctrl_arena *ar)
 {
     ctrl_cplx *p;
     ctrl_int np, i;
@@ -466,7 +468,7 @@ int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s
             *nt = *ninfo = nr < 2.0 ? 2 : (nr > (double)MAXSTEP_D ? MAXSTEP_D : (ctrl_int)nr);
             FAIL(CTRL_OK);
         }
-        st = stable_margin(&stable, &e, ar);
+        st = ctrl__stable_margin(&stable, &e, ar);
         if (st) FAIL(st);
         if (!stable) {
             /* undamped: 1e5 steps; unstable: growth by GROWTH (provisional) */
@@ -650,14 +652,14 @@ void ctrl_stepinfo_data(ctrl_stepinfo *si, const double *y, const double *t, ctr
     }
 }
 
-int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const double rt[2],
-                     ctrl_arena *ar)
+int ctrl_ss_stepinfo_grid(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const double rt[2],
+                          ctrl_arena *ar)
 {
     ctrl_int p = s->ny, m = s->nu, ch, k, nt, ninfo;
     double dt, *y, *t, *yf;
     int stable, st;
     size_t mark = ctrl_arena_mark(ar);
-    st = stable_margin(&stable, s, ar);
+    st = ctrl__stable_margin(&stable, s, ar);
     if (st) FAIL(st);
     if (!stable) {
         double nan = nan_val();

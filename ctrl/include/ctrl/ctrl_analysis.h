@@ -27,7 +27,9 @@
  *   ctrl_ss_allmargin  allmargin, margin (ctrl_margin.c)
  *   ctrl_ss_step       step response on a uniform grid (ctrl_time.c)
  *   ctrl_ss_stepgrid   MATLAB's time grid of step(sys) and step(sys, Tf)
- *   ctrl_stepinfo_data stepinfo(y, t, yfinal); ctrl_ss_stepinfo stepinfo(sys)
+ *   ctrl_stepinfo_data stepinfo(y, t, yfinal); ctrl_ss_stepinfo_grid
+ *                      stepinfo(sys) on MATLAB's grid; ctrl_ss_stepinfo
+ *                      stepinfo(sys) of the exact response (ctrl_stepinfo.c)
  *   ctrl_ss_prescale   prescale: diagonal state scaling (ctrl_scale.c)
  *   ctrl_freqgrid      MATLAB's automatic frequency grid (ctrl_fgrid.c;
  *                      ctrl_sys_freqgrid in ctrl_sys.h)
@@ -255,8 +257,23 @@ typedef struct {
 void ctrl_stepinfo_data(ctrl_stepinfo *si, const double *y, const double *t, ctrl_int ns,
                         double yfinal, double st, const double rt[2], int discrete);
 
-/* stepinfo(sys): si[i + ny*j] for each I/O pair; unstable models give NaN
- * and an infinite peak, as MATLAB. */
+/* stepinfo(sys) as MATLAB computes it: the samples of its automatic time
+ * grid (ctrl_ss_stepgrid) through ctrl_stepinfo_data. si[i + ny*j] for
+ * each I/O pair; unstable models give NaN and an infinite peak. */
+int ctrl_ss_stepinfo_grid(ctrl_stepinfo *si, const ctrl_ss *s, double st, const double rt[2],
+                          ctrl_arena *ar);
+
+/* stepinfo(sys) of the exact step response, independent of any time grid
+ * (ctrl_stepinfo.c): the characteristics are those of the continuous
+ * response itself, followed until every mode has died out, on a grid that
+ * adapts to the live modes of each input (fast channels at their own
+ * resolution, slow ones to their end); extrema, the rise crossings and the
+ * settling exit are located to rounding. Discrete models: their samples,
+ * as MATLAB, followed to the end. A response that approaches its final
+ * value without exceeding it has its peak |yfinal| at PeakTime = Inf.
+ * Unstable models give NaN and an infinite peak; static models and modes
+ * too lightly damped to follow (more than SI_CAP samples) fall back to
+ * ctrl_ss_stepinfo_grid. */
 int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double st, const double rt[2],
                      ctrl_arena *ar);
 

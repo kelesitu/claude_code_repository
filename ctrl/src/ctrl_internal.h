@@ -46,4 +46,14 @@ int ctrl__eig_pencil_finite(const double *A, const double *E, ctrl_int n, ctrl_c
 int ctrl__to_continuous(ctrl_ss *c, int *onaxis, double *wax, const ctrl_ss *s,
                         ctrl_arena *ar);
 
+
+/* step response helpers (ctrl_time.c): modes of the explicit model e with
+ * step residue sizes per channel res[k + n (i + p j)] =
+ * |(C v_k)_i| |(w_k B)_j| / |lambda_k| (discrete != 0: / |1 - lambda_k|),
+ * their signs (real modes) and the condition of the eigenvector basis;
+ * stability with a 1e-9 margin */
+int ctrl__step_modes(ctrl_cplx *ev, double *res, signed char *sgn, double *cond,
+                     const ctrl_ss *e, int discrete, ctrl_arena *ar);
+int ctrl__stable_margin(int *stable, const ctrl_ss *s, ctrl_arena *ar);
+
 #endif

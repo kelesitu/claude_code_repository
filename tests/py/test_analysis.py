@@ -208,6 +208,7 @@ def main():
     n_checks += check_disc(lib, rng, fails)
     n_checks += check_margin(lib, rng, fails)
     n_checks += check_time(lib, rng, fails)
+    n_checks += check_stepinfo_exact(lib, rng, fails)
     n_checks += check_scale(lib, rng, fails)
     n_checks += check_fgrid(lib, rng, fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
@@ -944,10 +945,10 @@ def check_time(lib, rng, fails):
         if abs(dtg.value - want[0]) > 1e-12 or ntg.value != want[1]:
             fails.append(f"stepgrid Tf Ts={Ts}: {dtg.value} {ntg.value} vs {want}")
         nc_ += 1
-        # stepinfo of the system (stable models): same rules on the C grid
+        # stepinfo of the system on MATLAB's grid: same rules on the C grid
         si = (StepInfo * (p * m))()
         rt = (ct.c_double * 2)(0.1, 0.9)
-        assert L.ctrl_ss_stepinfo(si, ct.byref(s), ct.c_double(0.02), rt, ct.byref(lib.ar)) == 0
+        assert L.ctrl_ss_stepinfo_grid(si, ct.byref(s), ct.c_double(0.02), rt, ct.byref(lib.ar)) == 0
         assert L.ctrl_ss_stepgrid(ct.byref(dtg), ct.byref(ntg), ct.byref(ni), ct.byref(s),
                                   ct.c_double(0.0), ct.byref(lib.ar)) == 0
         N = ni.value
@@ -986,6 +987,217 @@ def check_time(lib, rng, fails):
         nc_ += 1
     return nc_
 
+
+def modal_sys(rng, units, Ts=0.0):
+    """real model with the given modes (real r, or complex (re, im)) in a
+    random well-conditioned basis"""
+    blocks = []
+    for u in units:
+        if isinstance(u, tuple):
+            a, b = u
+            blocks.append(np.array([[a, b], [-b, a]]))
+        else:
+            blocks.append(np.array([[u]]))
+    import scipy.linalg as sl
+    Am = sl.block_diag(*blocks)
+    n = Am.shape[0]
+    Q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    T = Q @ np.diag(10 ** rng.uniform(-0.5, 0.5, n))
+    return T @ Am @ np.linalg.inv(T)
+
+
+def si_exact_cont(A, B, C, D, i, j, st=0.02, rt=(0.1, 0.9)):
+    """exact stepinfo of channel (i, j) of a stable continuous model from the
+    closed form y(t) = yf + sum c_k exp(lambda_k t): extrema at the roots of
+    y', crossings and the settling exit refined by brentq; the limit t -> Inf
+    counts (SettlingMin/Max include yf; Peak |yf| at Inf when no point
+    exceeds it). Returns the values and the channel scale."""
+    from scipy.optimize import brentq
+    lam, V = np.linalg.eig(A); W = np.linalg.inv(V)
+    c = (C[i] @ V) * (W @ B[:, j]) / lam
+    yf = D[i, j] - np.sum(c).real
+    S = max(np.abs(c).max(), abs(yf - D[i, j]))
+    if S == 0:   # constant response: as MATLAB's samples of it
+        return dict(rise=0.0, settle=0.0, smin=yf, smax=yf, overshoot=0.0, undershoot=0.0,
+                    peak=abs(yf), tpeak=0.0), 1.0
+    y = lambda t: yf + (c * np.exp(lam * t)).sum().real
+    dy_ = lambda t: (c * lam * np.exp(lam * t)).sum().real
+    sig = -lam.real
+    t = np.unique(np.concatenate([np.linspace(0, 40 / sk, max(4001, int(200 * abs(lk) / sk)))
+                                  for sk, lk in zip(sig, lam)]))
+    Y = yf + (np.exp(np.outer(t, lam)) @ c).real
+    G = (np.exp(np.outer(t, lam)) @ (c * lam)).real
+    ext = [brentq(dy_, t[k], t[k + 1], xtol=1e-16, rtol=1e-15)
+           for k in np.nonzero(G[:-1] * G[1:] < 0)[0]]
+    ye = np.array([y(s) for s in ext])
+    P = np.concatenate([t, ext]); o = np.argsort(P, kind="stable"); P = P[o]
+    YP = np.concatenate([Y, ye])[o]
+    out = {}
+    cand_t = np.concatenate([[0.0], ext]); cand_y = np.concatenate([[Y[0]], ye])
+    k = int(np.argmax(np.abs(cand_y)))
+    d = abs(cand_y[k]) - abs(yf)
+    if d > 1e-8 * S:
+        out["peak"], out["tpeak"] = abs(cand_y[k]), cand_t[k]
+    elif d < -1e-8 * S:
+        out["peak"], out["tpeak"] = abs(yf), np.inf
+    ymx = max(cand_y.max(), yf); ymn = min(cand_y.min(), yf)
+    ex, un = (ymx - yf, -ymn) if yf > 0 else (yf - ymn, ymx)
+    out["overshoot"] = 100 * ex / abs(yf) if ex > 0 else 0.0
+    out["undershoot"] = 100 * un / abs(yf) if un > 0 else 0.0
+    emax = np.abs(cand_y - yf).max(); tol = st * emax
+    e = np.abs(YP - yf)
+    kk = np.nonzero(e > tol)[0][-1]
+    out["settle"] = brentq(lambda s: abs(y(s) - yf) - tol, P[kk], P[kk + 1], xtol=1e-16, rtol=1e-15)
+    y0 = Y[0]; dyv = yf - y0; sg = np.sign(dyv); z = (YP - y0) * sg
+
+    def cross(lv):
+        kc = int(np.nonzero(z >= lv * abs(dyv))[0][0])
+        if kc == 0:
+            return 0.0
+        return brentq(lambda s: (y(s) - y0) * sg - lv * abs(dyv), P[kc - 1], P[kc], xtol=1e-16, rtol=1e-15)
+    t10 = cross(rt[0]); t90 = cross(rt[1])
+    out["rise"] = t90 - t10
+    after = ye[np.array(ext) >= t90] if len(ext) else np.array([])
+    lv = y0 + rt[1] * dyv
+    out["smin"] = min([lv, yf] + list(after)); out["smax"] = max([lv, yf] + list(after))
+    return out, S
+
+
+def si_exact_disc(A, B, C, D, Ts, i, j, st=0.02, rt=(0.1, 0.9)):
+    """exact stepinfo of a stable discrete channel: its samples followed
+    until they have converged (stepinfo_ref), the limit counting as above"""
+    zmax = max(abs(np.linalg.eigvals(A)))
+    K = int(np.ceil(np.log(1e-17) / np.log(zmax))) + 20
+    x = np.zeros(A.shape[0]); Y = np.empty(K)
+    for k in range(K):
+        Y[k] = C[i] @ x + D[i, j]; x = A @ x + B[:, j]
+    t = np.arange(K) * Ts
+    yf = D[i, j] + C[i] @ np.linalg.solve(np.eye(A.shape[0]) - A, B[:, j])
+    S = max(np.abs(Y - yf).max(), abs(yf - D[i, j]))
+    out = stepinfo_ref(Y, t, yf, st, rt, True)
+    out["smin"] = min(out["smin"], yf); out["smax"] = max(out["smax"], yf)
+    d = np.abs(Y).max() - abs(yf)
+    if d <= 1e-8 * S:
+        del out["peak"], out["tpeak"]
+        if d < 1e-13 * S:
+            out["peak"], out["tpeak"] = abs(yf), np.inf
+    return out, S
+
+
+def check_stepinfo_exact(lib, rng, fails):
+    """stepinfo(sys) of the exact response: random modal models (one
+    bandwidth, and modes spread over five decades), MIMO models whose
+    channels differ in bandwidth by 1e3..1e5, discrete models; static and
+    unstable models as on MATLAB's grid"""
+    import scipy.linalg as sl
+    import scipy.signal as sgn
+    L = lib.L
+    nc_ = 0
+    cases = []
+    for trial in range(24):
+        n_units = 1 + trial % 4
+        spread = (-2.0, 3.0) if trial % 3 == 0 else (-0.5, 0.5)
+        units = []
+        for _ in range(n_units):
+            w = 10 ** rng.uniform(*spread)
+            if rng.uniform() < 0.5:
+                units.append(-w)
+            else:
+                z = rng.uniform(0.15, 0.9)
+                units.append((-z * w, w * np.sqrt(1 - z * z)))
+        A = modal_sys(rng, units)
+        n = A.shape[0]; p, m = 1 + trial % 2, 1 + (trial // 2) % 2
+        B = rng.standard_normal((n, m)); C = rng.standard_normal((p, n))
+        D = rng.standard_normal((p, m)) if trial % 4 == 1 else np.zeros((p, m))
+        cases.append((f"rand{trial}", A, B, C, D, 0.0))
+
+    def ssd(*blocks):
+        As, Bs, Cs, Ds = [], [], [], []
+        for num, den in blocks:
+            a, b, c, d = sgn.tf2ss(num, den); As.append(a); Bs.append(b); Cs.append(c); Ds.append(d)
+        return sl.block_diag(*As), sl.block_diag(*Bs), sl.block_diag(*Cs), sl.block_diag(*Ds)
+    cases.append(("diag_1_1e5",) + ssd(([1], [1, 1]), ([1e5], [1, 1e5])) + (0.0,))
+    cases.append(("res_fast",) + ssd(([1], [1, 1]), ([1e4], [1, 20, 1e4])) + (0.0,))
+    cases.append(("so_slow_fast",) + ssd(([0.01], [1, 0.06, 0.01]), ([1e6], [1, 1e3, 1e6])) + (0.0,))
+    A = np.diag([-1.0, -1000.0]); B = np.array([[1.0, 0.2], [1000.0, 1000.0]])
+    C = np.array([[1.0, 0.001], [0.05, 1.0]])
+    cases.append(("coupled", A, B, C, np.zeros((2, 2)), 0.0))
+    for trial in range(10):
+        units = []
+        for _ in range(1 + trial % 3):
+            r = rng.uniform(0.2, 0.95)
+            if rng.uniform() < 0.5:
+                units.append(r * (1 if rng.uniform() < 0.8 else -1))
+            else:
+                th = rng.uniform(0.1, 2.5)
+                units.append((r * np.cos(th), r * np.sin(th)))
+        A = modal_sys(rng, units)
+        n = A.shape[0]; p, m = 1 + trial % 2, 1
+        cases.append((f"disc{trial}", A, rng.standard_normal((n, m)), rng.standard_normal((p, n)),
+                      rng.standard_normal((p, m)) if trial % 2 else np.zeros((p, m)), 0.2))
+    names = ("rise", "settle", "smin", "smax", "overshoot", "undershoot", "peak", "tpeak")
+    rt = (ct.c_double * 2)(0.1, 0.9)
+    for nm, A, B, C, D, Ts in cases:
+        lib.reset()
+        s = lib.mk(A, B, C, D, Ts)
+        p, m = D.shape
+        si = (StepInfo * (p * m))()
+        st = L.ctrl_ss_stepinfo(si, ct.byref(s), ct.c_double(0.02), rt, ct.byref(lib.ar))
+        if st != 0:
+            fails.append(f"stepinfo exact {nm}: status {st}")
+            continue
+        for j in range(m):
+            for i in range(p):
+                if Ts == 0:
+                    ref, S = si_exact_cont(A, B, C, D, i, j)
+                else:
+                    ref, S = si_exact_disc(A, B, C, D, Ts, i, j)
+                got = si[i + p * j]
+                for f in names:
+                    if f not in ref:
+                        continue
+                    a, b = getattr(got, f), ref[f]
+                    if f in ("overshoot", "undershoot"):
+                        ok = abs(a - b) <= 1e-6 + 1e-9 * abs(b)
+                    elif f in ("smin", "smax", "peak"):
+                        ok = abs(a - b) <= 1e-9 * max(abs(b), S)
+                    else:
+                        ok = (a == b) or abs(a - b) <= 1e-9 * abs(b)
+                    if not ok:
+                        fails.append(f"stepinfo exact {nm} ({i + 1},{j + 1}) {f}: {a!r} vs {b!r}")
+                nc_ += 1
+    # repeated pole (defective basis), non-minimum phase: (1 - s)/(s + 1)^2,
+    # y = 1 - exp(-t) (1 + 2 t), minimum 1 - 2 exp(-1/2) at t = 1/2
+    from scipy.optimize import brentq
+    a, b, c, d = sgn.tf2ss([-1, 1], [1, 2, 1])
+    lib.reset()
+    s = lib.mk(a, b, c, d)
+    got = StepInfo()
+    L.ctrl_ss_stepinfo(ct.byref(got), ct.byref(s), ct.c_double(0.02), rt, ct.byref(lib.ar))
+    f = lambda t: 1 - np.exp(-t) * (1 + 2 * t)
+    tol = 0.02 * (1 + (2 * np.exp(-0.5) - 1))
+    ref = dict(rise=brentq(lambda t: f(t) - 0.9, 0.5, 20, xtol=1e-15) - brentq(lambda t: f(t) - 0.1, 0.5, 20, xtol=1e-15),
+               settle=brentq(lambda t: 1 - f(t) - tol, 0.5, 40, xtol=1e-15), smin=0.9, smax=1.0,
+               overshoot=0.0, undershoot=100 * (2 * np.exp(-0.5) - 1), peak=1.0, tpeak=np.inf)
+    for k_, v in ref.items():
+        a_ = getattr(got, k_)
+        if not (a_ == v or abs(a_ - v) <= 1e-9 * max(1.0, abs(v))):
+            fails.append(f"stepinfo exact defective {k_}: {a_!r} vs {v!r}")
+    nc_ += 1
+    # static and unstable models: MATLAB's grid
+    for A, B, C, D in ((np.zeros((0, 0)), np.zeros((0, 1)), np.zeros((1, 0)), np.array([[2.0]])),
+                       (np.array([[0.5]]), np.array([[1.0]]), np.array([[1.0]]), np.zeros((1, 1)))):
+        lib.reset()
+        s = lib.mk(A, B, C, D)
+        a, b = StepInfo(), StepInfo()
+        L.ctrl_ss_stepinfo(ct.byref(a), ct.byref(s), ct.c_double(0.02), rt, ct.byref(lib.ar))
+        L.ctrl_ss_stepinfo_grid(ct.byref(b), ct.byref(s), ct.c_double(0.02), rt, ct.byref(lib.ar))
+        for f in names:
+            u, v = getattr(a, f), getattr(b, f)
+            if not (u == v or (np.isnan(u) and np.isnan(v))):
+                fails.append(f"stepinfo exact fallback {f}: {u} vs {v}")
+        nc_ += 1
+    return nc_
 
 
 def gebal_ref(A, B, C, wc=2.0):

@@ -1404,7 +1404,9 @@ end
 % ------------------------------------------------------------------------
 function S = stepinfo_eval(a, reg)
 % stepinfo(sys, opts...) and stepinfo(y[, t[, yfinal]], opts...);
-% opts: 'SettlingTimeThreshold', st, 'RiseTimeLimits', [lo hi]
+% opts: 'SettlingTimeThreshold', st, 'RiseTimeLimits', [lo hi];
+% stepinfo(sys) gives the characteristics of the exact response (ctrl
+% extension 'Method', 'grid': on MATLAB's time grid, as MATLAB)
 k = find(cellfun(@ischar, a), 1);
 if isempty(k)
     k = numel(a) + 1;
@@ -1413,11 +1415,18 @@ pos = a(1:k-1);
 opt = a(k:end);
 st = 0.02;
 rt = [0.1 0.9];
+mop = 'stepinfo';
 if mod(numel(opt), 2) ~= 0
     error('ctrl:unsupported', 'stepinfo: options come in name/value pairs');
 end
 for i = 1:2:numel(opt)
     nm = lower(opt{i});
+    if strcmp(nm, 'method') && ischar(opt{i+1}) && any(strcmpi(opt{i+1}, {'exact', 'grid'}))
+        if strcmpi(opt{i+1}, 'grid')
+            mop = 'stepinfo_grid';
+        end
+        continue;
+    end
     v = double(opt{i+1});
     if strncmp(nm, 'settlingtimethreshold', max(numel(nm), 2)) && numel(nm) >= 2
         st = v;
@@ -1463,6 +1472,6 @@ else
     if islftlike(pos{1})
         p = ctrl_mex('getValue', p);
     end
-    S = ctrl_mex('stepinfo', p, st, rt);
+    S = ctrl_mex(mop, p, st, rt);
 end
 end

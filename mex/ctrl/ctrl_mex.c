@@ -39,7 +39,7 @@
  *          bandwidth(drop) | allmargin -> ny-by-1 struct array |
  *          step(mode, wantx) -> {y, t, x}: mode [] automatic grid, scalar
  *          Tfinal, vector t (uniform, from 0) | stepinfo(st, rt) -> ny-by-nu
- *          struct | stepinfo_data(Y, t, yfinal, st, rt, disc) (Y ns-by-K,
+ *          struct (exact response; stepinfo_grid: on MATLAB's grid) | stepinfo_data(Y, t, yfinal, st, rt, disc) (Y ns-by-K,
  *          t ns or [] for 1:ns, yfinal K) -> 1-by-K struct |
  *          prescale(band or []) -> {ss, SL, SR, Freqs, RelAcc}
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
@@ -638,7 +638,7 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         strcmp(op, "evalfr") && strcmp(op, "tzero") && strcmp(op, "damp") &&
         strcmp(op, "peakgain") && strcmp(op, "explicit") && strcmp(op, "gaincross") &&
         strcmp(op, "bandwidth") && strcmp(op, "allmargin") && strcmp(op, "step") &&
-        strcmp(op, "stepinfo") && strcmp(op, "prescale"))
+        strcmp(op, "stepinfo") && strcmp(op, "stepinfo_grid") && strcmp(op, "prescale"))
         return -1000;
     if (!strcmp(op, "c2d") && a->kind == 1 && a->s.cls == CTRL_CLS_ZPK &&
         (int)scalar(args[2]) == (int)CTRL_C2D_TUSTIN) {
@@ -898,8 +898,9 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         *res = c;
         return CTRL_OK;
     }
-    if (!strcmp(op, "stepinfo")) {
-        /* stepinfo(sys, st, rt) -> ny-by-nu struct */
+    if (!strcmp(op, "stepinfo") || !strcmp(op, "stepinfo_grid")) {
+        /* stepinfo(sys, st, rt) -> ny-by-nu struct: of the exact response;
+         * stepinfo_grid: on MATLAB's time grid */
         double rt[2] = {0.1, 0.9};
         ctrl_stepinfo *si = (ctrl_stepinfo *)ctrl_arena_alloc(ar, (size_t)(x.ny * x.nu + 1) * sizeof(ctrl_stepinfo));
         if (!si) return CTRL_E_NOMEM;
@@ -907,7 +908,10 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
             rt[0] = dvals(args[2], "rt")[0];
             rt[1] = dvals(args[2], "rt")[1];
         }
-        TRY(ctrl_ss_stepinfo(si, &x, nargs >= 2 ? scalar(args[1]) : 0.02, rt, ar));
+        if (op[8] == '_')
+            TRY(ctrl_ss_stepinfo_grid(si, &x, nargs >= 2 ? scalar(args[1]) : 0.02, rt, ar));
+        else
+            TRY(ctrl_ss_stepinfo(si, &x, nargs >= 2 ? scalar(args[1]) : 0.02, rt, ar));
         *res = stepinfo_struct(x.ny, x.nu, si);
         return CTRL_OK;
     }

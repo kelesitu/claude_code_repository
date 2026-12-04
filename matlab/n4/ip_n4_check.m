@@ -10,6 +10,12 @@ function out = ip_n4_check(varargin)
 %   'error agrees' | 'betik hatasi'), detail, info, tm (MATLAB seconds),
 %   tc (C seconds, including the MATLAB-side packing).
 %
+%   stepinfo(sys): C's MATLAB-grid version ('Method', 'grid') is compared
+%   with MATLAB's result; C's default (the exact response, ctrl_stepinfo.c)
+%   is checked against the independent exact reference
+%   ip_n4_stepinfo_exact (a disagreement is a FAIL, agreement is noted in
+%   info with the largest relative difference).
+%
 %   State-basis dependent results (ssdata/dssdata, ctrb, obsv and the
 %   state trajectory of step for a descriptor model, or an improper model)
 %   that differ element by element are checked with ip_n4_basis: C may use
@@ -66,6 +72,17 @@ try
     elseif ~cok
         r.status = 'FAIL';
         r.detail = ['C hatasi: ' cmsg];
+    elseif nout == 1 && strcmp(op, 'stepinfo') && ~isempty(args) && isa(args{1}, 'lti')
+        % stepinfo(sys): C's MATLAB-grid version against MATLAB, and C's
+        % exact characteristics against an independent exact reference
+        Rg = ctrl_eval('stepinfo', args{:}, 'Method', 'grid');
+        [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rg, reg, args);
+        [xst, xdet, xinf] = exactcmp(Rs, args);
+        if strcmp(xst, 'FAIL') && ~strcmp(r.status, 'FAIL')
+            r.status = 'FAIL';
+            r.detail = xdet;
+        end
+        r.info = strtrim([r.info ' ' xinf]);
     elseif nout == 1
         [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rs, reg, args);
         if strcmp(r.status, 'FAIL') && any(strcmp(op, {'ctrb', 'obsv'})) && basis_dep(args)
@@ -122,7 +139,7 @@ try
         end
     end
     if strcmp(r.status, 'FAIL') && any(strcmp(op, {'step', 'stepinfo'})) && numel(args) == 1 && ...
-            restie(args{1})
+            ~strncmp(r.detail, 'kesin stepinfo', 14) && restie(args{1})
         % a mode whose residue is 0.1 of the largest to rounding: whether
         % it sets the time step depends on the arithmetic (round 9)
         r.status = 'skip';
@@ -139,6 +156,75 @@ if isempty(acc)
     acc = r;
 else
     acc(end+1) = r;
+end
+end
+
+% ----------------------------------------------------------------------
+function [st, det, inf] = exactcmp(Rx, args)
+% C's exact stepinfo(sys) against ip_n4_stepinfo_exact: times 1e-7
+% relative, values 1e-8 of the channel scale, Overshoot/Undershoot 1e-6
+% (percent); Peak/PeakTime only where the reference is sure of the peak
+st = 'pass';
+det = '';
+inf = '';
+sti = 0.02;
+rti = [0.1 0.9];
+for k = 2:2:numel(args) - 1
+    if ischar(args{k}) && strncmpi(args{k}, 'SettlingTimeThreshold', max(2, numel(args{k})))
+        sti = args{k + 1};
+    elseif ischar(args{k}) && strncmpi(args{k}, 'RiseTimeLimits', max(2, numel(args{k})))
+        rti = args{k + 1};
+    end
+end
+X = ip_n4_stepinfo_exact(args{1}, sti, rti);
+if isempty(X)
+    inf = 'kesin stepinfo: referans kapsami disi';
+    return;
+end
+if ~isstruct(Rx) || ~isequal(size(Rx), size(X))
+    st = 'FAIL';
+    det = 'kesin stepinfo: boyut farkli';
+    return;
+end
+tf = {'RiseTime', 'SettlingTime', 'PeakTime'};
+vf = {'SettlingMin', 'SettlingMax', 'Peak'};
+pf = {'Overshoot', 'Undershoot'};
+bad = {};
+worst = 0;
+for k = 1:numel(X)
+    for f = [tf vf pf]
+        nm = f{1};
+        if any(strcmp(nm, {'Peak', 'PeakTime'})) && ~X(k).PeakSure
+            continue;
+        end
+        a = double(Rx(k).(nm));
+        b = double(X(k).(nm));
+        if isequal(a, b)
+            continue;
+        end
+        if any(strcmp(nm, tf))
+            e = abs(a - b) / abs(b);
+            ok = e <= 1e-7;
+        elseif any(strcmp(nm, vf))
+            e = abs(a - b) / max(abs(b), X(k).Scale);
+            ok = e <= 1e-8;
+        else
+            e = abs(a - b) / max(1, abs(b));
+            ok = abs(a - b) <= 1e-6 + 1e-9 * abs(b);
+        end
+        if ~(e <= worst)
+            worst = e;
+        end
+        if ~ok
+            bad{end+1} = sprintf('%s(%d) ref %.10g / C %.10g', nm, k, b, a); %#ok<AGROW>
+        end
+    end
+end
+if ~isempty(bad)
+    st = 'FAIL';
+    det = ['kesin stepinfo: ' strjoin(bad(1:min(3, end)), ', ')];
+else
+    inf = sprintf('kesin stepinfo: referansla uyumlu (en buyuk bagil fark %.1e)', worst);
 end
 end
 
