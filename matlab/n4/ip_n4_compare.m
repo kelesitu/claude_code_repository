@@ -26,10 +26,13 @@ function [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
 %   of samples differs and the common samples agree, the case is reported
 %   as skip with both lengths (a disagreement on common samples is a FAIL).
 %
-%   prescale info (SL, SR, Freqs, RelAcc): C's scaling rule is provisional
-%   (MATLAB's rule is measured by the round-6 probe) and RelAcc is C's own
-%   accuracy estimate; differences are reported as skip, a size mismatch
-%   is a FAIL. The scaled model itself is compared as any ss result.
+%   prescale info (SL, SR, Freqs, RelAcc): C does not reproduce MATLAB's
+%   scaling rule; it uses its own frequency-focused scaling that minimizes
+%   an error bound of the frequency response over the band (or around the
+%   poles), and RelAcc is that bound. SL/SR and RelAcc differences are
+%   reported as skip, a size mismatch is a FAIL. The scaled model is
+%   compared as any ss result (its frequency response does not depend on
+%   the scaling; identical matrices are only info).
 %
 %   d2c/d2d zoh with MATLAB's negative real pole augmentation (the result
 %   has more states than the input): the appended coupling makes logm
@@ -53,7 +56,7 @@ if isstruct(out) && strcmp(op, 'stepinfo')
     return;
 end
 
-% ---- prescale info: provisional scaling rule, C's accuracy estimate
+% ---- prescale info: C's own scaling rule and error bound
 if isstruct(out) && strcmp(op, 'prescale')
     [status, detail, info] = prescalecmp(out, Rs);
     return;
@@ -665,8 +668,9 @@ end
 end
 
 function [status, detail, info] = prescalecmp(out, Rs)
-% prescale info struct: SL/SR follow a provisional rule, RelAcc is C's
-% own estimate; only a missing field or a size mismatch is a FAIL
+% prescale info struct: SL/SR follow C's frequency-focused rule (not
+% MATLAB's), RelAcc is C's error bound; only a missing field or a size
+% mismatch is a FAIL
 status = 'pass';
 detail = '';
 info = '';
@@ -690,6 +694,6 @@ else
 end
 if ~isempty(diffs)
     status = 'skip';
-    detail = ['prescale: gecici kural, farkli: ' strjoin(diffs, ', ')];
+    detail = ['prescale: C kendi olcekleme kurali, farkli: ' strjoin(diffs, ', ')];
 end
 end

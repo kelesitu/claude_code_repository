@@ -262,14 +262,19 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double st, const doubl
 
 /* prescale: scaled model *out and its scalings (powers of 2, nx each):
  * out = (diag(SL) A diag(SR), diag(SL) B, C diag(SR), D, diag(SL) E diag(SR));
- * SL = 1 ./ SR for explicit models.  The rule is in ctrl_scale.c. */
-int ctrl_ss_prescale(ctrl_ss *out, double *SL, double *SR, const ctrl_ss *s, ctrl_arena *ar);
+ * SL = 1 ./ SR for explicit models. band = {fmin, fmax} (rad/TimeUnit) is
+ * the focus of the accuracy, NULL for the band of the poles. The rule (a
+ * frequency-focused scaling that minimizes an error bound of the frequency
+ * response, not MATLAB's) is in ctrl_scale.c. */
+int ctrl_ss_prescale(ctrl_ss *out, double *SL, double *SR, const ctrl_ss *s,
+                     const double *band, ctrl_arena *ar);
 /* frequencies of the accuracy report: decades of band = {fmin, fmax} (ends
  * included); band NULL: 1e-5 ... 1e3, 2e4 (pi/Ts at most); at most maxw */
 int ctrl_ss_prescale_freqs(double *w, ctrl_int *nw, ctrl_int maxw, const ctrl_ss *s,
                            const double *band, ctrl_arena *ar);
-/* relative accuracy estimate of the frequency response at w (rad/TimeUnit):
- * eps cond1(zE - A) |C|_1 |X|_1 / |H|_1, X = (zE - A)^-1 B, H = C X + D */
+/* relative accuracy bound of the frequency response at w (rad/TimeUnit):
+ * eps (|C R| |zE - A| |X| + |C R| |B| + |C| |X|) / |H| (Frobenius norms),
+ * R = (zE - A)^-1, X = R B, H = C X + D; Inf at a pole */
 int ctrl_ss_relacc(double *relacc, const ctrl_ss *s, ctrl_int nw, const double *w,
                    ctrl_arena *ar);
 

@@ -1012,9 +1012,53 @@ def gebal_ref(A, B, C, wc=2.0):
     return d
 
 
+def fw_freqs_ref(A, E, Ts, band):
+    """test frequencies of the frequency-focused prescale (4 per decade)"""
+    wn = np.pi / Ts if Ts > 0 else np.inf
+    if band is not None:
+        lo, hi = band
+        if lo <= 0:
+            lo = hi * 1e-5 if hi > 0 else 1.0
+    else:
+        ev = np.linalg.eigvals(A) if E is None else sl.eigvals(A, E)
+        ev = ev[np.isfinite(ev)]
+        if Ts > 0:
+            ev = ev[np.abs(ev) > 0]
+            r = np.abs(np.log(ev.astype(complex))) / Ts
+        else:
+            r = np.abs(ev)
+        r = r[r > 1e-12]
+        if r.size:
+            lo, hi = r.min() / 10, r.max() * 10
+        else:
+            lo, hi = (1e-3 * wn, wn) if Ts > 0 else (0.1, 10.0)
+    hi = min(hi, wn)
+    lo = min(lo, hi)
+    npt = min(96, max(1, int(np.ceil(4 * np.log10(hi / lo) - 1e-9)) + 1))
+    return np.array([lo]) if npt == 1 else lo * (hi / lo) ** (np.arange(npt) / (npt - 1))
+
+
+def fw_cost_ref(A, B, C, D, E, Ts, w):
+    """J = sum_w log rho(w)^2 of the prescale rule (Frobenius norms)"""
+    n = A.shape[0]
+    EE = np.eye(n) if E is None else E
+    tot = 0.0
+    for wk in w:
+        z = 1j * wk if Ts == 0 else np.exp(1j * wk * Ts)
+        M = z * EE - A
+        X = np.linalg.solve(M, B)
+        U = np.linalg.solve(M.T, C.T).T
+        H = C @ X + D
+        fr = np.linalg.norm
+        num = fr(U) * fr(M) * fr(X) + fr(U) * fr(B) + fr(C) * fr(X)
+        tot += np.log(num ** 2 / fr(H) ** 2)
+    return tot
+
+
 def check_scale(lib, rng, fails):
-    """prescale: the scaled model, the explicit rule, the report grid and
-    the accuracy estimate"""
+    """prescale: the scaled model, the frequency-focused rule (a coordinate
+    minimum of the error bound, not worse than the balanced start or no
+    scaling), the report grid and the accuracy bound"""
     L = lib.L
     nc_ = 0
     eps = np.finfo(float).eps
@@ -1035,10 +1079,12 @@ def check_scale(lib, rng, fails):
         if trial % 5 == 4:
             E = np.diag(10.0 ** rng.standard_normal(n)) @ (np.eye(n) + 0.3 * rng.standard_normal((n, n)))
             A = E @ A; B = E @ B
+        band = None if trial % 2 == 0 else (0.05 * (1 + trial % 4), 3.0 * (1 + trial % 3))
         lib.reset()
         s = lib.mk(A, B, C, D, Ts, E)
         o = SS(); SL = arr(n); SR = arr(n)
-        assert L.ctrl_ss_prescale(ct.byref(o), ptr(SL), ptr(SR), ct.byref(s), ct.byref(lib.ar)) == 0
+        bp = (ct.c_double * 2)(*band) if band else None
+        assert L.ctrl_ss_prescale(ct.byref(o), ptr(SL), ptr(SR), ct.byref(s), bp, ct.byref(lib.ar)) == 0
         Ao, Bo, Co, Do, Eo = mats(o, n, p, m)
         ok = np.all(np.log2(SL) == np.round(np.log2(SL))) and np.all(np.log2(SR) == np.round(np.log2(SR)))
         ok &= check("prescale A", Ao, np.diag(SL) @ A @ np.diag(SR), 0, fails)
@@ -1047,16 +1093,46 @@ def check_scale(lib, rng, fails):
         ok &= check("prescale D", Do, D, 0, fails)
         if E is None:
             ok &= Eo is None and np.all(SL * SR == 1.0)
-            ok &= check("prescale rule", SR, gebal_ref(A, B, C), 0, fails)
         else:
             ok &= check("prescale E", Eo, np.diag(SL) @ E @ np.diag(SR), 0, fails)
-            # rows of [A E B] and columns of [A; E; C] end near norm 1
-            rn = np.sqrt((Ao ** 2).sum(1) + (Eo ** 2).sum(1) + (Bo ** 2).sum(1))
-            cn = np.sqrt((Ao ** 2).sum(0) + (Eo ** 2).sum(0) + (Co ** 2).sum(0))
-            ok &= bool(np.all(np.abs(np.log2(cn)) <= 0.5 + 1e-12)) and bool(np.all(np.abs(np.log2(rn)) < 2.5))
+        # the rule: no single factor-2 step lowers J; J not above the
+        # balanced start (explicit) or the unscaled model
+        w = fw_freqs_ref(Ao, Eo, Ts, band)
+        J0 = fw_cost_ref(Ao, Bo, Co, Do, Eo, Ts, w)
+        tol = 1e-7 * (1 + abs(J0))
+        moves = []
+        for k in range(n):
+            for f in (2.0, 0.5):
+                lr, rr = np.ones(n), np.ones(n)
+                if E is None:
+                    lr[k], rr[k] = 1 / f, f
+                    moves.append((lr, rr))
+                else:
+                    lr[k] = f
+                    moves.append((lr.copy(), rr.copy()))
+                    lr[k], rr[k] = 1.0, f
+                    moves.append((lr, rr))
+        for lr, rr in moves:
+            Jm = fw_cost_ref(np.diag(lr) @ Ao @ np.diag(rr), np.diag(lr) @ Bo, Co @ np.diag(rr), Do,
+                             None if Eo is None else np.diag(lr) @ Eo @ np.diag(rr), Ts, w)
+            if Jm < J0 - tol:
+                ok = False
+                fails.append(f"prescale trial {trial}: step lowers J {J0} -> {Jm}")
+                break
+        Jid = fw_cost_ref(A, B, C, D, E, Ts, w)
+        if J0 > Jid + tol:
+            ok = False
+            fails.append(f"prescale trial {trial}: J {J0} above unscaled {Jid}")
+        if E is None:
+            d = gebal_ref(A, B, C)
+            Ab, Bb, Cb = A * d[None, :] / d[:, None], B / d[:, None], C * d[None, :]
+            Jb = fw_cost_ref(Ab, Bb, Cb, D, None, Ts, w)
+            if J0 > Jb + tol:
+                ok = False
+                fails.append(f"prescale trial {trial}: J {J0} above balanced {Jb}")
         if not ok:
             fails.append(f"prescale trial {trial}")
-        # frequency response unchanged; accuracy estimate
+        # frequency response unchanged; accuracy bound
         w = np.array([0.3, 2.0])
         EE = np.eye(n) if E is None else E
         EO = np.eye(n) if Eo is None else Eo
@@ -1066,14 +1142,23 @@ def check_scale(lib, rng, fails):
             z = 1j * wk if Ts == 0 else np.exp(1j * wk * Ts)
             M = z * EO - Ao
             X = np.linalg.solve(M, Bo)
+            U = np.linalg.solve(M.T, Co.T).T
             H = Co @ X + Do
             H0 = C @ np.linalg.solve(z * EE - A, B) + D
             # the badly scaled original is the less accurate side (cond up to ~1e8)
             check("prescale fr", H, H0, 1e-9 * max(1, np.abs(H0).max()), fails)
-            want = eps * np.linalg.norm(M, 1) * np.linalg.norm(np.linalg.inv(M), 1) * \
-                np.linalg.norm(Co, 1) * np.linalg.norm(X, 1) / np.linalg.norm(H, 1)
+            fr = np.linalg.norm
+            want = eps * (fr(U) * fr(M) * fr(X) + fr(U) * fr(Bo) + fr(Co) * fr(X)) / fr(H)
             check("relacc", ra[k], want, 1e-8 * want, fails)
         nc_ += 3
+    # first-order model: not scaled (MATLAB)
+    lib.reset()
+    s1 = lib.mk(np.array([[-1e3]]), np.array([[1e-3]]), np.array([[1e4]]), np.zeros((1, 1)))
+    o = SS(); SL = arr(1); SR = arr(1)
+    assert L.ctrl_ss_prescale(ct.byref(o), ptr(SL), ptr(SR), ct.byref(s1), None, ct.byref(lib.ar)) == 0
+    if SL[0] != 1.0 or SR[0] != 1.0:
+        fails.append("prescale n = 1 scaled")
+    nc_ += 1
     # report grids
     lib.reset()
     s = lib.mk(-np.eye(2), np.ones((2, 1)), np.ones((1, 2)), np.zeros((1, 1)))

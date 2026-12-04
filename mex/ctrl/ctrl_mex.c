@@ -673,7 +673,7 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
             band[1] = dvals(args[1], "band")[1];
             bp = band;
         }
-        TRY(ctrl_ss_prescale(&r, SL, SR, &x, ar));
+        TRY(ctrl_ss_prescale(&r, SL, SR, &x, bp, ar));
         if (n > 1)              /* MATLAB reports no frequencies for n <= 1 */
             TRY(ctrl_ss_prescale_freqs(w, &nw, 64, &x, bp, ar));
         TRY(ctrl_ss_relacc(ra, &r, nw, w, ar));

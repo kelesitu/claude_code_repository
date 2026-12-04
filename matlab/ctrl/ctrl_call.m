@@ -16,6 +16,9 @@ function R = ctrl_call(op, varargin)
 
 [Rs, reg, info] = ctrl_eval(op, varargin{:});
 R = ctrl_unpack(Rs, reg);
+if strcmp(op, 'prescale') && isa(R, 'ss')
+    R.Scaled = true;            % as MATLAB's prescale
+end
 if ~isempty(info.InputName)
     R.InputName = info.InputName;
     R.OutputName = info.OutputName;
