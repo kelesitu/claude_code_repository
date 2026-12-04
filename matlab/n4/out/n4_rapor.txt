@@ -1,32 +1,32 @@
-ip_n4 raporu - 2026-12-04 22:22
+ip_n4 raporu - 2026-12-05 01:06
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev12\matlab\ctrl\ctrl_mex.mexw64 (04-Ara-2026 22:22:26)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev13\matlab\ctrl\ctrl_mex.mexw64 (05-Ara-2026 01:06:11)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-construct      77     69      0        4      4      0 |      2.21      0.39
-convert       154    154      0        0      0      0 |      1.38      0.71
-arith         249    242      0        7      0      0 |      3.00      2.65
-intercon      100     98      0        2      0      0 |      1.82      1.52
-gen            99     95      0        0      4      0 |      2.15      2.53
-minreal       102    102      0        0      0      0 |      0.85      0.47
-sizes         117    115      0        1      1      0 |      0.11      1.21
-names          26     19      0        0      7      0 |      0.19      0.24
-descriptor    196    182      0        8      6      0 |      2.30      2.10
-realize       146    146      0        0      0      0 |      0.98      0.69
-extra          92     90      0        2      0      0 |      1.71      1.13
-query        1099    923      0      140     36      0 |      3.79      6.52
-freq          844    786      2       24     32      0 |      7.62      6.17
-time          196    162      0        0     31      3 |      3.35      1.40
-disc          281    225      0       42     14      0 |      2.86      1.43
-loop          108    100      0        8      0      0 |      1.62      3.37
-probe         659    529     13        1    116      0 |      3.43      3.65
-probe2        325    235      0        0     90      0 |      2.79      1.65
-probe3        320    176      0        0    144      0 |      1.43      1.44
-probe4         75     31      0        0     44      0 |      0.28      0.35
-toplam       5265   4479     15      239    529      3 |     43.89     39.61
+construct      77     69      0        4      4      0 |      2.31      0.35
+convert       154    154      0        0      0      0 |      1.43      0.72
+arith         249    242      0        7      0      0 |      2.59      2.53
+intercon      100     98      0        2      0      0 |      2.58      1.86
+gen            99     95      0        0      4      0 |      2.69      3.20
+minreal       102    102      0        0      0      0 |      1.01      0.52
+sizes         117    115      0        1      1      0 |      0.14      1.38
+names          26     19      0        0      7      0 |      0.26      0.29
+descriptor    196    182      0        8      6      0 |      2.21      2.36
+realize       146    146      0        0      0      0 |      0.76      0.56
+extra          92     90      0        2      0      0 |      2.30      1.25
+query        1099    923      0      140     36      0 |      5.07      8.24
+freq          844    788      0       24     32      0 |      7.13      5.91
+time          196    165      0        0     31      0 |      3.83      1.73
+disc          281    225      0       42     14      0 |      3.25      1.61
+loop          108    100      0        8      0      0 |      2.08      3.72
+probe         659    530     12        1    116      0 |      3.80      4.19
+probe2        325    235      0        0     90      0 |      2.38      1.31
+probe3        320    176      0        0    144      0 |      1.13      1.03
+probe4         75     31      0        0     44      0 |      0.32      0.34
+toplam       5265   4485     12      239    529      0 |     47.26     43.09
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
      882  realizasyon ayni
@@ -35,7 +35,7 @@ toplam       5265   4479     15      239    529      3 |     43.89     39.61
      249  tf katsayilari ayni
       93  minreal: yakin iptal, G/C 1e-4 icinde
       79  kok sirasi farkli
-      55  kesin stepinfo: referans kapsami disi
+      59  kesin stepinfo: referans kapsami disi
       50  tepe kazanci MATLAB toleransi icinde
       46  durum tabani farkli (tekil E / uygun olmayan model): G/C ayni
       42  durum tabani farkli (tekil E): Co_C = T Co_MATLAB
@@ -200,8 +200,6 @@ toplam       5265   4479     15      239    529      3 |     43.89     39.61
        1  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 1.6e-09
        1  w = 0 yakininda kesisim (yuvarlama duzeyi) getGainCrossover all: 2 kesisim (k>1: 0), sigma ile tutarli
 -- FAIL:
-   freq/getGainCrossover/mimo_rep/g1.5/Ts0 : boyut [4 1] / C [2 1]
-   freq/getGainCrossover/mimo_rep/g1.5/Ts0.1 : boyut [4 1] / C [2 1]
    probe/minreal_rule/n2_m1/e-6.5/Ts0 : derece 1 / C 2
    probe/minreal_rule/n2_m2/e-6.0/Ts0 : derece 1 / C 2
    probe/minreal_rule/n3_m1/e-6.0/Ts0 : derece 2 / C 3
@@ -214,11 +212,7 @@ toplam       5265   4479     15      239    529      3 |     43.89     39.61
    probe/minreal_rule/n3_m2/e-6.5/Ts0.1 : derece 2 / C 3
    probe/minreal_rule/n8_m2/e-5.5/Ts0.1 : derece 8 / C 7
    probe/minreal_rule/unobsv_n5/e-5.5/Ts0.1 : derece 5 / C 4
-   probe/timegrid/osc_lag/stepinfo : kesin stepinfo: RiseTime(1) ref 1.366669793 / C NaN, SettlingTime(1) ref 4.587448102e+15 / C NaN, PeakTime(1) ref 35.34291735 / C Inf
 -- betik hatalari:
-   time/stepinfo/integ/Ts0.1 : Maximum variable size allowed by the program is exceeded. (chan_disc:184)
-   time/stepinfo_st5/integ/Ts0.1 : Maximum variable size allowed by the program is exceeded. (chan_disc:184)
-   time/stepinfo_rt/integ/Ts0.1 : Maximum variable size allowed by the program is exceeded. (chan_disc:184)
 -- atlanan durumlarin nedenleri:
       36  cikis 2: prescale: C kendi olcekleme kurali, farkli: Freqs
       36  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 1), Freqs
@@ -393,20 +387,20 @@ toplam       5265   4479     15      239    529      3 |     43.89     39.61
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1723.2         40.0     43.0
-   ss(zpk)                     821.6         34.0     24.1
-   zpk(ss 6)                  2445.8        144.4     16.9
-   tf(ss 6)                   4082.5        144.7     28.2
-   tf(zpk)                     812.6         35.9     22.7
-   feedback ss                 991.1         38.4     25.8
-   mtimes tf*ss               2958.2         39.8     74.3
-   plus zpk+zpk               5312.4         62.1     85.6
-   inv ss (disc.)                NaN         32.6      NaN
-   minreal ss                 2819.4         64.5     43.7
-   ss(improper tf)             938.1         29.0     32.4
-   freqresp 200 pt            1381.5        175.6      7.9
-   freqresp disc.             1540.9         89.1     17.3
-   connect + AP              20411.6         84.8    240.8
-   getValue genss              974.9         33.3     29.3
-   setBlockValue               748.7         42.2     17.7
-   NominalValue uss           1880.3         37.6     50.0
+   ss(tf 2x2)                 2257.9         48.5     46.6
+   ss(zpk)                    1390.2         49.0     28.4
+   zpk(ss 6)                  3044.4        228.1     13.3
+   tf(ss 6)                   4285.6        171.1     25.0
+   tf(zpk)                    1770.1         40.9     43.3
+   feedback ss                1823.8         57.3     31.8
+   mtimes tf*ss               2655.1         58.8     45.2
+   plus zpk+zpk               6026.4         49.9    120.7
+   inv ss (disc.)                NaN         38.6      NaN
+   minreal ss                 2989.1        118.5     25.2
+   ss(improper tf)            1051.5         40.6     25.9
+   freqresp 200 pt            1813.3        192.9      9.4
+   freqresp disc.             1122.7        109.8     10.2
+   connect + AP              27784.5         89.2    311.6
+   getValue genss             1871.8         55.0     34.0
+   setBlockValue              1161.1         78.5     14.8
+   NominalValue uss           1899.7         58.1     32.7
