@@ -207,6 +207,7 @@ def main():
     n_checks += check_loop(lib, rng, fails)
     n_checks += check_disc(lib, rng, fails)
     n_checks += check_margin(lib, rng, fails)
+    n_checks += check_gaincross_all(lib, rng, fails)
     n_checks += check_time(lib, rng, fails)
     n_checks += check_stepinfo_exact(lib, rng, fails)
     n_checks += check_scale(lib, rng, fails)
@@ -737,6 +738,100 @@ class Margins(ct.Structure):
     _fields_ = [("ngm", ct.c_ssize_t), ("npm", ct.c_ssize_t), ("ndm", ct.c_ssize_t)] + \
                [(f, ct.POINTER(ct.c_double)) for f in ("gm", "wgm", "pm", "wpm", "dm", "wdm")] + \
                [("stable", ct.c_int)]
+
+
+def check_gaincross_all(lib, rng, fails):
+    """getGainCrossover(sys, g, 'all') (ctrl_ss_gaincross_all): the crossings
+    of every singular value against a dense scan of each sorted sigma_k
+    refined by bisection; the k = 1 entries are getGainCrossover's own"""
+    from scipy.optimize import brentq
+    L = lib.L
+    nc_ = 0
+
+    def H(A, B, C, D, Ts, w, E=None):
+        n = A.shape[0]
+        Ee = np.eye(n) if E is None else E
+        z = 1j * w if Ts == 0 else np.exp(1j * w * Ts)
+        return D + C @ np.linalg.solve(z * Ee - A, B)
+
+    def run(s, g, cap):
+        wc = (ct.c_double * cap)(); ks = (ct.c_ssize_t * cap)(); n = ct.c_ssize_t(0)
+        assert L.ctrl_ss_gaincross_all(wc, ks, ct.byref(n), ct.byref(s), ct.c_double(g),
+                                       ct.byref(lib.ar)) == 0
+        w1 = (ct.c_double * cap)(); n1 = ct.c_ssize_t(0)
+        assert L.ctrl_ss_gaincross(w1, ct.byref(n1), ct.byref(s), ct.c_double(g), ct.byref(lib.ar)) == 0
+        return np.array(wc[:n.value]), np.array(ks[:n.value]), np.array(w1[:n1.value])
+
+    def scan_all(sv, ns, g, lo, hi, npts=20000):
+        w = np.logspace(np.log10(lo), np.log10(hi), npts)
+        V = np.array([sv(x) for x in w]) - g
+        out = []
+        for k in range(ns):
+            f = lambda x, k=k: sv(x)[k] - g
+            for i in np.where(np.sign(V[:-1, k]) * np.sign(V[1:, k]) < 0)[0]:
+                out.append((brentq(f, w[i], w[i + 1], xtol=1e-15, rtol=1e-15), k + 1))
+        out.sort()
+        return out
+
+    for trial in range(48):
+        Ts = 0.0 if trial % 2 == 0 else 0.1
+        n = 3 + trial % 5
+        p, m = [(2, 2), (3, 2), (2, 3), (3, 3), (1, 1), (4, 2)][trial % 6]
+        A, B, C, D = rss(rng, n, p, m, Ts)
+        E = None
+        if trial % 7 == 3:
+            E = np.eye(n) + 0.2 * rng.standard_normal((n, n))
+            A, B = E @ A, E @ B
+        lib.reset()
+        s = lib.mk(A, B, C, D, Ts, E)
+        hi = np.pi / Ts * (1 - 1e-12) if Ts else 1e5
+        ns = min(p, m)
+        sv = lambda w: np.linalg.svd(H(A, B, C, D, Ts, w, E), compute_uv=False)
+        grid = np.array([sv(w) for w in np.logspace(-2, np.log10(hi), 40)])
+        g = float(np.median(grid))
+        want = scan_all(sv, ns, g, 1e-4, hi)
+        wc, ks, w1 = run(s, g, 2 * n + p + m + 1)
+        nc_ += 1
+        if len(wc) != len(want):
+            fails.append(f"gaincross all count {len(wc)} != {len(want)} (trial {trial})")
+            continue
+        for (a_, k_), (b_, kb) in zip(zip(wc, ks), want):
+            if k_ != kb:
+                fails.append(f"gaincross all index {k_} != {kb} at w {b_} (trial {trial})")
+            elif abs(a_ - b_) > 1e-9 * max(1.0, b_) and abs(sv(a_)[k_ - 1] - g) > 1e-13 * g:
+                fails.append(f"gaincross all {a_} vs {b_} (residual {sv(a_)[k_ - 1] - g:.1e})")
+        if not np.array_equal(wc[ks == 1], w1) and \
+                np.max(np.abs(wc[ks == 1] - w1) / np.maximum(1.0, w1), initial=0.0) > 1e-12:
+            fails.append(f"gaincross all: sigma_max entries differ from getGainCrossover (trial {trial})")
+
+    # equal singular values: G = diag(h, h) lists each crossing for k = 1 and 2;
+    # a tangential touch of sigma_max (g = the peak gain) is listed once
+    A = np.array([[-0.2, 1.0], [-1.0, -0.2]]); B = np.array([[0.0], [1.0]]); C = np.array([[1.0, 0.0]])
+    Z = np.zeros((2, 2))
+    A2 = np.block([[A, Z], [Z, A]]); B2 = np.block([[B, np.zeros((2, 1))], [np.zeros((2, 1)), B]])
+    C2 = np.block([[C, np.zeros((1, 2))], [np.zeros((1, 2)), C]])
+    D2 = np.zeros((2, 2))
+    h = lambda w: abs((C @ np.linalg.solve(1j * w * np.eye(2) - A, B))[0, 0])
+    lib.reset()
+    s = lib.mk(A2, B2, C2, D2)
+    wpk = brentq(lambda w: (h(w * (1 + 1e-7)) - h(w * (1 - 1e-7))), 0.5, 1.2)
+    g = 0.5 * (h(0.0) + h(wpk))
+    want = scan_all(lambda w: np.array([h(w), h(w)]), 1, g, 1e-3, 1e3)
+    wc, ks, _ = run(s, g, 16)
+    nc_ += 1
+    exp_k = [k for w_, _ in want for k in (1, 2)]
+    if list(ks) != exp_k:
+        fails.append(f"gaincross all diag(h,h): indices {list(ks)} != {exp_k}")
+    else:
+        check("gaincross all diag(h,h)", wc, [w_ for w_, _ in want for _k in (1, 2)], 1e-9, fails)
+    lib.reset()
+    s = lib.mk(A, B, C, np.zeros((1, 1)))
+    gp = h(wpk)
+    wc, ks, w1 = run(s, gp, 8)
+    nc_ += 1
+    if len(wc) != 1 or ks[0] != 1 or abs(wc[0] - wpk) > 1e-6 * wpk:
+        fails.append(f"gaincross all tangential: {list(wc)} {list(ks)} vs {wpk}")
+    return nc_
 
 
 def check_margin(lib, rng, fails):

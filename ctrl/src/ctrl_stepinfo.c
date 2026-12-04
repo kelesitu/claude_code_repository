@@ -35,10 +35,11 @@
  *     from the settling band are located by halving as well;
  *   - the limit t -> Inf counts as a point: yfinal belongs to SettlingMin
  *     and SettlingMax, and a response whose largest |y| stays below
- *     |yfinal| has Peak = |yfinal| at PeakTime = Inf (provisional: MATLAB
- *     gives the last sample of its horizon). Points after a channel's own
- *     modes have died (all within SI_ALIVE of its scale) are part of that
- *     limit for the peak, overshoot, undershoot and SettlingMin/Max.
+ *     |yfinal| has Peak = |yfinal| at PeakTime = Inf (MATLAB gives the
+ *     last sample of its horizon there; Inf is ctrl's chosen form).
+ *     Points after a channel's own modes have died (all within SI_ALIVE
+ *     of its scale) are part of that limit for the peak, overshoot,
+ *     undershoot and SettlingMin/Max.
  * The definitions are MATLAB's (ctrl_stepinfo_data): rise from y(0) to
  * yfinal, settling band ST max|y - yfinal|, overshoot and undershoot
  * relative to yfinal and 0, SettlingMin/Max from the end of the rise.

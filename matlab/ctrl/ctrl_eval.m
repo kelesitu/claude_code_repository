@@ -506,11 +506,22 @@ switch op
         info.out = {r{2}};
 
     case 'getGainCrossover'
-        if numel(a) ~= 2 || ~isnumeric(a{2}) || ~isscalar(a{2})
-            error('ctrl:unsupported', 'getGainCrossover: only getGainCrossover(sys, gain)');
+        % getGainCrossover(sys, gain): MATLAB's (crossings of the largest
+        % singular value). ctrl extension: [wc, k] = getGainCrossover(sys,
+        % gain, 'all') lists the crossings of every singular value, k(i)
+        % the index (1: largest) of the one that equals gain at wc(i).
+        allsv = numel(a) == 3 && ischar(a{3}) && strcmpi(a{3}, 'all');
+        if ~(numel(a) == 2 || allsv) || ~isnumeric(a{2}) || ~isscalar(a{2})
+            error('ctrl:unsupported', 'getGainCrossover: only getGainCrossover(sys, gain[, ''all''])');
         end
         [p, reg] = ctrl_pack(a{1}, reg);
-        Rs = ctrl_mex('gaincross', p, double(a{2}));
+        if allsv
+            r = ctrl_mex('gaincross', p, double(a{2}), 1);
+            Rs = r{1};
+            info.out = {r{2}};
+        else
+            Rs = ctrl_mex('gaincross', p, double(a{2}));
+        end
 
     case 'bandwidth'
         if numel(a) > 2

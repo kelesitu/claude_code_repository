@@ -16,6 +16,10 @@ function out = ip_n4_check(varargin)
 %   ip_n4_stepinfo_exact (a disagreement is a FAIL, agreement is noted in
 %   info with the largest relative difference).
 %
+%   getGainCrossover(sys, g): besides MATLAB's result, the ctrl extension
+%   getGainCrossover(sys, g, 'all') is checked with MATLAB's sigma (see
+%   allcross).
+%
 %   State-basis dependent results (ssdata/dssdata, ctrb, obsv and the
 %   state trajectory of step for a descriptor model, or an improper model)
 %   that differ element by element are checked with ip_n4_basis: C may use
@@ -85,6 +89,15 @@ try
         r.info = strtrim([r.info ' ' xinf]);
     elseif nout == 1
         [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rs, reg, args);
+        if strcmp(op, 'getGainCrossover') && numel(args) == 2
+            % ctrl extension getGainCrossover(sys, g, 'all')
+            [xst, xdet, xinf] = allcross(Rs, args);
+            if strcmp(xst, 'FAIL') && ~strcmp(r.status, 'FAIL')
+                r.status = 'FAIL';
+                r.detail = xdet;
+            end
+            r.info = strtrim([r.info ' ' xinf]);
+        end
         if strcmp(r.status, 'FAIL') && any(strcmp(op, {'ctrb', 'obsv'})) && basis_dep(args)
             [bok, binf] = ip_n4_basis(op, o{1}, Rs, args{1});
             if bok
@@ -156,6 +169,65 @@ if isempty(acc)
     acc = r;
 else
     acc(end+1) = r;
+end
+end
+
+% ----------------------------------------------------------------------
+function [st, det, inf] = allcross(Rs, args)
+% getGainCrossover(sys, g, 'all') (ctrl extension, every singular value)
+% checked with MATLAB's sigma: its k = 1 entries are C's getGainCrossover,
+% sigma_k(wc) = g at every entry (1e-8 relative), and every sign change of
+% sigma_k - g on a dense grid (20000 points over sigma's automatic range,
+% widened by 10 on a continuous model) has its entry
+st = 'pass';
+det = '';
+inf = '';
+sys = args{1};
+g = args{2};
+if ~isa(sys, 'lti') || isa(sys, 'genss') || isa(sys, 'uss') || ~(g > 0)
+    return;
+end
+[wa, ~, ci] = ctrl_eval('getGainCrossover:2', sys, g, 'all');
+ka = ci.out{1};
+w1 = wa(ka == 1);
+Rs = Rs(:);
+if numel(w1) ~= numel(Rs) || any(abs(w1 - Rs) > 1e-12 * max(1, abs(Rs)))
+    st = 'FAIL';
+    det = 'getGainCrossover all: k = 1 girdileri getGainCrossover''dan farkli';
+    return;
+end
+bad = {};
+for i = 1:numel(wa)
+    sv = sigma(sys, wa(i));
+    sv = sort(sv(:), 'descend');
+    if ~(abs(sv(ka(i)) - g) <= 1e-8 * g)
+        bad{end+1} = sprintf('w=%.6g k=%d artik %.1e', wa(i), ka(i), (sv(ka(i)) - g) / g); %#ok<AGROW>
+    end
+end
+[~, wg] = sigma(sys);
+ts = abs(sys.Ts);
+if sys.Ts == 0
+    w = logspace(log10(wg(1)) - 1, log10(wg(end)) + 1, 20000);
+else
+    w = logspace(log10(wg(1)), log10(pi / ts), 20000);
+    w(end) = pi / ts * (1 - 1e-12);
+end
+S = sigma(sys, w);
+ns = size(S, 1);
+for k = 1:ns
+    d = S(k, :) - g;
+    for i = find(d(1:end-1) .* d(2:end) < 0)
+        if ~any(ka == k & wa >= w(i) * (1 - 1e-6) & wa <= w(i + 1) * (1 + 1e-6))
+            bad{end+1} = sprintf('k=%d kesisim [%.6g, %.6g] eksik', k, w(i), w(i + 1)); %#ok<AGROW>
+        end
+    end
+end
+if ~isempty(bad)
+    st = 'FAIL';
+    det = ['getGainCrossover all: ' strjoin(bad(1:min(3, end)), ', ')];
+else
+    inf = sprintf('getGainCrossover all: %d kesisim (k>1: %d), sigma ile tutarli', ...
+        numel(wa), nnz(ka > 1));
 end
 end
 

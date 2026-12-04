@@ -35,7 +35,8 @@
  *          tustin of zpk return zpk) | expm(A) | logm(A) |
  *          lqr(A, B, Q, R, N, discrete) -> {K, S, e} | tzero -> {z, nrank} |
  *          damp -> {wn, zeta, p} | peakgain(tol, band) -> {gpeak, fpeak} |
- *          pade(T, N) -> {num, den} | gaincross(g) -> column |
+ *          pade(T, N) -> {num, den} | gaincross(g[, all]) -> column
+ *          (all: {wc, k}) |
  *          bandwidth(drop) | allmargin -> ny-by-1 struct array |
  *          step(mode, wantx) -> {y, t, x}: mode [] automatic grid, scalar
  *          Tfinal, vector t (uniform, from 0) | stepinfo(st, rt) -> ny-by-nu
@@ -807,10 +808,24 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         return CTRL_OK;
     }
     if (!strcmp(op, "gaincross")) {
-        /* getGainCrossover(sys, g) -> column vector */
-        ctrl_int nc;
-        double *wc = ctrl_arena_doubles(ar, 2 * x.nx + x.ny + x.nu + 1);
+        /* getGainCrossover(sys, g) -> column vector; with a nonzero third
+         * argument every singular value: {wc, k} (k: 1-based index) */
+        ctrl_int nc, cap = 2 * x.nx + x.ny + x.nu + 1, i;
+        double *wc = ctrl_arena_doubles(ar, cap);
         if (!wc) return CTRL_E_NOMEM;
+        if (nargs >= 3 && scalar(args[2]) != 0.0) {
+            ctrl_int *ks = (ctrl_int *)ctrl_arena_alloc(ar, (size_t)cap * sizeof(ctrl_int));
+            double *kd = ctrl_arena_doubles(ar, cap);
+            mxArray *c;
+            if (!ks || !kd) return CTRL_E_NOMEM;
+            TRY(ctrl_ss_gaincross_all(wc, ks, &nc, &x, scalar(args[1]), ar));
+            for (i = 0; i < nc; ++i) kd[i] = (double)ks[i];
+            c = mxCreateCellMatrix(1, 2);
+            mxSetCell(c, 0, dmat(nc, 1, wc));
+            mxSetCell(c, 1, dmat(nc, 1, kd));
+            *res = c;
+            return CTRL_OK;
+        }
         TRY(ctrl_ss_gaincross(wc, &nc, &x, scalar(args[1]), ar));
         *res = dmat(nc, 1, wc);
         return CTRL_OK;

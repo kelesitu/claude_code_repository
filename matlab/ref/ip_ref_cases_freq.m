@@ -107,6 +107,13 @@ for g = [0.3 1 3]
         'getGainCrossover', {G, g});
     L{end+1} = ip_ref_eval(sprintf('freq/sigma/mimo_multi/%s/g%g', tag, g), 'sigma', {G, wgrid(Ts, 200)}, 2);
 end
+% equal singular values (diag(h, h)): every crossing is one of both
+h = tf(1, [1 0.4 1]);
+if Ts ~= 0
+    h = c2d(h, Ts);
+end
+L{end+1} = ip_ref_eval(sprintf('freq/getGainCrossover/mimo_rep/g1.5/%s', tag), ...
+    'getGainCrossover', {blkdiag(h, h), 1.5});
 end
 
 % ------------------------------------------------------------------------

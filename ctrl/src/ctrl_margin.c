@@ -20,6 +20,15 @@
  * crossing at a tiny frequency (|eigenvalue|) when the gain at w = 0 equals
  * g; the same rule is used here.
  *
+ * All singular values (ctrl_ss_gaincross_all, a ctrl extension): the same
+ * axis eigenvalues give every frequency where some singular value sigma_k
+ * equals g. Eigenvalues within the merge tolerance form one cluster (a
+ * tangential touch is a double eigenvalue, as is a frequency where two
+ * singular values equal g, e.g. G = diag(h, h)); at the cluster's mean
+ * frequency the singular values within 1e-6 g of g are the crossing ones,
+ * at most as many as the cluster has eigenvalues, the closest first. Each
+ * is polished on its own sigma_k.
+ *
  * Phase crossings (allmargin): G(jw) is real exactly when F(s) = G(s) -
  * G(-s) vanishes at s = jw; F has the realization (blkdiag(A, -A),
  * blkdiag(E, E), [B; B], [C, C], 0), and its finite zeros are the
@@ -73,7 +82,22 @@ static int resp_at(ctrl_cplx *H, const ctrl_ss *s, double w, ctrl_arena *ar)
     return st == CTRL_E_SINGULAR ? CTRL_OK : st;
 }
 
-static int smax_at(double *g, const ctrl_ss *s, double w, ctrl_arena *ar)
+/* all singular values at w (descending; HUGE_VAL at a pole) into
+ * sv[0..min(ny, nu)-1] */
+static int sv_all(double *sv, const ctrl_ss *s, double w, ctrl_arena *ar)
+{
+    ctrl_int ns = s->ny < s->nu ? s->ny : s->nu, i;
+    int st;
+    if (ns == 0) return CTRL_OK;
+    st = ctrl_ss_sigma(sv, s, 1, &w, 0, ar);
+    if (st && st != CTRL_E_SINGULAR) return st;
+    if (st == CTRL_E_SINGULAR)
+        for (i = 0; i < ns; ++i) sv[i] = HUGE_VAL;
+    return CTRL_OK;
+}
+
+/* singular value k (0: the largest) at w */
+static int sv_at(double *g, const ctrl_ss *s, double w, ctrl_int k, ctrl_arena *ar)
 {
     ctrl_int ns = s->ny < s->nu ? s->ny : s->nu;
     double *sv;
@@ -83,11 +107,16 @@ static int smax_at(double *g, const ctrl_ss *s, double w, ctrl_arena *ar)
     if (ns == 0) return CTRL_OK;
     sv = ctrl_arena_doubles(ar, ns);
     if (!sv) FAIL(CTRL_E_NOMEM);
-    st = ctrl_ss_sigma(sv, s, 1, &w, 0, ar);
-    if (st && st != CTRL_E_SINGULAR) FAIL(st);
-    *g = st == CTRL_E_SINGULAR ? HUGE_VAL : sv[0];
+    st = sv_all(sv, s, w, ar);
+    if (st) FAIL(st);
+    *g = sv[k];
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
+}
+
+static int smax_at(double *g, const ctrl_ss *s, double w, ctrl_arena *ar)
+{
+    return sv_at(g, s, w, 0, ar);
 }
 
 static double max_abs(ctrl_int n, const double *X)
@@ -114,18 +143,19 @@ static void sort_asc(double *w, ctrl_int n)
  * gain crossings
  * ==================================================================== */
 
-/* secant steps on sigma_max(w) - g from the eigenvalue estimate w (the
- * eigenvalues of the pencil lose accuracy when it is badly scaled); a step
- * is kept only while it reduces the residual and stays within 1e-6 */
+/* secant steps on sigma_k(w) - g (k = 0: sigma_max) from the eigenvalue
+ * estimate w (the eigenvalues of the pencil lose accuracy when it is badly
+ * scaled); a step is kept only while it reduces the residual and stays
+ * within 1e-6 */
 static int polish(double *w, double gw, const ctrl_ss *s, double g, double wmax,
-                  ctrl_arena *ar)
+                  ctrl_int k, ctrl_arena *ar)
 {
     double w0 = *w, f0 = gw - g, w1, f1, g1;
     int it, st;
     if (w0 <= 0.0 || f0 == 0.0) return CTRL_OK;
     w1 = w0 * (1.0 + 1e-8);
     if (w1 > wmax) w1 = w0 * (1.0 - 1e-8);
-    st = smax_at(&g1, s, w1, ar);
+    st = sv_at(&g1, s, w1, k, ar);
     if (st) return st;
     f1 = g1 - g;
     for (it = 0; it < 6; ++it) {
@@ -133,7 +163,7 @@ static int polish(double *w, double gw, const ctrl_ss *s, double g, double wmax,
         if (f1 == f0) break;
         wn = w1 - f1 * (w1 - w0) / (f1 - f0);
         if (!(fabs(wn - *w) <= 1e-6 * *w) || wn > wmax) break;
-        st = smax_at(&gn, s, wn, ar);
+        st = sv_at(&gn, s, wn, k, ar);
         if (st) return st;
         fn = gn - g;
         w0 = w1; f0 = f1;
@@ -144,10 +174,32 @@ static int polish(double *w, double gw, const ctrl_ss *s, double g, double wmax,
     return CTRL_OK;
 }
 
-int ctrl_ss_gaincross(double *wc, ctrl_int *nc, const ctrl_ss *s, double g, ctrl_arena *ar)
+/* sort the pairs (wc, ks) by frequency, then index */
+static void sort_pairs(double *w, ctrl_int *k, ctrl_int n)
+{
+    ctrl_int i, j;
+    for (i = 1; i < n; ++i) {
+        double t = w[i];
+        ctrl_int u = k[i];
+        j = i - 1;
+        while (j >= 0 && (w[j] > t || (w[j] == t && k[j] > u))) {
+            w[j + 1] = w[j];
+            k[j + 1] = k[j];
+            --j;
+        }
+        w[j + 1] = t;
+        k[j + 1] = u;
+    }
+}
+
+/* ks == NULL: the crossings of sigma_max (getGainCrossover); otherwise
+ * those of every singular value, ks[i] its 1-based index */
+static int gaincross(double *wc, ctrl_int *ks, ctrl_int *nc, const ctrl_ss *s, double g,
+                     ctrl_arena *ar)
 {
     ctrl_int n = s->nx, m = s->nu, p = s->ny, N = 2 * n + m + p, i, j, nf, k = 0, q;
-    double *M, *Nm, ts = sample_time(s), sc, tola;
+    ctrl_int ns = m < p ? m : p, nw = 0;
+    double *M, *Nm, *cw, *sv, ts = sample_time(s), sc, tola, wmax;
     ctrl_cplx *ev;
     int disc = s->Ts != 0.0, st;
     size_t mark = ctrl_arena_mark(ar);
@@ -156,7 +208,10 @@ int ctrl_ss_gaincross(double *wc, ctrl_int *nc, const ctrl_ss *s, double g, ctrl
     M = ctrl_arena_doubles(ar, N * N);
     Nm = ctrl_arena_doubles(ar, N * N);
     ev = ctrl_arena_cplx(ar, N);
-    if (!M || !Nm || !ev) FAIL(CTRL_E_NOMEM);
+    cw = ctrl_arena_doubles(ar, N);
+    sv = ctrl_arena_doubles(ar, ns);
+    if (!M || !Nm || !ev || !cw || !sv) FAIL(CTRL_E_NOMEM);
+    wmax = disc ? PI_ / ts : HUGE_VAL;
     memset(M, 0, (size_t)(N * N) * sizeof(double));
     memset(Nm, 0, (size_t)(N * N) * sizeof(double));
     /* columns: x 0.., y n.., v 2n.., u 2n+m..; rows: 0.., n.., 2n (p), 2n+p (m) */
@@ -217,25 +272,74 @@ int ctrl_ss_gaincross(double *wc, ctrl_int *nc, const ctrl_ss *s, double g, ctrl
             w = hypot(lr, th) / ts;
             if (w > PI_ / ts) w = PI_ / ts;
         }
+        if (ks) {
+            cw[nw++] = w;
+            continue;
+        }
         st = smax_at(&gw, s, w, ar);
         if (st) FAIL(st);
         if (!(fabs(gw - g) <= 1e-6 * g)) continue;
-        st = polish(&w, gw, s, g, disc ? PI_ / ts : HUGE_VAL, ar);
+        st = polish(&w, gw, s, g, wmax, 0, ar);
         if (st) FAIL(st);
         wc[k++] = w;
     }
-    sort_asc(wc, k);
-    /* merge repeated eigenvalues */
-    if (k > 1) {
-        ctrl_int r = 1;
+    if (!ks) {
+        sort_asc(wc, k);
+        /* merge repeated eigenvalues */
+        if (k > 1) {
+            ctrl_int r = 1;
+            double tw = disc ? 1e-6 / ts : tola;
+            for (q = 1; q < k; ++q)
+                if (wc[q] - wc[r - 1] > 1e-6 * wc[q] + tw) wc[r++] = wc[q];
+            k = r;
+        }
+    } else {
+        /* clusters of axis eigenvalues: the singular values equal to g at
+         * the cluster's mean frequency, at most one per eigenvalue */
         double tw = disc ? 1e-6 / ts : tola;
-        for (q = 1; q < k; ++q)
-            if (wc[q] - wc[r - 1] > 1e-6 * wc[q] + tw) wc[r++] = wc[q];
-        k = r;
+        ctrl_int r, t;
+        sort_asc(cw, nw);
+        for (q = 0; q < nw; q = r) {
+            double wm = 0.0;
+            for (r = q; r < nw && cw[r] - cw[q] <= 1e-6 * cw[r] + tw; ++r) wm += cw[r];
+            wm /= (double)(r - q);
+            if (wm > wmax) wm = wmax;
+            st = sv_all(sv, s, wm, ar);
+            if (st) FAIL(st);
+            for (t = q; t < r; ++t) {
+                ctrl_int kb = -1;
+                double db = HUGE_VAL, w = wm;
+                for (i = 0; i < ns; ++i) {
+                    double d = fabs(sv[i] - g);
+                    if (d <= 1e-6 * g && d < db) {
+                        db = d;
+                        kb = i;
+                    }
+                }
+                if (kb < 0) break;
+                st = polish(&w, sv[kb], s, g, wmax, kb, ar);
+                if (st) FAIL(st);
+                wc[k] = w;
+                ks[k++] = kb + 1;
+                sv[kb] = HUGE_VAL;          /* taken */
+            }
+        }
+        sort_pairs(wc, ks, k);
     }
     *nc = k;
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
+}
+
+int ctrl_ss_gaincross(double *wc, ctrl_int *nc, const ctrl_ss *s, double g, ctrl_arena *ar)
+{
+    return gaincross(wc, NULL, nc, s, g, ar);
+}
+
+int ctrl_ss_gaincross_all(double *wc, ctrl_int *ks, ctrl_int *nc, const ctrl_ss *s, double g,
+                          ctrl_arena *ar)
+{
+    return gaincross(wc, ks, nc, s, g, ar);
 }
 
 int ctrl_ss_bandwidth(double *fb, const ctrl_ss *s, double drop, ctrl_arena *ar)

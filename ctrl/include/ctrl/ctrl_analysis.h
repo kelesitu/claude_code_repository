@@ -23,6 +23,7 @@
  *   ctrl_ss_peakgain   norm(sys, Inf), getPeakGain (ctrl_hinf.c)
  *   ctrl_ss_explicit   explicit model of a descriptor model (ctrl_descr.c)
  *   ctrl_ss_gaincross  getGainCrossover (ctrl_margin.c)
+ *   ctrl_ss_gaincross_all  getGainCrossover(sys, g, 'all'), ctrl extension
  *   ctrl_ss_bandwidth  bandwidth (ctrl_margin.c)
  *   ctrl_ss_allmargin  allmargin, margin (ctrl_margin.c)
  *   ctrl_ss_step       step response on a uniform grid (ctrl_time.c)
@@ -200,6 +201,13 @@ int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
  * getGainCrossover. wc: room for 2*nx + ny + nu entries. Descriptor and
  * improper models are supported. */
 int ctrl_ss_gaincross(double *wc, ctrl_int *nc, const ctrl_ss *s, double g, ctrl_arena *ar);
+/* ctrl extension, getGainCrossover(sys, g, 'all'): the frequencies where any
+ * singular value of the frequency response equals g > 0 (ascending; at
+ * equal frequencies by index), ks[i] the 1-based index of that singular
+ * value (1: the largest). A frequency where two singular values equal g is
+ * listed once for each. wc, ks: room for 2*nx + ny + nu entries. */
+int ctrl_ss_gaincross_all(double *wc, ctrl_int *ks, ctrl_int *nc, const ctrl_ss *s, double g,
+                          ctrl_arena *ar);
 
 /* bandwidth(sys, drop) of a SISO model (CTRL_E_DIM otherwise): the first
  * frequency where the gain falls drop dB (drop < 0) below the DC gain; Inf
