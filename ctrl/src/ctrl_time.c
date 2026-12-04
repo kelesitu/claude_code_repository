@@ -10,9 +10,13 @@
  *   - modes: eigenvalues of the explicit model with the size of their
  *     step-response residue |(C v)_i| |(w B)_j| / |lambda| in each channel
  *     (i, j); a mode is significant if in some channel its residue is at
- *     least RES_REL times the largest residue of the stable modes of that
- *     channel (threshold between 0.1 and 0.146 in the data; a fast stable
- *     mode of an unstable model, or of a weak channel, counts);
+ *     least RES_REL (0.1) times the largest residue of the stable modes of
+ *     that channel (a fast stable mode of an unstable model, or of a weak
+ *     channel, counts). Round 9 fixes the threshold to 0.1: 0.12 counts,
+ *     and a modal ss model with a ratio of exactly 0.1 counts the mode,
+ *     while ratios of 0.1 in tf models (eigenvectors with rounding) fell
+ *     just below it. A ratio within RES_TIE of 0.1 is such a tie, decided
+ *     by rounding in MATLAB; C does not count it (as MATLAB's tf models);
  *   - T = ln(100)/sigma_min, sigma_min the slowest |Re| of a significant
  *     mode that is not undamped (unstable ones included); 100 T with
  *     undamped modes (integrators, j*w poles);
@@ -37,11 +41,18 @@
  *     samples. Every lattice length and every stepinfo horizon of the
  *     data has this form. The settling test is provisional: the last
  *     sample at which a channel is outside HOR_TOL (0.008) times its
- *     largest error, HOR_TOL1 (5e-4) when the channel of a continuous model
- *     has a single real mode with a residue above LONE_REL (0.032) times
- *     the largest (MATLAB follows first-order responses much longer); this
- *     reproduces 63 of the 96 measured continuous horizons (80 within one
- *     block).
+ *     largest error, HOR_TOL1 (5e-4) when the largest residue of a channel
+ *     of a continuous model belongs to a real mode and the others are
+ *     small: below LONE_SAME (0.045) times it for a real mode whose error
+ *     term has the same sign, below LONE_OPP (0.015) for the opposite sign
+ *     or a complex mode (round-9 sweeps: lone at 0.04 and short at 0.05
+ *     with the same sign, lone at 0.0127 and short at 0.0169 with the
+ *     opposite sign). MATLAB follows such responses much longer. No test
+ *     on the output, on block maxima, on block ends or on the states of
+ *     MATLAB's realization explains the measured k with one tolerance (a
+ *     damping sweep moves k from 14 to 9 between zeta = 0.58 and 0.59);
+ *     the rule reproduces 103 of the 186 measured continuous horizons
+ *     (142 within one block).
  *
  * stepinfo (measured): rise from y(1) to yfinal with linear interpolation
  * (discrete: the first sample at the level); settling: the last sample
@@ -58,12 +69,14 @@
 
 #define FAIL(code) do { ctrl_arena_release(ar, mark); return (code); } while (0)
 
-#define RES_REL   0.12     /* significant mode: residue >= RES_REL * largest */
+#define RES_REL   0.1      /* significant mode: residue >= RES_REL * largest */
+#define RES_TIE   1e-9     /* a ratio within it of RES_REL is a tie: not significant */
 #define ZETA_OSC  0.2      /* lightly damped mode (damping below it) bounds dt */
 #define COND_DEF  1e8      /* eigenvector condition above it: defective */
 #define HOR_TOL   0.008    /* provisional: settling tolerance of the horizon */
 #define HOR_TOL1  5e-4     /* provisional: the same for a lone real mode */
-#define LONE_REL  0.032    /* lone mode: no other residue >= LONE_REL * largest */
+#define LONE_SAME 0.045    /* lone mode: other real modes of the same sign below it */
+#define LONE_OPP  0.015    /* ... of the opposite sign (and complex ones) below it */
 #define HOR_BLK   10       /* the horizon grows in blocks of 10 samples */
 #define HOR_EXT   1.15     /* step horizon: 1.15 times the settling blocks */
 #define GROWTH    1e25     /* provisional: unstable horizon growth */
@@ -147,13 +160,15 @@ int ctrl_ss_step_nx(ctrl_int *nx, const ctrl_ss *s, ctrl_arena *ar)
 
 /* modes of the explicit continuous model e: ev (n), step residue sizes
  * per channel res[k + n (i + p j)] = |(C v_k)_i| |(w_k B)_j| / |lambda_k|
- * (0 for lambda = 0) and the 1-norm condition of the eigenvector basis
- * (Inf if singular) */
-static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctrl_arena *ar)
+ * (0 for lambda = 0), their signs sgn (+-1 for a real mode, 0 for a
+ * complex one) and the 1-norm condition of the eigenvector basis (Inf if
+ * singular) */
+static int modes(ctrl_cplx *ev, double *res, signed char *sgn, double *cond, const ctrl_ss *e,
+                 ctrl_arena *ar)
 {
     ctrl_int n = e->nx, p = e->ny, m = e->nu, i, j, k, q;
     ctrl_lint ln = n, lwork = 8 * n + 64, info = 0, one = 1;
-    double *W, *wr, *wi, *VR, *work, *cv, *wb, dummy = 0.0, nv = 0.0, ni = 0.0;
+    double *W, *wr, *wi, *VR, *work, *cv, *wb, *cr, *br, dummy = 0.0, nv = 0.0, ni = 0.0;
     ctrl_cplx *V, *Vi;
     size_t mark = ctrl_arena_mark(ar);
     int st;
@@ -164,9 +179,12 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
     work = ctrl_arena_doubles(ar, lwork);
     cv = ctrl_arena_doubles(ar, p + 1);
     wb = ctrl_arena_doubles(ar, m + 1);
+    cr = ctrl_arena_doubles(ar, p + 1);
+    br = ctrl_arena_doubles(ar, m + 1);
     V = ctrl_arena_cplx(ar, n * n);
     Vi = ctrl_arena_cplx(ar, n * n);
-    if (!W || !wr || !wi || !VR || !work || !cv || !wb || !V || !Vi) FAIL(CTRL_E_NOMEM);
+    if (!W || !wr || !wi || !VR || !work || !cv || !wb || !cr || !br || !V || !Vi)
+        FAIL(CTRL_E_NOMEM);
     memcpy(W, e->A, (size_t)(n * n) * sizeof(double));
     CTRL_F77(dgeev)("N", "V", &ln, W, &ln, wr, wi, &dummy, &one, VR, &ln,
                     work, &lwork, &info CTRL_SL2);
@@ -209,7 +227,10 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
         st = ctrl__zsolve(n, n, Vc, n, Vi, n, ar);
         if (st == CTRL_E_SINGULAR) {
             *cond = HUGE_VAL;
-            for (i = 0; i < n * p * m; ++i) res[i] = 0.0;
+            for (i = 0; i < n * p * m; ++i) {
+                res[i] = 0.0;
+                sgn[i] = 0;
+            }
             ctrl_arena_release(ar, mark);
             return CTRL_OK;
         }
@@ -230,6 +251,7 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
                 im += e->C[i + p * q] * V[q + k * n].im;
             }
             cv[i] = hypot(re, im);
+            cr[i] = re;
         }
         for (j = 0; j < m; ++j) {          /* |(w_k B)_j|, w_k = row k of inv(V) */
             double re = 0.0, im = 0.0;
@@ -238,10 +260,14 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
                 im += Vi[k + q * n].im * e->B[q + n * j];
             }
             wb[j] = hypot(re, im);
+            br[j] = re;
         }
         for (j = 0; j < m; ++j)
-            for (i = 0; i < p; ++i)
+            for (i = 0; i < p; ++i) {
+                double sr = cr[i] * br[j] * ev[k].re;
                 res[k + n * (i + p * j)] = lam > 0.0 ? cv[i] * wb[j] / lam : 0.0;
+                sgn[k + n * (i + p * j)] = (signed char)(ev[k].im != 0.0 ? 0 : (sr > 0.0) - (sr < 0.0));
+            }
     }
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
@@ -257,8 +283,10 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
  *           none);
  *   *sunst  largest Re of an unstable mode;
  *   *undamped, *unstable, *defective;
- *   lone[ch] 1 if channel ch has a single real mode whose residue is at
- *           least LONE_REL times the largest one (no defective basis).
+ *   lone[ch] 1 if the largest residue of channel ch belongs to a real
+ *           mode and every other residue is below LONE_SAME (a real mode
+ *           with a residue of the same sign) or LONE_OPP (opposite sign or
+ *           complex) times it (no defective basis).
  * A mode is significant if in some channel its residue is at least
  * RES_REL times the largest residue of the stable modes of that channel
  * (of all modes that are not undamped when the channel has no stable
@@ -271,6 +299,7 @@ static int estimates(double *T, double *sfast, double *wosc, double *sunst, int 
     ctrl_cplx *ev;
     double *res, *rst, *rall, *rnd, cond, smin = HUGE_VAL, scale = 0.0;
     char *kind, *sig;   /* kind: 0 stable, 1 unstable, 2 undamped */
+    signed char *sgn;
     size_t mark = ctrl_arena_mark(ar);
     int st;
     *T = 0.0;
@@ -285,8 +314,9 @@ static int estimates(double *T, double *sfast, double *wosc, double *sunst, int 
     rnd = ctrl_arena_doubles(ar, nch + 1);
     kind = (char *)ctrl_arena_alloc(ar, (size_t)n + 1);
     sig = (char *)ctrl_arena_alloc(ar, (size_t)n + 1);
-    if (!ev || !res || !rst || !rall || !rnd || !kind || !sig) FAIL(CTRL_E_NOMEM);
-    st = modes(ev, res, &cond, e, ar);
+    sgn = (signed char *)ctrl_arena_alloc(ar, (size_t)(n * nch) + 1);
+    if (!ev || !res || !rst || !rall || !rnd || !kind || !sig || !sgn) FAIL(CTRL_E_NOMEM);
+    st = modes(ev, res, sgn, &cond, e, ar);
     if (st) FAIL(st);
     for (i = 0; i < n; ++i)
         if (cabs2(ev[i]) > scale) scale = cabs2(ev[i]);
@@ -319,17 +349,25 @@ static int estimates(double *T, double *sfast, double *wosc, double *sunst, int 
             double r = res[i + n * ch], ref;
             if (kind[i] == 2) ref = rall[ch];
             else ref = rst[ch] > 0.0 ? rst[ch] : rnd[ch];
-            if (ref > 0.0 && r >= RES_REL * ref) sig[i] = 1;
+            if (ref > 0.0 && r >= RES_REL * (1.0 + RES_TIE) * ref) sig[i] = 1;
         }
     }
     for (ch = 0; ch < nch; ++ch) {
-        ctrl_int cnt = 0, real = 1;
+        ctrl_int i0 = -1;
+        int ok;
         for (i = 0; i < n; ++i)
-            if (rall[ch] > 0.0 && res[i + n * ch] >= LONE_REL * rall[ch]) {
-                ++cnt;
-                if (ev[i].im != 0.0) real = 0;
+            if (rall[ch] > 0.0 && res[i + n * ch] == rall[ch]) {
+                i0 = i;
+                break;
             }
-        lone[ch] = (char)(!*defective && cnt == 1 && real);
+        ok = !*defective && i0 >= 0 && ev[i0].im == 0.0;
+        for (i = 0; i < n && ok; ++i) {
+            double lim;
+            if (i == i0) continue;
+            lim = (sgn[i + n * ch] != 0 && sgn[i + n * ch] == sgn[i0 + n * ch]) ? LONE_SAME : LONE_OPP;
+            if (res[i + n * ch] >= lim * rall[ch]) ok = 0;
+        }
+        lone[ch] = (char)ok;
     }
     for (i = 0; i < n; ++i) {
         double sg = fabs(ev[i].re);

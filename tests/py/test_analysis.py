@@ -933,8 +933,10 @@ def check_time(lib, rng, fails):
                                   ct.c_double(Tf), ct.byref(lib.ar)) == 0
         if Ts == 0:
             lam, V = np.linalg.eig(A); W = np.linalg.inv(V)
-            res = np.abs(C @ V).max(0) * np.abs(W @ B).max(1) / np.abs(lam)
-            sig = np.abs(lam.real)[res >= 0.1 * res.max()].max()
+            # residue per channel (i, j); significant in some channel
+            R = np.abs(C @ V)[:, :, None] * np.abs(W @ B)[None, :, :] / np.abs(lam)[None, :, None]
+            issig = (R >= 0.1 * R.max(axis=1, keepdims=True)).any(axis=(0, 2))
+            sig = np.abs(lam.real)[issig].max()
             d0 = min(Tf / 100, np.log(100) / (50 * sig)); k = round(Tf / d0)
             want = (Tf / k, k + 1)
         else:

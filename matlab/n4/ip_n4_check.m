@@ -121,6 +121,13 @@ try
             end
         end
     end
+    if strcmp(r.status, 'FAIL') && any(strcmp(op, {'step', 'stepinfo'})) && numel(args) == 1 && ...
+            restie(args{1})
+        % a mode whose residue is 0.1 of the largest to rounding: whether
+        % it sets the time step depends on the arithmetic (round 9)
+        r.status = 'skip';
+        r.detail = [op ': onem esiginde esitlik (kalinti orani 0.1, yuvarlamaya bagli zaman adimi)'];
+    end
 catch e
     r.status = 'betik hatasi';
     r.detail = e.message;
@@ -274,5 +281,38 @@ if isempty(i)
     d = -1;
 else
     d = numel(c) - i;
+end
+end
+
+% ----------------------------------------------------------------------
+function tf_ = restie(sys)
+% true if a mode of the continuous model has a step residue of 0.1 times
+% the largest stable one in some channel, to rounding (the threshold of the
+% automatic time step)
+tf_ = false;
+try
+    if ~isa(sys, 'lti') || sys.Ts ~= 0 || isa(sys, 'genss') || isa(sys, 'uss')
+        return;
+    end
+    [A, B, Cm] = ssdata(ss(sys, 'explicit'));
+    if isempty(A)
+        return;
+    end
+    [V, D] = eig(A);
+    l = diag(D);
+    W = V \ eye(size(A));
+    st = real(l) < 0;
+    for i = 1:size(Cm, 1)
+        for j = 1:size(B, 2)
+            r = abs(Cm(i, :) * V).' .* abs(W * B(:, j)) ./ abs(l);
+            ref = max(r(st));
+            if ~isempty(ref) && ref > 0 && any(abs(r / ref / 0.1 - 1) < 1e-6)
+                tf_ = true;
+                return;
+            end
+        end
+    end
+catch
+    tf_ = false;
 end
 end
