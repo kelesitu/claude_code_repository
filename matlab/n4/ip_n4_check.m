@@ -175,7 +175,8 @@ end
 % ----------------------------------------------------------------------
 function [st, det, inf] = allcross(Rs, args)
 % getGainCrossover(sys, g, 'all') (ctrl extension, every singular value)
-% checked with MATLAB's sigma: its k = 1 entries are C's getGainCrossover,
+% checked with MATLAB's sigma: its k = 1 entries are C's getGainCrossover
+% (repeated frequencies once),
 % sigma_k(wc) = g at every entry (1e-8 relative), and every sign change of
 % sigma_k - g on a dense grid (20000 points over sigma's automatic range,
 % widened by 10 on a continuous model) has its entry
@@ -194,6 +195,11 @@ end
 ka = ci.out{1};
 w1 = wa(ka == 1);
 Rs = Rs(:);
+if numel(Rs) > 1
+    % getGainCrossover lists a frequency once per singular value tied with
+    % sigma_max; 'all' lists it once for k = 1
+    Rs = Rs([true; diff(Rs) > 1e-12 * max(1, abs(Rs(2:end)))]);
+end
 if numel(w1) ~= numel(Rs) || any(abs(w1 - Rs) > 1e-12 * max(1, abs(Rs)))
     st = 'FAIL';
     det = 'getGainCrossover all: k = 1 girdileri getGainCrossover''dan farkli';

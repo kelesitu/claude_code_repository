@@ -16,18 +16,19 @@
  * improper models are covered. Eigenvalues on the imaginary axis (unit
  * circle) are candidates; a candidate is kept when sigma_max at its
  * frequency equals g (relative 1e-6), so MIMO models give the crossings of
- * the largest singular value, as getGainCrossover. MATLAB reports a
+ * the largest singular value, as getGainCrossover. Eigenvalues within the
+ * merge tolerance form one cluster (a tangential touch is a double
+ * eigenvalue); a frequency where several singular values tied with
+ * sigma_max equal g (G = diag(h, h)) is listed once for each, as MATLAB
+ * lists it (measured, round 11). MATLAB reports a
  * crossing at a tiny frequency (|eigenvalue|) when the gain at w = 0 equals
  * g; the same rule is used here.
  *
  * All singular values (ctrl_ss_gaincross_all, a ctrl extension): the same
- * axis eigenvalues give every frequency where some singular value sigma_k
- * equals g. Eigenvalues within the merge tolerance form one cluster (a
- * tangential touch is a double eigenvalue, as is a frequency where two
- * singular values equal g, e.g. G = diag(h, h)); at the cluster's mean
- * frequency the singular values within 1e-6 g of g are the crossing ones,
- * at most as many as the cluster has eigenvalues, the closest first. Each
- * is polished on its own sigma_k.
+ * clusters give every frequency where some singular value sigma_k equals
+ * g: at the cluster's mean frequency the singular values within 1e-6 g of
+ * g are the crossing ones, at most as many as the cluster has eigenvalues,
+ * the closest first. Each is polished on its own sigma_k.
  *
  * Phase crossings (allmargin): G(jw) is real exactly when F(s) = G(s) -
  * G(-s) vanishes at s = jw; F has the realization (blkdiag(A, -A),
@@ -112,11 +113,6 @@ static int sv_at(double *g, const ctrl_ss *s, double w, ctrl_int k, ctrl_arena *
     *g = sv[k];
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
-}
-
-static int smax_at(double *g, const ctrl_ss *s, double w, ctrl_arena *ar)
-{
-    return sv_at(g, s, w, 0, ar);
 }
 
 static double max_abs(ctrl_int n, const double *X)
@@ -261,7 +257,7 @@ static int gaincross(double *wc, ctrl_int *ks, ctrl_int *nc, const ctrl_ss *s, d
     st = ctrl__eig_pencil_finite(M, Nm, N, ev, &nf, ar);
     if (st) FAIL(st);
     for (q = 0; q < nf; ++q) {
-        double re = ev[q].re, im = ev[q].im, mag = hypot(re, im), w, gw;
+        double re = ev[q].re, im = ev[q].im, mag = hypot(re, im), w;
         if (im < 0.0) continue;
         if (!disc) {
             if (fabs(re) > 1e-6 * mag + tola) continue;
@@ -272,40 +268,36 @@ static int gaincross(double *wc, ctrl_int *ks, ctrl_int *nc, const ctrl_ss *s, d
             w = hypot(lr, th) / ts;
             if (w > PI_ / ts) w = PI_ / ts;
         }
-        if (ks) {
-            cw[nw++] = w;
-            continue;
-        }
-        st = smax_at(&gw, s, w, ar);
-        if (st) FAIL(st);
-        if (!(fabs(gw - g) <= 1e-6 * g)) continue;
-        st = polish(&w, gw, s, g, wmax, 0, ar);
-        if (st) FAIL(st);
-        wc[k++] = w;
+        cw[nw++] = w;
     }
-    if (!ks) {
-        sort_asc(wc, k);
-        /* merge repeated eigenvalues */
-        if (k > 1) {
-            ctrl_int r = 1;
-            double tw = disc ? 1e-6 / ts : tola;
-            for (q = 1; q < k; ++q)
-                if (wc[q] - wc[r - 1] > 1e-6 * wc[q] + tw) wc[r++] = wc[q];
-            k = r;
-        }
-    } else {
-        /* clusters of axis eigenvalues: the singular values equal to g at
-         * the cluster's mean frequency, at most one per eigenvalue */
+    /* clusters of axis eigenvalues (within the merge tolerance): at the
+     * cluster's mean frequency the singular values equal to g, at most one
+     * per eigenvalue, the closest first. getGainCrossover keeps those tied
+     * with sigma_max (a frequency where two singular values equal g, as for
+     * diag(h, h), is listed twice, as MATLAB lists it) */
+    {
         double tw = disc ? 1e-6 / ts : tola;
         ctrl_int r, t;
         sort_asc(cw, nw);
         for (q = 0; q < nw; q = r) {
-            double wm = 0.0;
+            double wm = 0.0, s1;
             for (r = q; r < nw && cw[r] - cw[q] <= 1e-6 * cw[r] + tw; ++r) wm += cw[r];
             wm /= (double)(r - q);
             if (wm > wmax) wm = wmax;
             st = sv_all(sv, s, wm, ar);
             if (st) FAIL(st);
+            s1 = sv[0];
+            if (!ks) {
+                double w = wm;
+                ctrl_int nt = 0;
+                if (!(fabs(s1 - g) <= 1e-6 * g)) continue;
+                for (i = 0; i < ns && nt < r - q; ++i)
+                    if (fabs(sv[i] - g) <= 1e-6 * g && fabs(sv[i] - s1) <= 1e-6 * g) ++nt;
+                st = polish(&w, s1, s, g, wmax, 0, ar);
+                if (st) FAIL(st);
+                for (t = 0; t < nt; ++t) wc[k++] = w;
+                continue;
+            }
             for (t = q; t < r; ++t) {
                 ctrl_int kb = -1;
                 double db = HUGE_VAL, w = wm;
@@ -324,7 +316,8 @@ static int gaincross(double *wc, ctrl_int *ks, ctrl_int *nc, const ctrl_ss *s, d
                 sv[kb] = HUGE_VAL;          /* taken */
             }
         }
-        sort_pairs(wc, ks, k);
+        if (ks) sort_pairs(wc, ks, k);
+        else sort_asc(wc, k);
     }
     *nc = k;
     ctrl_arena_release(ar, mark);

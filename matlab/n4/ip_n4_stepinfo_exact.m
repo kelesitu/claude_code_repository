@@ -20,7 +20,8 @@ function S = ip_n4_stepinfo_exact(sys, st, rt)
 %   size of the channel's response, for tolerances) and PeakSure (false
 %   when the peak is within 1e-8 Scale of |yfinal|: then Peak/PeakTime are
 %   not checked). S = [] for models the closed form does not cover:
-%   generalized, uncertain, improper or static models, unstable ones,
+%   generalized, uncertain, improper or static models, unstable ones and
+%   ones with poles on the stability boundary (to 1e-9, as ctrl),
 %   eigenvector bases with condition above 1e6.
 if nargin < 2 || isempty(st)
     st = 0.02;
@@ -51,11 +52,13 @@ if n == 0
 end
 [V, L] = eig(A);
 lam = diag(L);
+% stable with the margin of ctrl (ctrl__stable_margin): undamped modes
+% (poles on the boundary to rounding) are outside the closed form
 if Ts == 0
-    if any(real(lam) >= 0)
+    if any(real(lam) >= -1e-9 * max(1, abs(lam)))
         return;
     end
-elseif any(abs(lam) >= 1)
+elseif any(abs(lam) >= 1 - 1e-9)
     return;
 end
 if cond(V) > 1e6

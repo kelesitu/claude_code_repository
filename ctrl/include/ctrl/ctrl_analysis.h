@@ -198,8 +198,10 @@ int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
 
 /* Frequencies (rad/TimeUnit, ascending; discrete: up to pi/Ts) where the
  * largest singular value of the frequency response crosses g > 0, as
- * getGainCrossover. wc: room for 2*nx + ny + nu entries. Descriptor and
- * improper models are supported. */
+ * getGainCrossover; a frequency where several singular values tied with
+ * the largest equal g is listed once for each, as MATLAB lists it. wc: room
+ * for 2*nx + ny + nu entries. Descriptor and improper models are
+ * supported. */
 int ctrl_ss_gaincross(double *wc, ctrl_int *nc, const ctrl_ss *s, double g, ctrl_arena *ar);
 /* ctrl extension, getGainCrossover(sys, g, 'all'): the frequencies where any
  * singular value of the frequency response equals g > 0 (ascending; at

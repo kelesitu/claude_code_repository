@@ -800,7 +800,7 @@ def check_gaincross_all(lib, rng, fails):
                 fails.append(f"gaincross all index {k_} != {kb} at w {b_} (trial {trial})")
             elif abs(a_ - b_) > 1e-9 * max(1.0, b_) and abs(sv(a_)[k_ - 1] - g) > 1e-13 * g:
                 fails.append(f"gaincross all {a_} vs {b_} (residual {sv(a_)[k_ - 1] - g:.1e})")
-        if not np.array_equal(wc[ks == 1], w1) and \
+        if len(wc[ks == 1]) != len(w1) or \
                 np.max(np.abs(wc[ks == 1] - w1) / np.maximum(1.0, w1), initial=0.0) > 1e-12:
             fails.append(f"gaincross all: sigma_max entries differ from getGainCrossover (trial {trial})")
 
@@ -817,8 +817,12 @@ def check_gaincross_all(lib, rng, fails):
     wpk = brentq(lambda w: (h(w * (1 + 1e-7)) - h(w * (1 - 1e-7))), 0.5, 1.2)
     g = 0.5 * (h(0.0) + h(wpk))
     want = scan_all(lambda w: np.array([h(w), h(w)]), 1, g, 1e-3, 1e3)
-    wc, ks, _ = run(s, g, 16)
-    nc_ += 1
+    wc, ks, w1 = run(s, g, 16)
+    nc_ += 2
+    # getGainCrossover lists each frequency once per tied singular value (MATLAB)
+    check("gaincross diag(h,h) default", w1, [w_ for w_, _ in want for _k in (1, 2)], 1e-9, fails)
+    if len(w1) != 2 * len(want):
+        fails.append(f"gaincross diag(h,h) default: {len(w1)} entries != {2 * len(want)}")
     exp_k = [k for w_, _ in want for k in (1, 2)]
     if list(ks) != exp_k:
         fails.append(f"gaincross all diag(h,h): indices {list(ks)} != {exp_k}")
