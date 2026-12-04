@@ -276,13 +276,32 @@ int ctrl_ss_relacc(double *relacc, const ctrl_ss *s, ctrl_int nw, const double *
 /* MATLAB's automatic frequency grid (rad/TimeUnit, increasing) of
  * freqresp(sys) and sigma(sys) (range NULL) or sigma(sys, {wmin, wmax})
  * (range = {wmin, wmax}) for a model with the nr poles and zeros r (both
- * members of complex pairs) and sample time Ts. xw[0..nxw-1]: further
+ * members of complex pairs) and sample time Ts. focus: {lo, hi} (log10,
+ * before rounding out to powers of 10) of a continuous automatic grid
+ * (discrete: only lo is used), or NULL for the hull of the mode bands (ss
+ * models). xw[0..nxw-1]: further
  * frequencies of the automatic grid (freqresp: the phase extrema; NULL/0
  * for none), kept inside its focus. *w is allocated from the arena (the
  * work space above it is released). ctrl_fgrid.c lists the measured rules
  * and the provisional ones. */
 int ctrl_freqgrid(double **w, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, double Ts,
-                  const double *range, const double *xw, ctrl_int nxw, ctrl_arena *ar);
+                  const double *range, const double *focus, const double *xw, ctrl_int nxw,
+                  ctrl_arena *ar);
+/* focus of one continuous I/O pair of a tf/zpk model, G = prod(s - z) /
+ * prod(s - p) (log10 rad/TimeUnit, not rounded): f[0] = min(first w where
+ * |G(jw)/Glf(jw) - 1| > 0.0548, rmin/sqrt(10)), f[1] = max(last w where
+ * |G(jw)/Ghf(jw) - 1| > 0.0548, rmax sqrt(10)); Glf, Ghf: the low- and
+ * high-frequency asymptotes; rmin, rmax: the smallest and largest root
+ * magnitudes. Roots at 0 (below 1e3 eps max(1, scale, |roots|)) or
+ * infinity belong to the asymptotes; *found = 0 if no root is left. */
+int ctrl_freqfocus(double *f, int *found, const ctrl_cplx *z, ctrl_int nz, const ctrl_cplx *p,
+                   ctrl_int np, double scale, ctrl_arena *ar);
+/* low end of the focus of one discrete I/O pair (sample time Ts) of a
+ * tf/zpk model, G = prod(z - zk) / prod(z - pk): *lo = log10(t / Ts) for
+ * the first t in (0, pi] where |G(e^jt)/G(1) - 1| > 0.0548 (roots at z = 1
+ * are part of G's low-frequency asymptote); *found = 0 if there is none. */
+int ctrl_freqfocus_d(double *lo, int *found, const ctrl_cplx *z, ctrl_int nz, const ctrl_cplx *p,
+                     ctrl_int np, double Ts, ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

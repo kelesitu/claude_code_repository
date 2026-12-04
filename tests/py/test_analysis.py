@@ -1091,8 +1091,19 @@ def check_scale(lib, rng, fails):
     return nc_ + 1
 
 
-def fgrid_rule(roots, xw=()):
-    """the documented continuous automatic grid (ctrl_fgrid.c), in Python"""
+def fg_offsets(z):
+    """refinement offsets (decades) of a resonance with damping z"""
+    za = max(abs(z), 0.005)
+    a = 0.7 * np.sqrt(za) / 15; q = 1 + (1 - 0.7 * np.sqrt(za)) / (0.30103 * 15)
+    off, acc, inc = [], 0.0, a
+    while acc + inc <= 0.325:
+        acc += inc; off.append(acc); inc *= q
+    return off
+
+
+def fgrid_rule(roots, xw=(), focus=None):
+    """the documented continuous automatic grid (ctrl_fgrid.c), in Python;
+    focus: {lo, hi} before rounding (tf/zpk), None for the mode bands"""
     T = np.tan(np.pi / 60)
     md = []
     for r in roots:
@@ -1105,23 +1116,37 @@ def fgrid_rule(roots, xw=()):
     nb = int(np.ceil(15 * (L1 - L0)))
     base = np.linspace(L0, L1, nb)
     lo, hi = np.inf, -np.inf
-    for wn, z, c in md:
-        u = (np.sqrt(z * z + T * T) - abs(z)) / T if c else T
-        lo = min(lo, np.log10(wn * u)); hi = max(hi, np.log10(wn / u))
+    if focus is not None:
+        lo, hi = focus
+    else:
+        for wn, z, c in md:
+            u = (np.sqrt(z * z + T * T) - abs(z)) / T if c else T
+            lo = min(lo, np.log10(wn * u)); hi = max(hi, np.log10(wn / u))
     lo, hi = np.floor(lo + 1e-12), np.ceil(hi - 1e-12)
     pts = [(x, 0) for x in base if lo - 1e-12 <= x <= hi + 1e-12]
-    for wn, z, c in md:
-        if not (c and abs(z) < 0.5):
-            continue
-        p = np.log10(wn * np.sqrt(1 - 2 * z * z))
-        za = max(abs(z), 0.005)
-        a = 0.7 * np.sqrt(za) / 15; q = 1 + (1 - 0.7 * np.sqrt(za)) / (0.30103 * 15)
-        off, acc, inc = [], 0.0, a
-        while acc + inc <= 1 / 3:
-            acc += inc; off.append(acc); inc *= q
+    res = [(np.log10(wn * np.sqrt(1 - 2 * z * z)), z) for wn, z, c in md if c and abs(z) < 0.5 - 1e-15]
+    for i, (p, z) in enumerate(res):
+        off = fg_offsets(z)
         S = off[-1] if off else 0.0
         pts = [(x, k) for x, k in pts if k != 0 or not abs(x - p) <= S + 1e-12 or S == 0]
-        pts += [(p, 2)] + [(p - d, 2) for d in off] + [(p + d, 2) for d in off]
+        cands = [(p - 1.4901161193847656e-08 if abs(z) < 1.4901161193847656e-08 else p,
+                  off[0] if off else 0.0)]
+        for k, d in enumerate(off):
+            own = d - (off[k - 1] if k else 0.0)
+            cands += [(p - d, own), (p + d, own)]
+        for x, own in cands:
+            keep = True
+            for l, (pl, zl) in enumerate(res):
+                if l == i:
+                    continue
+                o2, prev, e = fg_offsets(zl), 0.0, abs(x - pl)
+                for t in o2:
+                    if e < t:
+                        keep = keep and not (t - prev < 0.99 * own)
+                        break
+                    prev = t
+            if keep:
+                pts.append((x, 2))
     pts += [(np.log10(x), 2) for x in xw if lo - 1e-12 <= np.log10(x) <= hi + 1e-12]
     pts += [(d, 1) for d in np.arange(lo, hi + 0.5)]
     pts.sort(key=lambda t: t[0])
@@ -1135,6 +1160,131 @@ def fgrid_rule(roots, xw=()):
     return 10.0 ** np.array(out)
 
 
+def fg_steps(z, N, lim):
+    za = max(abs(z), 0.005)
+    a = 0.7 * np.sqrt(za) / N; q = 1 + (1 - 0.7 * np.sqrt(za)) / (0.30103 * N)
+    off, acc, inc = [], 0.0, a
+    while acc + inc <= lim:
+        acc += inc; off.append(acc); inc *= q
+    return off
+
+
+def fgrid_rule2(roots, Ts=0.0, rng=None):
+    """the documented range grid (rng = (wmin, wmax), continuous) and
+    discrete automatic grid (Ts > 0) of ctrl_fgrid.c, in Python"""
+    disc = Ts > 0
+    wN = np.pi / Ts if disc else np.inf
+    lwN = np.log10(wN) if disc else np.inf
+    L2 = np.log10(2.0)
+    md = []
+    for r in roots:
+        if disc:
+            if abs(r) == 0:
+                continue
+            r = complex(np.log(abs(r)), np.angle(r)) / Ts
+        if r.imag < 0 or abs(r) == 0:
+            continue
+        wn = abs(r); z = -r.real / wn; c = r.imag != 0
+        wr = 0.0
+        if c and abs(z) < 0.5 - 1e-15:
+            if disc:
+                m = np.exp(r.real * Ts); th = r.imag * Ts
+                wr = np.arccos(np.clip((1 + m * m) / (2 * m) * np.cos(th), -1, 1)) / Ts
+            elif 1 - 2 * z * z > 0:
+                wr = wn * np.sqrt(1 - 2 * z * z)
+        if disc and not c and wn > wN:
+            wn = wN
+        md.append((wn, z, wr, c))
+    if rng is not None:
+        L0, L1 = np.log10(rng[0]), np.log10(rng[1])
+        N = max(15, min(40, int(np.ceil(40 / (L1 - L0) - 1e-9))))
+        nb = int(np.ceil(N * (L1 - L0) - 1e-9))
+        lo, hi = L0, L1
+    else:
+        wmin = min(m[0] for m in md); wmax = max(m[0] for m in md)
+        L0, L1 = np.log10(wmin / 50), lwN - L2
+        N = max(15, min(40, int(np.ceil(40 / (lwN - L0) - 1e-9))))
+        nb = int(np.ceil(N * (L1 - L0) - 1e-9))
+        T = np.tan(np.pi / 60)
+        lo = min(np.log10(wn * ((np.sqrt(z * z + T * T) - abs(z)) / T if c else T))
+                 for wn, z, wr, c in md)
+        lo = min(np.floor(lo + 1e-12), np.floor(lwN - 2 + 1e-12))
+        hi = np.ceil(np.log10(wmax) + 0.5 - 1e-12)
+        if hi > lwN - 1:
+            hi = lwN
+    base = np.linspace(L0, L1, nb)
+    # kind: 0 base (removable), 3 kept end, 2 refinement, 1 decade
+    pts = [(x, 3 if rng is not None and k in (0, nb - 1) else 0)
+           for k, x in enumerate(base) if lo - 1e-12 <= x <= hi + 1e-12]
+    if rng is None:
+        pts += [(lwN - k * L2 / 5, 3 if k == 0 else 0) for k in range(4, -1, -1)
+                if lwN - k * L2 / 5 <= hi + 1e-12]
+
+    def offs(z):
+        if rng is not None and N > 15:
+            o15 = fg_steps(z, 15, 0.325)
+            return fg_steps(z, N, o15[-1] * (1 + 1e-12)) if o15 else []
+        return fg_steps(z, N, 0.325)
+    res = [(min(np.log10(wr), lwN), z) for wn, z, wr, c in md if wr > 0]
+    for i, (p, z) in enumerate(res):
+        off = offs(z)
+        S = off[-1] if off else 0.0
+        pts = [(x, k) for x, k in pts if k != 0 or not abs(x - p) <= S + 1e-12 or S == 0]
+        cands = [(p - 1.4901161193847656e-08 if abs(z) < 1.4901161193847656e-08 else p,
+                  off[0] if off else 0.0)]
+        for k, d in enumerate(off):
+            own = d - (off[k - 1] if k else 0.0)
+            cands += [(p - d, own), (p + d, own)]
+        for x, own in cands:
+            if disc and x > lwN + 1e-12:
+                continue
+            if rng is not None and not lo - 1e-12 <= x <= hi + 1e-12:
+                continue
+            keep = True
+            for l, (pl, zl) in enumerate(res):
+                if l == i:
+                    continue
+                o2, prev, e = offs(zl), 0.0, abs(x - pl)
+                for t in o2:
+                    if e < t:
+                        keep = keep and not (t - prev < 0.99 * own)
+                        break
+                    prev = t
+            if keep:
+                pts.append((x, 2))
+    if rng is None:
+        pts += [(d, 1) for d in np.arange(lo, np.ceil(hi - 1e-12) + 0.5) if d <= lwN + 1e-12]
+    pts.sort(key=lambda t: t[0])
+    out = []
+    for x, k in pts:
+        if out and x - out[-1] <= 0:
+            if k == 1:
+                out[-1] = x
+            continue
+        out.append(x)
+    w = 10.0 ** np.array(out)
+    return np.minimum(w, wN) if disc else w
+
+
+def ffocus_rule(z, p, tol=0.0548):
+    """ctrl_freqfocus in Python: where |G/Glf - 1| and |G/Ghf - 1| exceed tol"""
+    w = np.logspace(-8, 8, 160001)
+    s = 1j * w
+    fl = np.ones_like(s); fh = np.ones_like(s)
+    for r in z:
+        fl *= 1 - s / r; fh *= 1 - r / s
+    for r in p:
+        fl /= 1 - s / r; fh /= 1 - r / s
+    m = np.abs(np.r_[z, p])
+    lo = np.log10(m.min()) - 0.5; hi = np.log10(m.max()) + 0.5
+    i = np.nonzero(np.abs(fl - 1) > tol)[0]; j = np.nonzero(np.abs(fh - 1) > tol)[0]
+    if i.size:
+        lo = min(lo, np.log10(w[i[0]]))
+    if j.size:
+        hi = max(hi, np.log10(w[j[-1]]))
+    return lo, hi
+
+
 def check_fgrid(lib, rng, fails):
     """ctrl_freqgrid against the documented rule (the rule itself is checked
     against MATLAB by N4: freq/*_auto, probe/freqgrid)"""
@@ -1146,6 +1296,8 @@ def check_fgrid(lib, rng, fails):
         [-0.5 + 0j] + list(np.roots([1, 0.2, 4])) + [-3.0 + 0j, -1.0 + 0j],
         list(np.roots([1, -0.1, 2.25])) + [-10.0 + 0j],     # unstable pair (|zeta|)
         list(np.roots([1, 0.5, 1])) + list(np.roots([1, 4, 400])),
+        list(np.roots([1, 0.1, 1])) + list(np.roots([1, 0.48, 1.44])),   # close resonances
+        list(np.roots([1, 0.4, 1])) + list(np.roots([1, 0.15, 2.25])) + list(np.roots([1, 0.2, 4])),
     ]
     for k in range(6):
         nr = int(rng.integers(1, 6))
@@ -1158,7 +1310,7 @@ def check_fgrid(lib, rng, fails):
         lib.reset()
         w = DP(); nw = ct.c_ssize_t()
         st = L.ctrl_freqgrid(ct.byref(w), ct.byref(nw), R, ct.c_ssize_t(len(roots)), ct.c_double(0.0),
-                             None, ptr(xw), ct.c_ssize_t(2), ct.byref(lib.ar))
+                             None, None, ptr(xw), ct.c_ssize_t(2), ct.byref(lib.ar))
         if st != 0:
             fails.append(f"freqgrid status {st}")
             continue
@@ -1169,11 +1321,93 @@ def check_fgrid(lib, rng, fails):
         else:
             check("freqgrid", np.log10(got), np.log10(want), 1e-12, fails)
         nc += 1
+    # focus of tf/zpk pairs (ctrl_freqfocus), and a grid with that focus
+    fcases = [([], [-1.0]), ([complex(r) for r in np.roots([1, 1.4, 1])], [-1.0, -2.0]),
+              ([-1.0099], [-1.0, -100.0]), ([-99.02], [-1.0, -100.0]),
+              ([complex(r) for r in np.roots([1, 2, 3])], [-2.0]), ([1.0], [-1.0, -10.0]),
+              ([], [complex(r) for r in np.roots([1, 0, 4])])]
+    for z, p in fcases:
+        Z = (Cplx * (len(z) + 1))(*[Cplx(complex(r).real, complex(r).imag) for r in z])
+        P = (Cplx * len(p))(*[Cplx(complex(r).real, complex(r).imag) for r in p])
+        f = (ct.c_double * 2)(); found = ct.c_int()
+        lib.reset()
+        st = L.ctrl_freqfocus(f, ct.byref(found), Z, ct.c_ssize_t(len(z)), P, ct.c_ssize_t(len(p)),
+                              ct.c_double(0.0), ct.byref(lib.ar))
+        want = ffocus_rule(np.array(z, complex), np.array(p, complex))
+        if st != 0 or found.value != 1:
+            fails.append(f"freqfocus status {st} found {found.value}")
+            continue
+        # the Python scan has 1e-4 decade steps
+        check("freqfocus", np.array(f[:]), np.array(want), 2e-4, fails)
+        roots = [complex(r) for r in list(z) + list(p)]
+        R = (Cplx * len(roots))(*[Cplx(r.real, r.imag) for r in roots])
+        w = DP(); nw = ct.c_ssize_t()
+        st = L.ctrl_freqgrid(ct.byref(w), ct.byref(nw), R, ct.c_ssize_t(len(roots)), ct.c_double(0.0),
+                             None, f, None, ct.c_ssize_t(0), ct.byref(lib.ar))
+        got = np.ctypeslib.as_array(w, (nw.value,)).copy() if st == 0 else np.zeros(0)
+        want = fgrid_rule(roots, (), (f[0], f[1]))
+        if got.size != want.size:
+            fails.append(f"freqgrid(focus) size {got.size} / {want.size}")
+        else:
+            check("freqgrid(focus)", np.log10(got), np.log10(want), 1e-12, fails)
+        nc += 2
+    # range grids (continuous) and discrete automatic grids
+    rcases = [([-1.0 + 0j], (1.0, 10.0), 0.0), (list(np.roots([1, 0.1, 1])), (1.0, 10.0), 0.0),
+              (list(np.roots([1, 0.1, 1])), (0.05, 20.0), 0.0), (list(np.roots([1, 0.1, 1])), (0.3, 30.0), 0.0),
+              (list(np.roots([1, 0.1, 1])) + list(np.roots([1, 0.6, 9])), (0.2, 7.0), 0.0),
+              ([np.exp(-0.01)], None, 0.01), ([np.exp(-10.0)], None, 1.0), ([0.999 + 0j], None, 0.1),
+              ([-0.9 + 0j], None, 0.1), ([0.5 * np.exp(1.5j), 0.5 * np.exp(-1.5j)], None, 0.1),
+              ([0.5 * np.exp(2.8j), 0.5 * np.exp(-2.8j)], None, 0.1),
+              ([0.95 * np.exp(0.5j), 0.95 * np.exp(-0.5j)], None, 0.1),
+              ([0.95 * np.exp(2.8j), 0.95 * np.exp(-2.8j), 0.3 + 0j], None, 0.1),
+              ([np.exp(-0.003)], None, 0.001)]
+    for k in range(4):
+        nr = int(rng.integers(1, 4))
+        zr = np.exp(-rng.uniform(0.01, 2, nr)) * np.exp(1j * rng.uniform(0, 3, nr))
+        rcases.append((list(zr) + list(np.conj(zr[np.abs(zr.imag) > 0])), None, float(rng.choice([0.01, 0.1, 1.0]))))
+    for roots, rg, Ts in rcases:
+        roots = [complex(r) for r in roots]
+        R = (Cplx * len(roots))(*[Cplx(r.real, r.imag) for r in roots])
+        lib.reset()
+        w = DP(); nw = ct.c_ssize_t()
+        rgc = (ct.c_double * 2)(*rg) if rg is not None else None
+        st = L.ctrl_freqgrid(ct.byref(w), ct.byref(nw), R, ct.c_ssize_t(len(roots)), ct.c_double(Ts),
+                             rgc, None, None, ct.c_ssize_t(0), ct.byref(lib.ar))
+        got = np.ctypeslib.as_array(w, (nw.value,)).copy() if st == 0 else np.zeros(0)
+        want = fgrid_rule2(roots, Ts, rg)
+        if got.size != want.size:
+            fails.append(f"freqgrid(range/disc) size {got.size} / {want.size} (Ts {Ts}, {rg})")
+        else:
+            check("freqgrid(range/disc)", np.log10(got), np.log10(want), 1e-12, fails)
+        nc += 1
+    # low end of the focus of discrete pairs (ctrl_freqfocus_d)
+    th = np.logspace(-12, np.log10(np.pi), 200001)
+    for z, p, Ts in [([], [0.9], 0.1), ([0.6368], [0.2569 + 0.1868j, 0.2569 - 0.1868j], 0.1),
+                     ([1.0], [-0.9, 0.5], 1.0), ([-0.5, 2.0], [0.99, 0.3 + 0.4j, 0.3 - 0.4j], 0.01)]:
+        Z = (Cplx * (len(z) + 1))(*[Cplx(complex(r).real, complex(r).imag) for r in z])
+        P = (Cplx * len(p))(*[Cplx(complex(r).real, complex(r).imag) for r in p])
+        lo = ct.c_double(); found = ct.c_int()
+        lib.reset()
+        st = L.ctrl_freqfocus_d(ct.byref(lo), ct.byref(found), Z, ct.c_ssize_t(len(z)), P,
+                                ct.c_ssize_t(len(p)), ct.c_double(Ts), ct.byref(lib.ar))
+        e = np.exp(1j * th); R = np.ones_like(e)
+        for r in z:
+            if abs(r - 1) > 1e-12:
+                R *= (e - r) / (1 - r)
+        for r in p:
+            if abs(r - 1) > 1e-12:
+                R /= (e - r) / (1 - r)
+        i = np.nonzero(np.abs(R - 1) > 0.0548)[0]
+        if st != 0 or found.value != 1 or not i.size:
+            fails.append(f"freqfocus_d status {st} found {found.value}")
+            continue
+        check("freqfocus_d", np.array([lo.value]), np.array([np.log10(th[i[0]] / Ts)]), 1e-4, fails)
+        nc += 1
     # no modes: [0.1, 10] with 40 points, and 1
     lib.reset()
     w = DP(); nw = ct.c_ssize_t()
     assert L.ctrl_freqgrid(ct.byref(w), ct.byref(nw), None, ct.c_ssize_t(0), ct.c_double(0.0), None,
-                           None, ct.c_ssize_t(0), ct.byref(lib.ar)) == 0
+                           None, None, ct.c_ssize_t(0), ct.byref(lib.ar)) == 0
     got = np.ctypeslib.as_array(w, (nw.value,)).copy()
     want = np.unique(np.r_[np.logspace(-1, 1, 40), 1.0])
     check("freqgrid static", got, want, 1e-13, fails) if got.size == want.size else \
