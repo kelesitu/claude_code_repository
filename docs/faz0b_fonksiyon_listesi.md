@@ -77,6 +77,11 @@ Bu dosyayı doldurmanın iki yolu var:
 | 63 | 'max'| | | | | | | | |
 | 64 | 'svd'| | | | | | | | |
 | 65 | 'eig'| | | | | | | | |
+| 66 | 'loopsens'| | | | | | | | |
+| 67 | 'mussv'| | | | | | | | Slicot kütüphanesinde üst mu sınırı hesaplanıyor sanırım|
+| 68 | 'mussvextract'| | | | | | | | |
+| 69 | 'diskmargin'| | | | | | | | mussv hesabından sonra bu fonksiyon daha basit hazırlanır.|
+| 70 | 'robstab'| | | | | | | | mussv hesabından sonra bu fonksiyon daha basit hazırlanır.|
 
 
 
