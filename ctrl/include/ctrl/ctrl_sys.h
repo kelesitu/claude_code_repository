@@ -84,6 +84,8 @@ int ctrl_sys_parallel(ctrl_sys *out, const ctrl_sys *a, const ctrl_sys *b, ctrl_
 #define CTRL_FG_FREQRESP 1
 int ctrl_sys_freqgrid(double **w, ctrl_int *nw, const ctrl_sys *x, const double *range, int kind,
                       ctrl_arena *ar);
+/* frequency grid of mussv(sys) (rad/TimeUnit, ascending; ctrl_fgrid.c) */
+int ctrl_sys_mugrid(double **w, ctrl_int *nw, const ctrl_sys *x, ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

@@ -921,3 +921,71 @@ int ctrl_sys_freqgrid(double **w, ctrl_int *nw, const ctrl_sys *x, const double 
     memmove(*w, wr, (size_t)*nw * sizeof(double));
     return CTRL_OK;
 }
+
+/*
+ * Frequency grid of mussv(sys) (measured: round-12 robust/mussv/ss; the
+ * range rule is provisional, one continuous and one discrete case):
+ *   continuous  [0, 1e-7, logspace(lo, hi, 40), 1e7]
+ *   discrete    [1e-8, logspace(lo, hi, 40) below pi/Ts, pi/Ts]
+ * lo, hi: powers of 10 around the dynamics. Continuous: the hull of the
+ * pole bands (ctrl_freqgrid with the poles), rounded out to decades.
+ * Discrete: lo from the sigma grid, hi = ceil(log10(pi/Ts)).
+ */
+int ctrl_sys_mugrid(double **w, ctrl_int *nw, const ctrl_sys *x, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    double Ts = ctrl_sys_ts(x), lo, hi, *g, *lg, *out;
+    ctrl_int ng = 0, k, n = 0;
+    int st;
+    *w = NULL;
+    *nw = 0;
+    if (Ts == 0.0) {
+        ctrl_sys s;
+        ctrl_cplx *p;
+        ctrl_int np = 0;
+        st = ctrl_sys_convert(&s, x, CTRL_CLS_SS, ar);
+        if (st) FAIL(st);
+        p = ctrl_arena_cplx(ar, s.ss.nx + 1);
+        if (!p) FAIL(CTRL_E_NOMEM);
+        if (s.ss.nx > 0) {
+            st = ctrl_ss_pole(p, &np, &s.ss, ar);
+            if (st) FAIL(st);
+        }
+        st = ctrl_freqgrid(&g, &ng, p, np, 0.0, NULL, NULL, NULL, 0, ar);
+        if (st) FAIL(st);
+        lo = floor(log10(g[0]) + 1e-9);
+        hi = ceil(log10(g[ng - 1]) - 1e-9);
+    } else {
+        double wN = 3.14159265358979323846 / (Ts > 0.0 ? Ts : 1.0);
+        st = ctrl_sys_freqgrid(&g, &ng, x, NULL, CTRL_FG_SIGMA, ar);
+        if (st) FAIL(st);
+        lo = floor(log10(g[0]) + 1e-9);
+        hi = ceil(log10(wN) - 1e-9);
+        if (!(hi > lo)) lo = hi - 1.0;
+    }
+    if (!(hi > lo)) hi = lo + 1.0;
+    lg = ctrl_arena_doubles(ar, 40);
+    out = ctrl_arena_doubles(ar, 43);
+    if (!lg || !out) FAIL(CTRL_E_NOMEM);
+    linsp(lg, lo, hi, 40);
+    if (Ts == 0.0) {
+        out[n++] = 0.0;
+        out[n++] = 1e-7;
+        for (k = 0; k < 40; ++k) out[n++] = pow(10.0, lg[k]);
+        out[n++] = 1e7;
+    } else {
+        double wN = 3.14159265358979323846 / (Ts > 0.0 ? Ts : 1.0);
+        out[n++] = 1e-8;
+        for (k = 0; k < 40; ++k) {
+            double v = pow(10.0, lg[k]);
+            if (v < wN * (1.0 - 1e-12)) out[n++] = v;
+        }
+        out[n++] = wN;
+    }
+    ctrl_arena_release(ar, mark);
+    *w = ctrl_arena_doubles(ar, n);
+    if (!*w) return CTRL_E_NOMEM;
+    memmove(*w, out, (size_t)n * sizeof(double));
+    *nw = n;
+    return CTRL_OK;
+}

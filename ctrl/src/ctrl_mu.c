@@ -1,0 +1,2210 @@
+/*
+ * ctrl_mu.c - structured singular value: mussv, mussvextract.
+ *
+ * Upper bound
+ *   C port of SLICOT AB13MD (BSD-3-Clause; P.Hr. Petkov, F. Delebecque,
+ *   D.W. Gu, M.M. Konstantinov, S. Steer, V. Sima): the mixed-mu upper bound
+ *   of Fan, Tits and Doyle (IEEE TAC 36, 1991) by the method of centers on
+ *       Z'*D^2*Z + j*(G*Z - Z'*G) - beta^2*D^2 <= 0.
+ *   The algorithm, constants and iteration structure are those of AB13MD.
+ *   Differences: every eigenvalue problem in it is Hermitian, so zheev is
+ *   used instead of zgees (real eigenvalues, inverse from the eigenvectors
+ *   instead of zgetri); D and G are returned for the x at which the bound
+ *   was evaluated (AB13MD returns them for the x after its last line search);
+ *   iteration counts are capped (the best bound so far is returned).
+ *   AB13MD needs square blocks and non-repeated real scalars: full r-by-c
+ *   blocks are padded to max(r,c) (mu is unchanged by zero padding).
+ *
+ *   For structures without real blocks the bound is then polished: the
+ *   convex function log sigma(e^X Z e^-X) (Sezginer-Overton) is minimized
+ *   from the AB13MD scaling by a damped Newton method on the block log-
+ *   scalings while the largest singular value stays simple; this takes the
+ *   bound to machine precision where mu equals the D-scaled bound.
+ *
+ *   MATLAB reports the upper bound multiplied by (1 + 5e-7) (measured on
+ *   every complex structure of round 12: ub = (1+5e-7)*sigma(D M D^-1) with
+ *   its own D); ctrl does the same.
+ *
+ * Lower bound (always certified: pvec holds Delta with det(I - M*Delta) = 0
+ * and max sigma(Delta_i) = 1/lower)
+ *   complex blocks: power iteration of Packard and Doyle; for any vector a
+ *     with b = M*a, Delta_i = a_i*b_i'/|b_i|^2 gives M*Delta*b = b, so
+ *     lower = min_i |b_i|/|a_i| is valid at every iterate.
+ *   real scalar blocks: for sign patterns S of the real scalars, the largest
+ *     s for which the complex part of the LFT F(t) = M_cc + M_cr*t*S*
+ *     (I - M_rr*t*S)^-1*M_rc, t = 1/s, has a power-iteration lower bound >= s
+ *     (scan and bisection); with no complex blocks, the largest real
+ *     eigenvalue of M*S. A heuristic: valid, but can be below MATLAB's.
+ *
+ * muinfo (MATLAB layout, measured round 12): dvec/gvec/pvec list real
+ * blocks first; real-block scalings convert from the AB13MD form by
+ *   g = G/(bnds(1)*D^2),  dvec = D*(1+g^2)^(1/4)
+ * so that mussvextract's VLmi (Dr = d^2/sqrt(1+g^2), Grc = bnds(1)*Dr*g)
+ * gives back D^2 and G. sens_i = sigma(Ms(rows_i, other columns)) +
+ * sigma(Ms(other rows, columns_i)), Ms = DL*M/DR (1 for one block).
+ */
+#include <float.h>
+#include <math.h>
+#include <string.h>
+
+#include "ctrl/ctrl_robust.h"
+#include "ctrl/ctrl_lapack.h"
+#include "ctrl_internal.h"
+
+#define FAIL(code) do { ctrl_arena_release(ar, mark); return (code); } while (0)
+
+typedef ctrl_cplx cx;
+
+#define MU_UB_INFLATE 5e-7
+
+/* ======================================================================
+ * small complex helpers
+ * ==================================================================== */
+static double cnorm2(ctrl_int n, const cx *x, ctrl_int inc)
+{
+    double s = 0.0, t = 0.0, a;
+    ctrl_int i;
+    for (i = 0; i < n; ++i) {
+        a = fabs(x[i * inc].re);
+        if (a > t) { s = 1.0 + s * (t / a) * (t / a); t = a; }
+        else if (a > 0.0) s += (a / t) * (a / t);
+        a = fabs(x[i * inc].im);
+        if (a > t) { s = 1.0 + s * (t / a) * (t / a); t = a; }
+        else if (a > 0.0) s += (a / t) * (a / t);
+    }
+    return t * sqrt(s);
+}
+
+/* y = M*x (M m-by-n) */
+static void zmv(ctrl_int m, ctrl_int n, const cx *M, ctrl_int ldm, const cx *x, cx *y)
+{
+    ctrl_int i, j;
+    for (i = 0; i < m; ++i) { y[i].re = 0.0; y[i].im = 0.0; }
+    for (j = 0; j < n; ++j) {
+        double xr = x[j].re, xi = x[j].im;
+        const cx *col = M + j * ldm;
+        if (xr == 0.0 && xi == 0.0) continue;
+        for (i = 0; i < m; ++i) {
+            y[i].re += col[i].re * xr - col[i].im * xi;
+            y[i].im += col[i].re * xi + col[i].im * xr;
+        }
+    }
+}
+
+/* y = M'*x (M m-by-n, ' = conjugate transpose) */
+static void zmhv(ctrl_int m, ctrl_int n, const cx *M, ctrl_int ldm, const cx *x, cx *y)
+{
+    ctrl_int i, j;
+    for (j = 0; j < n; ++j) {
+        double sr = 0.0, si = 0.0;
+        const cx *col = M + j * ldm;
+        for (i = 0; i < m; ++i) {
+            sr += col[i].re * x[i].re + col[i].im * x[i].im;
+            si += col[i].re * x[i].im - col[i].im * x[i].re;
+        }
+        y[j].re = sr;
+        y[j].im = si;
+    }
+}
+
+/* Hermitian eigenvalues (ascending) of A (upper triangle used); with vecs,
+ * A is overwritten by the orthonormal eigenvectors */
+static int heig(ctrl_int n, cx *A, double *w, int vecs, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_lint ln = n, lwork = 34 * (n > 1 ? n : 1), info = 0;
+    cx *work;
+    double *rwork;
+    if (n == 0) return CTRL_OK;
+    work = ctrl_arena_cplx(ar, (ctrl_int)lwork);
+    rwork = ctrl_arena_doubles(ar, 3 * n);
+    if (!work || !rwork) FAIL(CTRL_E_NOMEM);
+    CTRL_F77(zheev)(vecs ? "V" : "N", "U", &ln, A, &ln, w, work, &lwork, rwork, &info CTRL_SL2);
+    if (info != 0) FAIL(CTRL_E_LAPACK);
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* singular values (descending, min(r,c) of them) of the r-by-c block at A;
+ * with u/v (may be NULL): first left/right singular vectors */
+static int zsvd(double *s, cx *u, cx *v, ctrl_int r, ctrl_int c, const cx *A,
+                ctrl_int lda, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int k = r < c ? r : c, i, j;
+    ctrl_lint lr = r, lc = c, lk = k, one = 1, lwork, info = 0;
+    cx *T, *U = NULL, *VT = NULL, *work, dummy;
+    double *rwork;
+    if (k == 0) return CTRL_OK;
+    lwork = 2 * k + (r > c ? r : c) + 32 * (r + c);
+    T = ctrl_arena_cplx(ar, r * c);
+    work = ctrl_arena_cplx(ar, (ctrl_int)lwork);
+    rwork = ctrl_arena_doubles(ar, 5 * k + 5);
+    if (!T || !work || !rwork) FAIL(CTRL_E_NOMEM);
+    for (j = 0; j < c; ++j)
+        for (i = 0; i < r; ++i) T[i + j * r] = A[i + j * lda];
+    if (u || v) {
+        U = ctrl_arena_cplx(ar, r * k);
+        VT = ctrl_arena_cplx(ar, k * c);
+        if (!U || !VT) FAIL(CTRL_E_NOMEM);
+        CTRL_F77(zgesvd)("S", "S", &lr, &lc, T, &lr, s, U, &lr, VT, &lk, work, &lwork,
+                         rwork, &info CTRL_SL2);
+    } else {
+        CTRL_F77(zgesvd)("N", "N", &lr, &lc, T, &lr, s, &dummy, &one, &dummy, &one, work,
+                         &lwork, rwork, &info CTRL_SL2);
+    }
+    if (info != 0) FAIL(CTRL_E_LAPACK);
+    if (u) for (i = 0; i < r; ++i) u[i] = U[i];
+    if (v) for (j = 0; j < c; ++j) { v[j].re = VT[j * k].re; v[j].im = -VT[j * k].im; }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+static int zsmax(double *smax, ctrl_int r, ctrl_int c, const cx *A, ctrl_int lda,
+                 ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int k = r < c ? r : c;
+    double *s;
+    int st;
+    *smax = 0.0;
+    if (k == 0) return CTRL_OK;
+    s = ctrl_arena_doubles(ar, k);
+    if (!s) FAIL(CTRL_E_NOMEM);
+    st = zsvd(s, NULL, NULL, r, c, A, lda, ar);
+    if (st) FAIL(st);
+    *smax = s[0];
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* ======================================================================
+ * block structure
+ * ==================================================================== */
+int ctrl_mublk_init(ctrl_mublk *b, const double *blk, ctrl_int nblk, ctrl_arena *ar)
+{
+    ctrl_int i, k, nr = 0, nc = 0, np = 0;
+    if (!b || !blk || nblk < 1) return CTRL_E_ARG;
+    memset(b, 0, sizeof(*b));
+    b->nblk = nblk;
+    b->kind = ctrl_arena_ints(ar, nblk);
+    b->r = ctrl_arena_ints(ar, nblk);
+    b->c = ctrl_arena_ints(ar, nblk);
+    b->ro = ctrl_arena_ints(ar, nblk);
+    b->co = ctrl_arena_ints(ar, nblk);
+    b->perm = ctrl_arena_ints(ar, nblk);
+    b->poff = ctrl_arena_ints(ar, nblk);
+    if (!b->kind || !b->r || !b->c || !b->ro || !b->co || !b->perm || !b->poff)
+        return CTRL_E_NOMEM;
+    for (i = 0; i < nblk; ++i) {
+        double r = blk[i], c = blk[i + nblk];
+        if (!(fabs(r) < 1e9) || !(fabs(c) < 1e9) || r != floor(r) || c != floor(c))
+            return CTRL_E_ARG;
+        if (c == 0.0) {
+            if (r == 0.0) return CTRL_E_ARG;
+            if (fabs(r) != 1.0) return CTRL_E_NOTIMPL;   /* repeated scalars k > 1 */
+            b->kind[i] = r < 0 ? CTRL_MU_REAL : CTRL_MU_CSCALAR;
+            b->r[i] = b->c[i] = 1;
+        } else if (r > 0.0 && c > 0.0) {
+            b->kind[i] = CTRL_MU_FULL;
+            b->r[i] = (ctrl_int)r;
+            b->c[i] = (ctrl_int)c;
+        } else {
+            return CTRL_E_ARG;
+        }
+        b->ro[i] = nr;
+        b->co[i] = nc;
+        nr += b->c[i];
+        nc += b->r[i];
+        if (b->kind[i] == CTRL_MU_REAL) b->nreal++;
+    }
+    b->nr = nr;
+    b->nc = nc;
+    k = 0;
+    for (i = 0; i < nblk; ++i)
+        if (b->kind[i] == CTRL_MU_REAL) b->perm[k++] = i;
+    for (i = 0; i < nblk; ++i)
+        if (b->kind[i] != CTRL_MU_REAL) b->perm[k++] = i;
+    for (k = 0; k < nblk; ++k) {
+        i = b->perm[k];
+        b->poff[k] = np;
+        np += b->kind[i] == CTRL_MU_FULL ? b->r[i] * b->c[i] : 1;
+    }
+    b->nd = nblk;
+    b->ng = b->nreal;
+    b->np = np;
+    return CTRL_OK;
+}
+
+/* ======================================================================
+ * SLICOT AB13MD (port)
+ * ==================================================================== */
+#define AB_ALPHA 100.0
+#define AB_BETA  1.0e-2
+#define AB_THETA 1.0e-2
+#define AB_C1 1.0e-3
+#define AB_C2 1.0e-2
+#define AB_C3 0.25
+#define AB_C4 0.9
+#define AB_C5 1.5
+#define AB_C6 1.0e1
+#define AB_C7 1.0e2
+#define AB_C8 1.0e3
+#define AB_C9 1.0e4
+
+typedef struct {
+    ctrl_int n, m, mr, mt, nn;
+    const ctrl_int *nb, *it, *off;
+    cx *A0, *AA;          /* nn, nn*mt                 */
+    double *B0d, *BBd;    /* n, n*(m-1)                */
+    double tau;
+    cx *A, *W;            /* nn scratch                */
+    double *B, *ev;       /* n                         */
+    ctrl_arena *ar;
+} abc;
+
+static void ab_A(const abc *c, cx *A, const double *x)
+{
+    ctrl_int i, k;
+    for (i = 0; i < c->nn; ++i) A[i] = c->A0[i];
+    for (k = 0; k < c->mt; ++k) {
+        const cx *ak = c->AA + k * c->nn;
+        double xk = x[k];
+        if (xk == 0.0) continue;
+        for (i = 0; i < c->nn; ++i) {
+            A[i].re += xk * ak[i].re;
+            A[i].im += xk * ak[i].im;
+        }
+    }
+}
+
+static void ab_B(const abc *c, double *B, const double *x)
+{
+    ctrl_int i, k;
+    for (i = 0; i < c->n; ++i) B[i] = c->B0d[i];
+    for (k = 0; k < c->m - 1; ++k)
+        for (i = 0; i < c->n; ++i) B[i] += c->BBd[i + k * c->n] * x[k];
+}
+
+/* eigenvalues (ascending, c->ev) of lam*diag(B(x)) - A(x); B(x) in c->B;
+ * V != NULL: eigenvectors into V */
+static int ab_F(abc *c, double lam, const double *x, cx *V)
+{
+    ctrl_int i, j, n = c->n;
+    cx *T = V ? V : c->W;
+    ab_A(c, c->A, x);
+    ab_B(c, c->B, x);
+    for (j = 0; j < n; ++j)
+        for (i = 0; i < n; ++i) {
+            T[i + j * n].re = -c->A[i + j * n].re;
+            T[i + j * n].im = -c->A[i + j * n].im;
+        }
+    for (i = 0; i < n; ++i) T[i + i * n].re += lam * c->B[i];
+    return heig(n, T, c->ev, V != NULL, c->ar);
+}
+
+/* largest eigenvalue of diag(B(x))^-1 * A(x) */
+static int ab_E(abc *c, double *e, const double *x)
+{
+    ctrl_int i, j, n = c->n;
+    int st;
+    ab_A(c, c->A, x);
+    ab_B(c, c->B, x);
+    for (i = 0; i < n; ++i) c->ev[i] = 1.0 / sqrt(c->B[i]);
+    for (j = 0; j < n; ++j)
+        for (i = 0; i < n; ++i) {
+            double s = c->ev[i] * c->ev[j];
+            c->W[i + j * n].re = s * c->A[i + j * n].re;
+            c->W[i + j * n].im = s * c->A[i + j * n].im;
+        }
+    st = heig(n, c->W, c->ev, 0, c->ar);
+    if (st) return st;
+    *e = c->ev[n - 1];
+    return CTRL_OK;
+}
+
+/* sum of logs of the box slacks; *minv = smallest slack */
+static double ab_box(const abc *c, const double *x, double *minv)
+{
+    ctrl_int i;
+    double s = 0.0, mn = HUGE_VAL, t;
+    for (i = 0; i < c->m - 1; ++i) {
+        t = x[i] - AB_BETA;
+        if (t < mn) mn = t;
+        if (t > 0.0) s += log(t);
+        t = AB_ALPHA - x[i];
+        if (t < mn) mn = t;
+        if (t > 0.0) s += log(t);
+    }
+    for (i = 0; i < c->mr; ++i) {
+        t = x[c->m - 1 + i] + c->tau;
+        if (t < mn) mn = t;
+        if (t > 0.0) s += log(t);
+        t = c->tau - x[c->m - 1 + i];
+        if (t < mn) mn = t;
+        if (t > 0.0) s += log(t);
+    }
+    *minv = mn;
+    return s;
+}
+
+/* first derivative of the box barrier -log(slacks) w.r.t. x_k (without
+ * sign, as AB13MD's DWORK(IW26)) and its second derivative */
+static void ab_bar(const abc *c, const double *x, double *d1, double *d2)
+{
+    ctrl_int i;
+    for (i = 0; i < c->m - 1; ++i) {
+        double a = x[i] - AB_BETA, b = AB_ALPHA - x[i];
+        if (d1) d1[i] = 1.0 / a - 1.0 / b;
+        if (d2) d2[i] = 1.0 / (a * a) + 1.0 / (b * b);
+    }
+    for (i = 0; i < c->mr; ++i) {
+        double a = x[c->m - 1 + i] + c->tau, b = c->tau - x[c->m - 1 + i];
+        if (d1) d1[c->m - 1 + i] = 1.0 / a - 1.0 / b;
+        if (d2) d2[c->m - 1 + i] = 1.0 / (a * a) + 1.0 / (b * b);
+    }
+}
+
+/* log det of F from c->ev as AB13MD: max(det, eps) */
+static double ab_logdet(const abc *c)
+{
+    ctrl_int i;
+    double s = 0.0;
+    if (c->ev[0] <= 0.0) return log(DBL_EPSILON);
+    for (i = 0; i < c->n; ++i) s += log(c->ev[i]);
+    return s < log(DBL_EPSILON) ? log(DBL_EPSILON) : s;
+}
+
+/* Fi = V diag(1/ev) V' */
+static void ab_finv(const abc *c, const cx *V, cx *Fi)
+{
+    ctrl_int i, j, k, n = c->n;
+    for (j = 0; j < n; ++j)
+        for (i = 0; i <= j; ++i) {
+            double sr = 0.0, si = 0.0;
+            for (k = 0; k < n; ++k) {
+                const cx a = V[i + k * n], b = V[j + k * n];
+                double w = 1.0 / c->ev[k];
+                /* a * conj(b) */
+                sr += w * (a.re * b.re + a.im * b.im);
+                si += w * (a.im * b.re - a.re * b.im);
+            }
+            Fi[i + j * n].re = sr;
+            Fi[i + j * n].im = si;
+            Fi[j + i * n].re = sr;
+            Fi[j + i * n].im = -si;
+        }
+}
+
+/* T_k = Fi*(lam*BB_k - AA_k), k = 0..mt-1 */
+static void ab_T(const abc *c, cx *T, const cx *Fi, double lam)
+{
+    ctrl_int i, j, l, k, n = c->n, nn = c->nn;
+    for (k = 0; k < c->mt; ++k) {
+        const cx *ak = c->AA + k * nn;
+        cx *tk = T + k * nn;
+        for (j = 0; j < n; ++j) {
+            for (i = 0; i < n; ++i) {
+                double sr = 0.0, si = 0.0;
+                for (l = 0; l < n; ++l) {
+                    const cx f = Fi[i + l * n], a = ak[l + j * n];
+                    sr -= f.re * a.re - f.im * a.im;
+                    si -= f.re * a.im + f.im * a.re;
+                }
+                tk[i + j * n].re = sr;
+                tk[i + j * n].im = si;
+            }
+            if (k < c->m - 1) {
+                double bb = c->BBd[j + k * n];
+                if (bb != 0.0)
+                    for (i = 0; i < n; ++i) {
+                        tk[i + j * n].re += lam * bb * Fi[i + j * n].re;
+                        tk[i + j * n].im += lam * bb * Fi[i + j * n].im;
+                    }
+            }
+        }
+    }
+}
+
+/* solve the mt-by-mt symmetric system H*h = g (copy of H), rcond of H */
+static int ab_solve(double *h, double *rcond, ctrl_int mt, const double *H, const double *g,
+                    ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_lint lm = mt, one = 1, info = 0, *ipiv, *iw;
+    double *L, *work, anorm = 0.0;
+    ctrl_int i, j;
+    L = ctrl_arena_doubles(ar, mt * mt);
+    work = ctrl_arena_doubles(ar, 4 * mt + 4);
+    ipiv = (ctrl_lint *)ctrl_arena_alloc(ar, (size_t)(mt + 1) * sizeof(ctrl_lint));
+    iw = (ctrl_lint *)ctrl_arena_alloc(ar, (size_t)(mt + 1) * sizeof(ctrl_lint));
+    if (!L || !work || !ipiv || !iw) FAIL(CTRL_E_NOMEM);
+    for (j = 0; j < mt; ++j) {
+        double s = 0.0;
+        for (i = 0; i < mt; ++i) {
+            L[i + j * mt] = H[i + j * mt];
+            s += fabs(H[i + j * mt]);
+        }
+        if (s > anorm) anorm = s;
+    }
+    CTRL_F77(dgetrf)(&lm, &lm, L, &lm, ipiv, &info);
+    if (info != 0) FAIL(CTRL_E_SINGULAR);
+    if (rcond) {
+        CTRL_F77(dgecon)("1", &lm, L, &lm, &anorm, rcond, work, iw, &info CTRL_SL1);
+        if (info != 0) FAIL(CTRL_E_LAPACK);
+    }
+    if (h) {
+        for (i = 0; i < mt; ++i) h[i] = g[i];
+        CTRL_F77(dgetrs)("N", &lm, &one, L, &lm, ipiv, h, &lm, &info CTRL_SL1);
+        if (info != 0) FAIL(CTRL_E_LAPACK);
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* y = (lam, x) feasible: lam*B(x) - A(x) > 0 and inside the box */
+static int ab_pos(abc *c, int *pos, const double *y)
+{
+    double mn;
+    int st = ab_F(c, y[0], y + 1, NULL);
+    if (st) return st;
+    ab_box(c, y + 1, &mn);
+    *pos = !(mn <= 0.0 || c->ev[0] <= 0.0);
+    return CTRL_OK;
+}
+
+static double vdist(ctrl_int n, const double *a, const double *b)
+{
+    double s = 0.0;
+    ctrl_int i;
+    for (i = 0; i < n; ++i) s += (a[i] - b[i]) * (a[i] - b[i]);
+    return sqrt(s);
+}
+
+/*
+ * AB13MD: bound, D (n) and G (n) for the square n-by-n Z, m blocks of sizes
+ * nb[] and types it[] (1 real, 2 complex). X (m+mr-1): warm start if fact,
+ * on exit the information for a warm start. tol: AB13MD's TOL (convergence
+ * of the centers' lambda); tol <= 0 gives AB13MD's 100*sqrt(eps).
+ */
+static int ab13md(double *bound, double *D, double *G, double *X, int fact, ctrl_int n,
+                  const cx *Z, ctrl_int m, const ctrl_int *nb, const ctrl_int *it,
+                  double tol, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    const double eps = DBL_EPSILON;
+    const double tol2 = AB_C9 * eps, tol3 = AB_C6 * eps, tol4 = AB_C1, tol5 = AB_C1;
+    const double regpar = AB_C8 * eps;
+    abc c;
+    ctrl_int i, j, k, l, mr = 0, mt, nn = n * n, nsum = 0, iter, *off;
+    ctrl_int K, newton, guard;
+    double znorm, svlam, cc, dlambd = 0.0, e = 0.0, emin, mn, phi, stsize, temp, pp, delta;
+    double *dsc, *Wos, *rat, *x, *xE, *y, *yf, *yw, *y1, *y2, *xs, *xf, *xn;
+    double *g, *h, *H, *d1, *d2, *h1;
+    double eE;
+    cx *Zs, *V, *Fi, *T;
+    int st, pos;
+
+    *bound = 0.0;
+    if (tol <= 0.0) tol = AB_C7 * sqrt(eps);
+    for (i = 0; i < m; ++i) {
+        if (nb[i] < 1) return CTRL_E_ARG;
+        if (it[i] == 1 && nb[i] > 1) return CTRL_E_ARG;
+        if (it[i] != 1 && it[i] != 2) return CTRL_E_ARG;
+        nsum += nb[i];
+        if (it[i] == 1) ++mr;
+    }
+    if (nsum != n || m < 1) return CTRL_E_DIM;
+    mt = m + mr - 1;
+    for (i = 0; i < n; ++i) { D[i] = 1.0; G[i] = 0.0; }
+
+    znorm = cnorm2(nn, Z, 1);
+    if (znorm == 0.0) return CTRL_OK;
+    if (nb[0] == n) {
+        if (it[0] == 1) {
+            *bound = Z[0].im != 0.0 ? 0.0 : fabs(Z[0].re);
+            return CTRL_OK;
+        }
+        return zsmax(bound, n, n, Z, n, ar);
+    }
+
+    off = ctrl_arena_ints(ar, m + 1);
+    dsc = ctrl_arena_doubles(ar, m);
+    Wos = ctrl_arena_doubles(ar, m * m);
+    rat = ctrl_arena_doubles(ar, m);
+    Zs = ctrl_arena_cplx(ar, nn);
+    if (!off || !dsc || !Wos || !rat || !Zs) FAIL(CTRL_E_NOMEM);
+    off[0] = 0;
+    for (i = 0; i < m; ++i) off[i + 1] = off[i] + nb[i];
+
+    /* Osborne scaling (or the scaling of the previous call) */
+    if (!fact) {
+        for (i = 0; i < m * m; ++i) Wos[i] = 0.0;
+        for (i = 0; i < m; ++i) { dsc[i] = 1.0; rat[i] = 0.0; }
+        for (j = 0; j < m; ++j)
+            for (i = 0; i < m; ++i)
+                if (i != j) {
+                    double s;
+                    st = zsmax(&s, nb[i], nb[j], Z + off[i] + off[j] * n, n, ar);
+                    if (st) FAIL(st);
+                    Wos[i + j * m] = s + znorm * tol2;
+                }
+        for (guard = 0; guard < 10000; ++guard) {
+            double hn = 0.0;
+            for (i = 0; i < m; ++i) hn += (rat[i] - 1.0) * (rat[i] - 1.0);
+            if (sqrt(hn) <= tol2) break;
+            for (k = 0; k < m; ++k) {
+                double cs = 0.0, rs = 0.0, r;
+                for (i = 0; i < m; ++i) cs += Wos[i + k * m];
+                for (j = 0; j < m; ++j) rs += Wos[k + j * m];
+                r = sqrt(cs / rs);
+                rat[k] = r;
+                for (i = 0; i < m; ++i) Wos[i + k * m] /= r;
+                for (j = 0; j < m; ++j) Wos[k + j * m] *= r;
+                dsc[k] *= r;
+            }
+        }
+        temp = 1.0 / dsc[0];
+        for (i = 0; i < m; ++i) dsc[i] *= temp;
+    } else {
+        dsc[0] = 1.0;
+        for (i = 1; i < m; ++i) dsc[i] = sqrt(X[i - 1]);
+    }
+    for (j = 0; j < m; ++j)
+        for (i = 0; i < m; ++i) {
+            double s = dsc[i] / dsc[j];
+            ctrl_int p, q;
+            for (q = off[j]; q < off[j + 1]; ++q)
+                for (p = off[i]; p < off[i + 1]; ++p) {
+                    Zs[p + q * n].re = Z[p + q * n].re * s;
+                    Zs[p + q * n].im = Z[p + q * n].im * s;
+                }
+        }
+    st = zsmax(&znorm, n, n, Zs, n, ar);
+    if (st) FAIL(st);
+    if (znorm == 0.0) { ctrl_arena_release(ar, mark); return CTRL_OK; }
+    for (i = 0; i < nn; ++i) { Zs[i].re /= znorm; Zs[i].im /= znorm; }
+
+    /* A0 = Z'*P1*Z, AA(:,k-1) = Z'*Pk*Z, AA(:,m-1+l) = j*(Pk*Z - Z'*Pk) */
+    memset(&c, 0, sizeof(c));
+    c.n = n; c.m = m; c.mr = mr; c.mt = mt; c.nn = nn; c.nb = nb; c.it = it; c.off = off;
+    c.ar = ar;
+    c.A0 = ctrl_arena_cplx(ar, nn);
+    c.AA = ctrl_arena_cplx(ar, nn * (mt > 0 ? mt : 1));
+    c.B0d = ctrl_arena_doubles(ar, n);
+    c.BBd = ctrl_arena_doubles(ar, n * (m > 1 ? m - 1 : 1));
+    c.A = ctrl_arena_cplx(ar, nn);
+    c.W = ctrl_arena_cplx(ar, nn);
+    c.B = ctrl_arena_doubles(ar, n);
+    c.ev = ctrl_arena_doubles(ar, n);
+    if (!c.A0 || !c.AA || !c.B0d || !c.BBd || !c.A || !c.W || !c.B || !c.ev) FAIL(CTRL_E_NOMEM);
+    for (k = 0; k < m; ++k) {
+        cx *dst = k == 0 ? c.A0 : c.AA + (k - 1) * nn;
+        for (j = 0; j < n; ++j)
+            for (i = 0; i < n; ++i) {
+                double sr = 0.0, si = 0.0;
+                ctrl_int p;
+                for (p = off[k]; p < off[k + 1]; ++p) {
+                    const cx a = Zs[p + i * n], b = Zs[p + j * n];
+                    sr += a.re * b.re + a.im * b.im;
+                    si += a.re * b.im - a.im * b.re;
+                }
+                dst[i + j * n].re = sr;
+                dst[i + j * n].im = si;
+            }
+        for (i = 0; i < n; ++i) {
+            double pv = (i >= off[k] && i < off[k + 1]) ? 1.0 : 0.0;
+            if (k == 0) c.B0d[i] = pv;
+            else c.BBd[i + (k - 1) * n] = pv;
+        }
+    }
+    l = 0;
+    for (k = 0; k < m; ++k) {
+        if (it[k] != 1) continue;
+        {
+            cx *dst = c.AA + (m - 1 + l) * nn;
+            for (j = 0; j < n; ++j)
+                for (i = 0; i < n; ++i) {
+                    /* t = j*(P*Z - Z'*P): (P*Z)_ij = p_i Z_ij, (Z'*P)_ij = conj(Z_ji) p_j */
+                    double pi = (i >= off[k] && i < off[k + 1]) ? 1.0 : 0.0;
+                    double pj = (j >= off[k] && j < off[k + 1]) ? 1.0 : 0.0;
+                    double dr = pi * Zs[i + j * n].re - pj * Zs[j + i * n].re;
+                    double di = pi * Zs[i + j * n].im + pj * Zs[j + i * n].im;
+                    dst[i + j * n].re = -di;
+                    dst[i + j * n].im = dr;
+                }
+        }
+        ++l;
+    }
+
+    x = ctrl_arena_doubles(ar, mt + 1);
+    xE = ctrl_arena_doubles(ar, mt + 1);
+    xs = ctrl_arena_doubles(ar, mt + 1);
+    xf = ctrl_arena_doubles(ar, mt + 1);
+    xn = ctrl_arena_doubles(ar, mt + 1);
+    y = ctrl_arena_doubles(ar, mt + 1);
+    yf = ctrl_arena_doubles(ar, mt + 1);
+    yw = ctrl_arena_doubles(ar, mt + 1);
+    y1 = ctrl_arena_doubles(ar, mt + 1);
+    y2 = ctrl_arena_doubles(ar, mt + 1);
+    g = ctrl_arena_doubles(ar, mt + 1);
+    h = ctrl_arena_doubles(ar, mt + 1);
+    h1 = ctrl_arena_doubles(ar, mt + 1);
+    d1 = ctrl_arena_doubles(ar, mt + 1);
+    d2 = ctrl_arena_doubles(ar, mt + 1);
+    H = ctrl_arena_doubles(ar, mt * mt + 1);
+    V = ctrl_arena_cplx(ar, nn);
+    Fi = ctrl_arena_cplx(ar, nn);
+    T = ctrl_arena_cplx(ar, nn * (mt > 0 ? mt : 1));
+    if (!x || !xE || !xs || !xf || !xn || !y || !yf || !yw || !y1 || !y2 || !g || !h || !h1
+        || !d1 || !d2 || !H || !V || !Fi || !T)
+        FAIL(CTRL_E_NOMEM);
+
+    for (i = 0; i < m - 1; ++i) x[i] = 1.0;
+    if (mr > 0) {
+        if (!fact) {
+            for (i = 0; i < mr; ++i) x[m - 1 + i] = 0.0;
+        } else {
+            l = 0;
+            for (k = 0; k < m; ++k)
+                if (it[k] == 1) {
+                    x[m - 1 + l] = X[m - 1 + l] / (dsc[k] * dsc[k]);
+                    ++l;
+                }
+        }
+    }
+    svlam = 1.0 / eps;
+    cc = 1.0;
+    for (i = 0; i < mt * mt; ++i) H[i] = 0.0;
+    for (i = 0; i < mt; ++i) H[i + i * mt] = 1.0;
+    for (i = 0; i <= mt; ++i) yf[i] = 0.0;
+    c.tau = 0.0;
+    eE = HUGE_VAL;
+
+    for (iter = 0; iter < 400; ++iter) {
+        /* E = max eig(Binv*A) at x */
+        st = ab_E(&c, &e, x);
+        if (st) FAIL(st);
+        if (e < eE) {
+            eE = e;
+            for (i = 0; i < mt; ++i) xE[i] = x[i];
+        }
+        if (mr > 0) {
+            double snorm = 0.0;
+            for (i = m - 1; i < mt; ++i)
+                if (fabs(x[i]) > snorm) snorm = fabs(x[i]);
+            c.tau = snorm > 40.0 ? AB_C7 : snorm > 8.0 ? 50.0 : snorm > 4.0 ? 10.0
+                    : snorm > 1.0 ? 5.0 : 2.0;
+        }
+        if (iter == 0) {
+            dlambd = e + AB_C1;
+        } else {
+            double ye = e;   /* y(1) */
+            dlambd = (1.0 - AB_THETA) * ye + AB_THETA * yf[0];
+            for (i = 0; i < mt; ++i) { xs[i] = x[i]; xf[i] = yf[i + 1]; }
+            for (l = 0; l < 64; ++l) {
+                double w = AB_THETA / pow(2.0, (double)l), cdiag;
+                for (i = 0; i < mt; ++i) x[i] = (1.0 - w) * xs[i] + w * xf[i];
+                /* W = A(x) - dlambd*B(x) + c*I: max eig <= 0 */
+                cdiag = AB_THETA * AB_BETA * (yf[0] - ye) / 2.0;
+                st = ab_F(&c, dlambd, x, NULL);
+                if (st) FAIL(st);
+                /* eig(W) = -eig(F) + cdiag */
+                if (-c.ev[0] + cdiag <= 0.0) break;
+            }
+            if (l == 64) break;   /* no admissible point: keep the best bound */
+        }
+        y[0] = dlambd;
+        for (i = 0; i < mt; ++i) y[i + 1] = x[i];
+        if (svlam - dlambd < tol) break;
+        svlam = dlambd;
+
+        /* damped steps with the previous Hessian */
+        for (K = 0; K < m; ++K) {
+            double ld, phib, bx;
+            st = ab_F(&c, dlambd, x, V);
+            if (st) FAIL(st);
+            ld = ab_logdet(&c);
+            ab_finv(&c, V, Fi);
+            bx = ab_box(&c, x, &mn);
+            phi = -ld - bx;
+            ab_T(&c, T, Fi, dlambd);
+            ab_bar(&c, x, d1, NULL);
+            for (k = 0; k < mt; ++k) {
+                double tr = 0.0;
+                for (i = 0; i < n; ++i) tr += T[k * nn + i + i * n].re;
+                g[k] = -tr - d1[k];
+            }
+            st = ab_solve(h, NULL, mt, H, g, ar);
+            if (st) FAIL(st == CTRL_E_SINGULAR ? CTRL_E_LAPACK : st);
+            stsize = 1.0;
+            {
+                int lpos = 0, lneg = 0;
+                double tpos = 0.0, tneg = 0.0;
+                for (i = 0; i < m - 1; ++i) {
+                    if (h[i] > 0.0) {
+                        temp = (x[i] - AB_BETA) / h[i];
+                        tpos = lpos++ ? (temp < tpos ? temp : tpos) : temp;
+                    }
+                }
+                if (lpos) stsize = stsize < tpos ? stsize : tpos;
+                for (i = 0; i < m - 1; ++i) {
+                    if (h[i] < 0.0) {
+                        temp = (AB_ALPHA - x[i]) / (-h[i]);
+                        tneg = lneg++ ? (temp < tneg ? temp : tneg) : temp;
+                    }
+                }
+                if (lneg) stsize = stsize < tneg ? stsize : tneg;
+                if (mr > 0) {
+                    lpos = lneg = 0;
+                    for (i = 0; i < mr; ++i) {
+                        double hg = h[m - 1 + i], xg = x[m - 1 + i];
+                        if (hg > 0.0) {
+                            temp = (xg + c.tau) / hg;
+                            tpos = lpos++ ? (temp < tpos ? temp : tpos) : temp;
+                        }
+                    }
+                    if (lpos) stsize = stsize < tpos ? stsize : tpos;
+                    for (i = 0; i < mr; ++i) {
+                        double hg = h[m - 1 + i], xg = x[m - 1 + i];
+                        if (hg < 0.0) {
+                            temp = (c.tau - xg) / (-hg);
+                            tneg = lneg++ ? (temp < tneg ? temp : tneg) : temp;
+                        }
+                    }
+                    if (lneg) stsize = stsize < tneg ? stsize : tneg;
+                }
+            }
+            stsize *= AB_C4;
+            if (stsize >= tol4) {
+                for (i = 0; i < mt; ++i) xn[i] = x[i] - stsize * h[i];
+                st = ab_F(&c, dlambd, xn, NULL);
+                if (st) FAIL(st);
+                bx = ab_box(&c, xn, &mn);
+                emin = c.ev[0];
+                if (emin <= 0.0 || mn <= 0.0) {
+                    stsize /= 10.0;
+                } else {
+                    double s = 0.0;
+                    for (i = 0; i < n; ++i) s += log(c.ev[i]);
+                    phib = -(s + bx);
+                    if (phib >= phi) stsize /= 10.0;
+                    else for (i = 0; i < mt; ++i) x[i] = xn[i];
+                }
+            }
+            if (stsize < tol4) break;
+        }
+
+        /* Newton's method for the analytic center */
+        for (newton = 0; newton < 200; ++newton) {
+            double ld, bx, rcond, hnorm;
+            int gtest;
+            st = ab_F(&c, dlambd, x, V);
+            if (st) FAIL(st);
+            ld = ab_logdet(&c);
+            ab_finv(&c, V, Fi);
+            bx = ab_box(&c, x, &mn);
+            phi = -ld - bx;
+            ab_T(&c, T, Fi, dlambd);
+            ab_bar(&c, x, d1, d2);
+            for (k = 0; k < mt; ++k) {
+                double tr = 0.0;
+                for (i = 0; i < n; ++i) tr += T[k * nn + i + i * n].re;
+                g[k] = -tr - d1[k];
+            }
+            for (k = 0; k < mt; ++k)
+                for (j = 0; j <= k; ++j) {
+                    const cx *tk = T + k * nn, *tj = T + j * nn;
+                    double s = 0.0;
+                    ctrl_int a, bb;
+                    for (bb = 0; bb < n; ++bb)
+                        for (a = 0; a < n; ++a)
+                            s += tk[a + bb * n].re * tj[bb + a * n].re
+                                 - tk[a + bb * n].im * tj[bb + a * n].im;
+                    H[k + j * mt] = s;
+                    H[j + k * mt] = s;
+                }
+            for (k = 0; k < mt; ++k) H[k + k * mt] += d2[k];
+            hnorm = 0.0;
+            for (i = 0; i < mt * mt; ++i) hnorm += H[i] * H[i];
+            hnorm = sqrt(hnorm);
+            for (guard = 0; guard < 60; ++guard) {
+                st = ab_solve(NULL, &rcond, mt, H, g, ar);
+                if (st == CTRL_E_SINGULAR) rcond = 0.0;
+                else if (st) FAIL(st);
+                if (rcond >= tol3) break;
+                for (i = 0; i < mt; ++i) H[i + i * mt] += hnorm * regpar;
+                hnorm = 0.0;
+                for (i = 0; i < mt * mt; ++i) hnorm += H[i] * H[i];
+                hnorm = sqrt(hnorm);
+            }
+            st = ab_solve(h, NULL, mt, H, g, ar);
+            if (st) FAIL(st == CTRL_E_SINGULAR ? CTRL_E_LAPACK : st);
+            /* Goldstein test on x - h */
+            gtest = 0;
+            for (i = 0; i < mt; ++i) xn[i] = x[i] - h[i];
+            st = ab_F(&c, dlambd, xn, NULL);
+            if (st) FAIL(st);
+            bx = ab_box(&c, xn, &mn);
+            pp = 0.0;
+            for (i = 0; i < mt; ++i) pp += g[i] * h[i];
+            if (!(c.ev[0] <= 0.0 || mn <= 0.0)) {
+                double s = 0.0, t1;
+                for (i = 0; i < n; ++i) s += log(c.ev[i]);
+                t1 = -(s + bx);
+                if (t1 >= phi - AB_C4 * pp && t1 < phi - AB_C2 * pp) gtest = 1;
+            }
+            delta = sqrt(pp > 0.0 ? pp : 0.0);
+            if (gtest || delta <= AB_C3)
+                for (i = 0; i < mt; ++i) x[i] -= h[i];
+            else
+                for (i = 0; i < mt; ++i) x[i] -= h[i] / (1.0 + delta);
+            if (delta < tol5) break;
+        }
+
+        /* yf = (lambda, x): analytic center; tangent to the path of centers */
+        yf[0] = dlambd;
+        for (i = 0; i < mt; ++i) yf[i + 1] = x[i];
+        for (i = 0; i <= mt; ++i) yw[i] = yf[i];
+        /* c.B holds B at the last Goldstein trial point, as in AB13MD */
+        for (k = 0; k < mt; ++k) {
+            const cx *tk = T + k * nn;
+            double s = 0.0;
+            for (j = 0; j < n; ++j)
+                for (i = 0; i < n; ++i) {
+                    /* conj(T_k(i,j)) * B_i * Fi(i,j) */
+                    const cx t = tk[i + j * n], f = Fi[i + j * n];
+                    s += c.B[i] * (t.re * f.re + t.im * f.im);
+                }
+            h1[k] = s;
+        }
+        st = ab_solve(h, NULL, mt, H, h1, ar);
+        if (st) FAIL(st == CTRL_E_SINGULAR ? CTRL_E_LAPACK : st);
+        {
+            double hn = 0.0;
+            for (i = 0; i < mt; ++i) hn += h[i] * h[i];
+            hn = sqrt(hn);
+            if (!(hn > 0.0)) break;
+            y[0] = dlambd - cc / hn;
+            for (i = 0; i < mt; ++i) y[i + 1] = x[i] + cc * h[i] / hn;
+        }
+        st = ab_pos(&c, &pos, y);
+        if (st) FAIL(st);
+        for (guard = 0; pos && guard < 200; ++guard) {
+            for (i = 0; i <= mt; ++i) {
+                y2[i] = y[i];
+                y[i] = y[i] + AB_C5 * (y[i] - yw[i]);
+            }
+            for (i = 0; i <= mt; ++i) yw[i] = y2[i];
+            st = ab_pos(&c, &pos, y);
+            if (st) FAIL(st);
+        }
+        for (guard = 0; guard < 200; ++guard) {
+            for (i = 0; i <= mt; ++i) y1[i] = (y[i] + yw[i]) / 2.0;
+            st = ab_pos(&c, &pos, y1);
+            if (st) FAIL(st);
+            if (pos) for (i = 0; i <= mt; ++i) yw[i] = y1[i];
+            else for (i = 0; i <= mt; ++i) y[i] = y1[i];
+            if (vdist(mt + 1, y, yw) < vdist(mt + 1, y, yf) * AB_THETA) break;
+        }
+        cc = vdist(mt + 1, yw, yf);
+        for (i = 0; i < mt; ++i) x[i] = yw[i + 1];
+    }
+
+    /* bound, D and G at the x of the best E */
+    *bound = sqrt(eE > 0.0 ? eE : 0.0) * znorm;
+    for (i = 0; i < m - 1; ++i) xE[i] *= dsc[i + 1] * dsc[i + 1];
+    for (k = 1; k < m; ++k) {
+        double d = sqrt(xE[k - 1]);
+        for (i = off[k]; i < off[k + 1]; ++i) D[i] = d;
+    }
+    l = 0;
+    for (k = 0; k < m; ++k)
+        if (it[k] == 1) {
+            xE[m - 1 + l] *= dsc[k] * dsc[k];
+            G[off[k + 1] - 1] = xE[m - 1 + l] * znorm;
+            ++l;
+        }
+    if (X)
+        for (i = 0; i < mt; ++i) X[i] = xE[i];
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* ======================================================================
+ * Osborne scaling (AB13MD's, for the 'f' option)
+ * ==================================================================== */
+static int osborne(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
+                   ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    double *W, *rat, znorm = cnorm2(n * n, Z, 1), tol2 = AB_C9 * DBL_EPSILON, t;
+    ctrl_int i, j, k, guard;
+    int st;
+    W = ctrl_arena_doubles(ar, m * m);
+    rat = ctrl_arena_doubles(ar, m);
+    if (!W || !rat) FAIL(CTRL_E_NOMEM);
+    for (i = 0; i < m; ++i) { dsc[i] = 1.0; rat[i] = 0.0; }
+    if (m == 1 || znorm == 0.0) { ctrl_arena_release(ar, mark); return CTRL_OK; }
+    for (j = 0; j < m; ++j)
+        for (i = 0; i < m; ++i) {
+            double s = 0.0;
+            if (i != j) {
+                st = zsmax(&s, off[i + 1] - off[i], off[j + 1] - off[j],
+                           Z + off[i] + off[j] * n, n, ar);
+                if (st) FAIL(st);
+                s += znorm * tol2;
+            }
+            W[i + j * m] = s;
+        }
+    for (guard = 0; guard < 10000; ++guard) {
+        double hn = 0.0;
+        for (i = 0; i < m; ++i) hn += (rat[i] - 1.0) * (rat[i] - 1.0);
+        if (sqrt(hn) <= tol2) break;
+        for (k = 0; k < m; ++k) {
+            double cs = 0.0, rs = 0.0, r;
+            for (i = 0; i < m; ++i) cs += W[i + k * m];
+            for (j = 0; j < m; ++j) rs += W[k + j * m];
+            r = sqrt(cs / rs);
+            rat[k] = r;
+            for (i = 0; i < m; ++i) W[i + k * m] /= r;
+            for (j = 0; j < m; ++j) W[k + j * m] *= r;
+            dsc[k] *= r;
+        }
+    }
+    t = 1.0 / dsc[0];
+    for (i = 0; i < m; ++i) dsc[i] *= t;
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* sigma_max(diag(d) Z diag(d)^-1), d constant on the blocks (off) */
+static int scaled_smax(double *s, cx *u, cx *v, ctrl_int n, const cx *Z, ctrl_int m,
+                       const ctrl_int *off, const double *d, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    cx *T = ctrl_arena_cplx(ar, n * n);
+    double *sv = ctrl_arena_doubles(ar, n);
+    ctrl_int i, j, bi, bj;
+    int st;
+    if (!T || !sv) FAIL(CTRL_E_NOMEM);
+    for (bj = 0; bj < m; ++bj)
+        for (bi = 0; bi < m; ++bi) {
+            double f = d[bi] / d[bj];
+            for (j = off[bj]; j < off[bj + 1]; ++j)
+                for (i = off[bi]; i < off[bi + 1]; ++i) {
+                    T[i + j * n].re = f * Z[i + j * n].re;
+                    T[i + j * n].im = f * Z[i + j * n].im;
+                }
+        }
+    st = zsvd(sv, u, v, n, n, T, n, ar);
+    if (st) FAIL(st);
+    *s = sv[0];
+    if (n > 1 && u) s[1] = sv[1];
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/*
+ * Polish the complex D-scaling bound: minimize f(y) = sigma(e^Y Z e^-Y),
+ * y = block log-scalings (block 0 fixed), by BFGS with the exact gradient
+ * df/dy_i = f*(|u_i|^2 - |v_i|^2), Armijo backtracking. f only decreases,
+ * so the result is always a valid bound; d (m) in/out.
+ */
+static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_int m,
+                          const ctrl_int *off, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int p = m - 1, i, j, k, it;
+    double *y, *yt, *gr, *grt, *Hi, *dir, *dt, *sv2, f, ft, slope, step;
+    cx *u, *v, *ut, *vt;
+    int st;
+    if (m < 2 || *ub == 0.0) return CTRL_OK;
+    y = ctrl_arena_doubles(ar, p);
+    yt = ctrl_arena_doubles(ar, p);
+    gr = ctrl_arena_doubles(ar, p);
+    grt = ctrl_arena_doubles(ar, p);
+    dir = ctrl_arena_doubles(ar, p);
+    Hi = ctrl_arena_doubles(ar, p * p);
+    dt = ctrl_arena_doubles(ar, m);
+    sv2 = ctrl_arena_doubles(ar, 2);
+    u = ctrl_arena_cplx(ar, n);
+    v = ctrl_arena_cplx(ar, n);
+    ut = ctrl_arena_cplx(ar, n);
+    vt = ctrl_arena_cplx(ar, n);
+    if (!y || !yt || !gr || !grt || !dir || !Hi || !dt || !sv2 || !u || !v || !ut || !vt)
+        FAIL(CTRL_E_NOMEM);
+    for (i = 0; i < p; ++i) y[i] = log(d[i + 1] / d[0]);
+#define POL_EVAL(yy, ff, uu, vv, gg)                                              \
+    do {                                                                          \
+        dt[0] = 1.0;                                                              \
+        for (i = 0; i < p; ++i) dt[i + 1] = exp(yy[i]);                           \
+        st = scaled_smax(sv2, uu, vv, n, Z, m, off, dt, ar);                      \
+        if (st) FAIL(st);                                                         \
+        ff = sv2[0];                                                              \
+        for (k = 1; k < m; ++k) {                                                 \
+            double su = 0.0, sw = 0.0;                                            \
+            for (j = off[k]; j < off[k + 1]; ++j) {                               \
+                su += uu[j].re * uu[j].re + uu[j].im * uu[j].im;                  \
+                sw += vv[j].re * vv[j].re + vv[j].im * vv[j].im;                  \
+            }                                                                     \
+            gg[k - 1] = ff * (su - sw);                                           \
+        }                                                                         \
+    } while (0)
+    POL_EVAL(y, f, u, v, gr);
+    if (f > *ub) f = *ub;   /* the AB13MD point itself is the start */
+    for (i = 0; i < p * p; ++i) Hi[i] = 0.0;
+    for (i = 0; i < p; ++i) Hi[i + i * p] = 1.0 / (f > 0.0 ? f : 1.0);
+    for (it = 0; it < 100; ++it) {
+        double gn = 0.0;
+        for (i = 0; i < p; ++i) gn += gr[i] * gr[i];
+        if (sqrt(gn) <= 1e-15 * f) break;
+        for (i = 0; i < p; ++i) {
+            double s = 0.0;
+            for (j = 0; j < p; ++j) s -= Hi[i + j * p] * gr[j];
+            dir[i] = s;
+        }
+        slope = 0.0;
+        for (i = 0; i < p; ++i) slope += dir[i] * gr[i];
+        if (!(slope < 0.0)) {
+            for (i = 0; i < p; ++i) dir[i] = -gr[i] / f;
+            slope = 0.0;
+            for (i = 0; i < p; ++i) slope += dir[i] * gr[i];
+            for (i = 0; i < p * p; ++i) Hi[i] = 0.0;
+            for (i = 0; i < p; ++i) Hi[i + i * p] = 1.0 / f;
+        }
+        step = 1.0;
+        for (k = 0; k < 40; ++k) {
+            for (i = 0; i < p; ++i) yt[i] = y[i] + step * dir[i];
+            POL_EVAL(yt, ft, ut, vt, grt);
+            if (ft <= f + 1e-4 * step * slope) break;
+            step *= 0.5;
+        }
+        if (k == 40 || !(ft < f)) break;
+        {
+            /* BFGS update of the inverse Hessian */
+            double sy = 0.0, yHy = 0.0, *s_ = dir, *Hy = yt;
+            for (i = 0; i < p; ++i) { s_[i] *= step; grt[i] -= gr[i]; }
+            /* now s_ = step*dir, grt = y_k (gradient change) ... keep new gradient */
+            for (i = 0; i < p; ++i) sy += s_[i] * grt[i];
+            for (i = 0; i < p; ++i) {
+                double s = 0.0;
+                for (j = 0; j < p; ++j) s += Hi[i + j * p] * grt[j];
+                Hy[i] = s;
+            }
+            for (i = 0; i < p; ++i) yHy += grt[i] * Hy[i];
+            for (i = 0; i < p; ++i) y[i] += s_[i];
+            f = ft;
+            for (i = 0; i < p; ++i) gr[i] += grt[i];   /* new gradient */
+            if (sy > 1e-300) {
+                double a = (1.0 + yHy / sy) / sy;
+                for (j = 0; j < p; ++j)
+                    for (i = 0; i < p; ++i)
+                        Hi[i + j * p] += a * s_[i] * s_[j]
+                                         - (Hy[i] * s_[j] + s_[i] * Hy[j]) / sy;
+            }
+        }
+    }
+#undef POL_EVAL
+    if (f < *ub) {
+        *ub = f;
+        d[0] = 1.0;
+        for (i = 0; i < p; ++i) d[i + 1] = exp(y[i]);
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* ======================================================================
+ * lower bounds
+ * ==================================================================== */
+typedef struct {
+    ctrl_int nb;
+    const ctrl_int *ro, *rn;   /* b-side (rows of M)    */
+    const ctrl_int *co, *cn;   /* a-side (columns of M) */
+} bpart;
+
+/* certified lower bound from a: b = M*a, min_i |b_i|/|a_i| */
+static double lb_of(const cx *M, ctrl_int nr, ctrl_int nc, const bpart *p, const cx *a,
+                    cx *bv)
+{
+    ctrl_int i;
+    double lb = HUGE_VAL;
+    zmv(nr, nc, M, nr, a, bv);
+    for (i = 0; i < p->nb; ++i) {
+        double na = cnorm2(p->cn[i], a + p->co[i], 1), nbv = cnorm2(p->rn[i], bv + p->ro[i], 1);
+        if (na == 0.0) continue;
+        if (nbv == 0.0) return 0.0;
+        if (nbv / na < lb) lb = nbv / na;
+    }
+    return lb == HUGE_VAL ? 0.0 : lb;
+}
+
+/* Delta (nc-by-nr, ld nc) from a: Delta_i = a_i b_i' / |b_i|^2 scaled to
+ * sigma = 1/lb where |b_i|/|a_i| = lb (other blocks keep sigma <= 1/lb) */
+static void delta_of(cx *Dl, const cx *M, ctrl_int nr, ctrl_int nc, const bpart *p,
+                     const cx *a, cx *bv)
+{
+    ctrl_int i, q, r;
+    zmv(nr, nc, M, nr, a, bv);
+    for (i = 0; i < nc * nr; ++i) { Dl[i].re = 0.0; Dl[i].im = 0.0; }
+    for (i = 0; i < p->nb; ++i) {
+        double nbv = cnorm2(p->rn[i], bv + p->ro[i], 1);
+        if (nbv == 0.0) continue;
+        nbv = 1.0 / (nbv * nbv);
+        for (q = 0; q < p->rn[i]; ++q) {
+            const cx bq = bv[p->ro[i] + q];
+            for (r = 0; r < p->cn[i]; ++r) {
+                const cx ar_ = a[p->co[i] + r];
+                cx *t = Dl + (p->co[i] + r) + (p->ro[i] + q) * nc;
+                /* a_r * conj(b_q) */
+                t->re = nbv * (ar_.re * bq.re + ar_.im * bq.im);
+                t->im = nbv * (ar_.im * bq.re - ar_.re * bq.im);
+            }
+        }
+    }
+}
+
+/* Packard-Doyle power iteration for complex full blocks; a (nc) in: start,
+ * out: best vector found; returns its certified bound in *lb */
+static int power_lb(double *lb, cx *a, const cx *M, ctrl_int nr, ctrl_int nc, const bpart *p,
+                    int maxit, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    cx *bv, *z, *w, *wn, *at, *best;
+    ctrl_int i, q, itr;
+    double lbb, lbt, prev = -1.0, s;
+    int calm = 0;
+    bv = ctrl_arena_cplx(ar, nr);
+    z = ctrl_arena_cplx(ar, nr);
+    w = ctrl_arena_cplx(ar, nc);
+    wn = ctrl_arena_cplx(ar, nc);
+    at = ctrl_arena_cplx(ar, nc);
+    best = ctrl_arena_cplx(ar, nc);
+    if (!bv || !z || !w || !wn || !at || !best) FAIL(CTRL_E_NOMEM);
+    s = cnorm2(nc, a, 1);
+    if (s == 0.0) {
+        for (i = 0; i < nc; ++i) { a[i].re = 1.0; a[i].im = 0.0; }
+        s = sqrt((double)nc);
+    }
+    for (i = 0; i < nc; ++i) { a[i].re /= s; a[i].im /= s; at[i] = a[i]; w[i] = a[i]; best[i] = a[i]; }
+    lbb = lb_of(M, nr, nc, p, at, bv);
+    for (itr = 0; itr < maxit; ++itr) {
+        zmv(nr, nc, M, nr, at, bv);
+        for (i = 0; i < p->nb; ++i) {
+            double nbv = cnorm2(p->rn[i], bv + p->ro[i], 1);
+            double nw = cnorm2(p->cn[i], w + p->co[i], 1);
+            double f = nbv > 0.0 ? nw / nbv : 0.0;
+            for (q = 0; q < p->rn[i]; ++q) {
+                z[p->ro[i] + q].re = f * bv[p->ro[i] + q].re;
+                z[p->ro[i] + q].im = f * bv[p->ro[i] + q].im;
+            }
+        }
+        zmhv(nr, nc, M, nr, z, wn);
+        for (i = 0; i < p->nb; ++i) {
+            double nbv = cnorm2(p->rn[i], bv + p->ro[i], 1);
+            double nw = cnorm2(p->cn[i], wn + p->co[i], 1);
+            double f = nw > 0.0 ? nbv / nw : 0.0;
+            for (q = 0; q < p->cn[i]; ++q) {
+                at[p->co[i] + q].re = f * wn[p->co[i] + q].re;
+                at[p->co[i] + q].im = f * wn[p->co[i] + q].im;
+            }
+        }
+        s = cnorm2(nc, at, 1);
+        if (s == 0.0) break;
+        for (i = 0; i < nc; ++i) { at[i].re /= s; at[i].im /= s; }
+        s = cnorm2(nc, wn, 1);
+        if (s == 0.0) break;
+        for (i = 0; i < nc; ++i) { w[i].re = wn[i].re / s; w[i].im = wn[i].im / s; }
+        lbt = lb_of(M, nr, nc, p, at, bv);
+        if (lbt > lbb) {
+            lbb = lbt;
+            for (i = 0; i < nc; ++i) best[i] = at[i];
+        }
+        if (prev >= 0.0 && fabs(lbt - prev) <= 1e-15 * (lbt > 0.0 ? lbt : 1.0)) {
+            if (++calm >= 3) break;
+        } else {
+            calm = 0;
+        }
+        prev = lbt;
+    }
+    for (i = 0; i < nc; ++i) a[i] = best[i];
+    *lb = lbb;
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* complex sub-structure of M: the non-real blocks (rows/cols compacted) */
+typedef struct {
+    ctrl_int nb, nr, nc;
+    ctrl_int *blk;           /* block index in the full structure */
+    ctrl_int *ro, *rn, *co, *cn;
+    ctrl_int *rmap, *cmap;   /* row/col of M for each compact row/col */
+} csub;
+
+static int csub_init(csub *s, const ctrl_mublk *b, ctrl_arena *ar)
+{
+    ctrl_int i, k = 0, rr = 0, cc = 0, q;
+    s->nb = b->nblk - b->nreal;
+    s->blk = ctrl_arena_ints(ar, s->nb + 1);
+    s->ro = ctrl_arena_ints(ar, s->nb + 1);
+    s->rn = ctrl_arena_ints(ar, s->nb + 1);
+    s->co = ctrl_arena_ints(ar, s->nb + 1);
+    s->cn = ctrl_arena_ints(ar, s->nb + 1);
+    s->rmap = ctrl_arena_ints(ar, b->nr + 1);
+    s->cmap = ctrl_arena_ints(ar, b->nc + 1);
+    if (!s->blk || !s->ro || !s->rn || !s->co || !s->cn || !s->rmap || !s->cmap)
+        return CTRL_E_NOMEM;
+    for (i = 0; i < b->nblk; ++i) {
+        if (b->kind[i] == CTRL_MU_REAL) continue;
+        s->blk[k] = i;
+        s->ro[k] = rr;
+        s->rn[k] = b->c[i];
+        s->co[k] = cc;
+        s->cn[k] = b->r[i];
+        for (q = 0; q < b->c[i]; ++q) s->rmap[rr++] = b->ro[i] + q;
+        for (q = 0; q < b->r[i]; ++q) s->cmap[cc++] = b->co[i] + q;
+        ++k;
+    }
+    s->nr = rr;
+    s->nc = cc;
+    return CTRL_OK;
+}
+
+/* ----------------------------------------------------------------------
+ * Real-only lower bound. det(I - M*diag(delta)) is multi-affine in delta:
+ * with all but two or three coordinates fixed it reduces (Schur
+ * complement) to det(I - Mf*diag(delta_f)) of a 2x2 / 3x3 Mf, whose
+ * coefficients are its principal minors. For a pair the real solutions
+ * are the roots of a quadratic; for a triple, the third coordinate s
+ * parameterizes the solution curve. Coordinate descent on max|delta_i|.
+ * ------------------------------------------------------------------- */
+static cx cmul(cx a, cx b) { cx r; r.re = a.re * b.re - a.im * b.im; r.im = a.re * b.im + a.im * b.re; return r; }
+static cx csubc(cx a, cx b) { cx r; r.re = a.re - b.re; r.im = a.im - b.im; return r; }
+
+/* real (x, y) with c0 + c1 x + c2 y + c3 x y = 0 and the smallest
+ * max(|x|, |y|, floor); HUGE_VAL if none */
+static double pair_min(cx c0, cx c1, cx c2, cx c3, double floor_, double *xo, double *yo)
+{
+    /* y = -(c0 + c1 x)/(c2 + c3 x) real: Im((c0 + c1 x) conj(c2 + c3 x)) = 0 */
+    double a0 = c0.im * c2.re - c0.re * c2.im;
+    double a1 = (c1.im * c2.re - c1.re * c2.im) + (c0.im * c3.re - c0.re * c3.im);
+    double a2 = c1.im * c3.re - c1.re * c3.im;
+    double r[2], best = HUGE_VAL, sc;
+    int nroot = 0, k;
+    sc = fabs(a0) + fabs(a1) + fabs(a2);
+    if (!(sc > 0.0)) return HUGE_VAL;    /* identically real: not handled here */
+    if (fabs(a2) <= 1e-14 * sc) {
+        if (fabs(a1) > 1e-14 * sc) r[nroot++] = -a0 / a1;
+    } else {
+        double disc = a1 * a1 - 4.0 * a2 * a0;
+        if (disc >= 0.0) {
+            double qd = -0.5 * (a1 + (a1 >= 0.0 ? 1.0 : -1.0) * sqrt(disc));
+            r[nroot++] = qd / a2;
+            if (qd != 0.0) r[nroot++] = a0 / qd;
+        }
+    }
+    for (k = 0; k < nroot; ++k) {
+        double x = r[k], nr_, dr, di, y, v;
+        cx num, den;
+        num.re = c0.re + c1.re * x; num.im = c0.im + c1.im * x;
+        den.re = c2.re + c3.re * x; den.im = c2.im + c3.im * x;
+        dr = den.re * den.re + den.im * den.im;
+        if (!(dr > 0.0)) continue;
+        nr_ = num.re * den.re + num.im * den.im;
+        di = num.im * den.re - num.re * den.im;
+        if (fabs(di) > 1e-8 * sqrt((num.re * num.re + num.im * num.im) * dr)) continue;
+        y = -nr_ / dr;
+        v = fabs(x) > fabs(y) ? fabs(x) : fabs(y);
+        if (floor_ > v) v = floor_;
+        if (v < best) { best = v; *xo = x; *yo = y; }
+    }
+    return best;
+}
+
+/* principal-minor coefficients of det(I - Mf diag(d)) for a 3x3 Mf (k=3)
+ * or 2x2 (k=2); index order of roles p, q, r */
+static double triple_min(const cx *Mf, ctrl_int k, ctrl_int p, ctrl_int q, ctrl_int r,
+                         double C, double R, double *dp, double *dq, double *dr)
+{
+    cx one, cp, cq, cr, cpq, cpr, cqr, cpqr, c0, c1, c2, c3;
+    double best = HUGE_VAL, x, y, v, sbest = 0.0, lo, hi;
+    ctrl_int i, z, K = 48, zoom;
+    one.re = 1.0; one.im = 0.0;
+#define MF(i_, j_) Mf[(i_) + (j_) * k]
+    cp.re = -MF(p, p).re; cp.im = -MF(p, p).im;
+    cq.re = -MF(q, q).re; cq.im = -MF(q, q).im;
+    cpq = csubc(cmul(MF(p, p), MF(q, q)), cmul(MF(p, q), MF(q, p)));
+    if (k == 2) {
+        v = pair_min(one, cp, cq, cpq, C, &x, &y);
+        if (v < HUGE_VAL) { *dp = x; *dq = y; }
+        return v;
+    }
+    cr.re = -MF(r, r).re; cr.im = -MF(r, r).im;
+    cpr = csubc(cmul(MF(p, p), MF(r, r)), cmul(MF(p, r), MF(r, p)));
+    cqr = csubc(cmul(MF(q, q), MF(r, r)), cmul(MF(q, r), MF(r, q)));
+    {
+        /* det of the 3x3 (expansion along the first row) */
+        cx t1 = csubc(cmul(MF(1, 1), MF(2, 2)), cmul(MF(1, 2), MF(2, 1)));
+        cx t2 = csubc(cmul(MF(1, 0), MF(2, 2)), cmul(MF(1, 2), MF(2, 0)));
+        cx t3 = csubc(cmul(MF(1, 0), MF(2, 1)), cmul(MF(1, 1), MF(2, 0)));
+        cx d3 = csubc(cmul(MF(0, 0), t1), cmul(MF(0, 1), t2));
+        cx e3 = cmul(MF(0, 2), t3);
+        cpqr.re = -(d3.re + e3.re);
+        cpqr.im = -(d3.im + e3.im);
+    }
+#undef MF
+    lo = -R;
+    hi = R;
+    for (zoom = 0; zoom < 5; ++zoom) {
+        double s0 = sbest;
+        int found = 0;
+        for (z = -K; z <= K; ++z) {
+            double sv;
+            if (zoom == 0) sv = R * sinh(6.0 * (double)z / (double)K) / sinh(6.0);
+            else sv = lo + (hi - lo) * (double)(z + K) / (double)(2 * K);
+            if (fabs(sv) >= best) continue;
+            c0.re = 1.0 + cr.re * sv; c0.im = cr.im * sv;
+            c1.re = cp.re + cpr.re * sv; c1.im = cp.im + cpr.im * sv;
+            c2.re = cq.re + cqr.re * sv; c2.im = cq.im + cqr.im * sv;
+            c3.re = cpq.re + cpqr.re * sv; c3.im = cpq.im + cpqr.im * sv;
+            v = pair_min(c0, c1, c2, c3, fabs(sv) > C ? fabs(sv) : C, &x, &y);
+            if (v < best) { best = v; sbest = sv; *dp = x; *dq = y; *dr = sv; found = 1; }
+        }
+        if (best == HUGE_VAL) break;
+        {
+            /* zoom on a neighbourhood of the best s */
+            double w = zoom == 0 ? R * 0.05 + fabs(sbest) * 0.2 : (hi - lo) / (double)K;
+            lo = sbest - w;
+            hi = sbest + w;
+        }
+        (void)s0;
+        (void)found;
+    }
+    (void)i;
+    return best;
+}
+
+/* Mf = M_ff + M_fo D_o (I - M_oo D_o)^-1 M_of for the free set f (k), the
+ * others at delta; returns CTRL_E_SINGULAR when I - M_oo D_o is singular */
+static int eff_matrix(cx *Mf, const cx *M, ctrl_int n, const ctrl_int *f, ctrl_int k,
+                      const double *delta, ctrl_int *o, cx *L, cx *R, ctrl_arena *ar)
+{
+    ctrl_int i, j, l, no = 0;
+    int st, nz = 0;
+    for (i = 0; i < n; ++i) {
+        int in = 0;
+        for (j = 0; j < k; ++j) if (f[j] == i) in = 1;
+        if (!in) { o[no++] = i; if (delta[i] != 0.0) nz = 1; }
+    }
+    for (j = 0; j < k; ++j)
+        for (i = 0; i < k; ++i) Mf[i + j * k] = M[f[i] + f[j] * n];
+    if (!nz || no == 0) return CTRL_OK;
+    for (j = 0; j < no; ++j)
+        for (i = 0; i < no; ++i) {
+            const cx mm = M[o[i] + o[j] * n];
+            L[i + j * no].re = (i == j ? 1.0 : 0.0) - mm.re * delta[o[j]];
+            L[i + j * no].im = -mm.im * delta[o[j]];
+        }
+    for (j = 0; j < k; ++j)
+        for (i = 0; i < no; ++i) R[i + j * no] = M[o[i] + f[j] * n];
+    st = ctrl__zsolve(no, k, L, no, R, no, ar);
+    if (st) return st;
+    for (j = 0; j < k; ++j)
+        for (i = 0; i < k; ++i)
+            for (l = 0; l < no; ++l) {
+                const cx a = M[f[i] + o[l] * n], b = R[l + j * no];
+                double dl = delta[o[l]];
+                Mf[i + j * k].re += dl * (a.re * b.re - a.im * b.im);
+                Mf[i + j * k].im += dl * (a.re * b.im + a.im * b.re);
+            }
+    return CTRL_OK;
+}
+
+/* best (smallest max|delta|) singular real delta; *norm in/out (HUGE_VAL:
+ * none yet), delta in/out. R0: search range when none is known. */
+static int lb_real_search(double *norm, double *delta, const cx *M, ctrl_int n, double R0,
+                          ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int i, j, l, f[3], *o, sweep, role;
+    double *dt, C, v, dp = 0.0, dq = 0.0, dr = 0.0;
+    cx *Mf, *L, *R;
+    int st, improved;
+    o = ctrl_arena_ints(ar, n);
+    dt = ctrl_arena_doubles(ar, n);
+    Mf = ctrl_arena_cplx(ar, 9);
+    L = ctrl_arena_cplx(ar, n * n);
+    R = ctrl_arena_cplx(ar, 3 * n);
+    if (!o || !dt || !Mf || !L || !R) FAIL(CTRL_E_NOMEM);
+    if (n == 1) {
+        if (fabs(M[0].im) <= 1e-14 * fabs(M[0].re) && M[0].re != 0.0 && 1.0 / fabs(M[0].re) < *norm) {
+            *norm = 1.0 / fabs(M[0].re);
+            delta[0] = 1.0 / M[0].re;
+        }
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    for (sweep = 0; sweep < 40; ++sweep) {
+        int have = *norm < HUGE_VAL;
+        improved = 0;
+        /* pairs */
+        for (i = 0; i < n; ++i)
+            for (j = i + 1; j < n; ++j) {
+                for (l = 0; l < n; ++l) dt[l] = sweep > 0 ? delta[l] : 0.0;
+                C = 0.0;
+                for (l = 0; l < n; ++l) if (l != i && l != j && fabs(dt[l]) > C) C = fabs(dt[l]);
+                if (C >= *norm) continue;
+                f[0] = i; f[1] = j;
+                st = eff_matrix(Mf, M, n, f, 2, dt, o, L, R, ar);
+                if (st == CTRL_E_SINGULAR) continue;
+                if (st) FAIL(st);
+                v = triple_min(Mf, 2, 0, 1, 2, C, 0.0, &dp, &dq, &dr);
+                if (v < *norm * (1.0 - 1e-12)) {
+                    *norm = v;
+                    for (l = 0; l < n; ++l) delta[l] = dt[l];
+                    delta[i] = dp; delta[j] = dq;
+                    improved = 1;
+                }
+            }
+        /* triples */
+        if (n >= 3) {
+            ctrl_int t;
+            for (i = 0; i < n; ++i)
+                for (j = i + 1; j < n; ++j)
+                    for (t = j + 1; t < n; ++t) {
+                        for (l = 0; l < n; ++l) dt[l] = sweep > 0 ? delta[l] : 0.0;
+                        C = 0.0;
+                        for (l = 0; l < n; ++l)
+                            if (l != i && l != j && l != t && fabs(dt[l]) > C) C = fabs(dt[l]);
+                        if (C >= *norm) continue;
+                        f[0] = i; f[1] = j; f[2] = t;
+                        st = eff_matrix(Mf, M, n, f, 3, dt, o, L, R, ar);
+                        if (st == CTRL_E_SINGULAR) continue;
+                        if (st) FAIL(st);
+                        for (role = 0; role < 3; ++role) {
+                            ctrl_int pp = role == 0 ? 1 : 0, qq = role == 2 ? 1 : 2;
+                            double Rr = *norm < HUGE_VAL ? *norm : R0;
+                            v = triple_min(Mf, 3, pp, qq, role, C, Rr, &dp, &dq, &dr);
+                            if (v < *norm * (1.0 - 1e-12)) {
+                                *norm = v;
+                                for (l = 0; l < n; ++l) delta[l] = dt[l];
+                                delta[f[pp]] = dp; delta[f[qq]] = dq; delta[f[role]] = dr;
+                                improved = 1;
+                            }
+                        }
+                    }
+        }
+        if (!improved && (sweep > 0 || !have)) break;
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/*
+ * Refine a singular Delta: with each block's direction fixed (Delta_i =
+ * t_i u_i w_i', rank one; real blocks u = w = 1), det(I - M Delta) =
+ * det(I - Mt diag(t)) with Mt = W' M U (nblk-by-nblk), multi-affine in the
+ * real magnitudes t; lb_real_search lowers max|t_i| on that set.
+ * best (= 1/max|t|) and Dl in/out; only improvements are taken.
+ */
+static int refine_shapes(double *best, cx *Dl, const cx *M, const ctrl_mublk *b,
+                         ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int nb = b->nblk, nr = b->nr, nc = b->nc, i, j, p, q;
+    cx *U, *W, *Mt, *blkm, *uu, *vv;
+    double *t, *sv, nrm, nrm0 = 0.0;
+    int st;
+    if (!(*best > 0.0) || nb < 2) return CTRL_OK;
+    U = ctrl_arena_cplx(ar, nc);       /* u_i stacked (rows co)  */
+    W = ctrl_arena_cplx(ar, nr);       /* w_i stacked (rows ro)  */
+    Mt = ctrl_arena_cplx(ar, nb * nb);
+    t = ctrl_arena_doubles(ar, nb);
+    blkm = ctrl_arena_cplx(ar, nr * nc);
+    uu = ctrl_arena_cplx(ar, nc);
+    vv = ctrl_arena_cplx(ar, nr);
+    sv = ctrl_arena_doubles(ar, nr + nc);
+    if (!U || !W || !Mt || !t || !blkm || !uu || !vv || !sv) FAIL(CTRL_E_NOMEM);
+    for (i = 0; i < nb; ++i) {
+        ctrl_int r = b->r[i], c = b->c[i];
+        if (b->kind[i] == CTRL_MU_REAL) {
+            t[i] = Dl[b->co[i] + b->ro[i] * nc].re;
+            U[b->co[i]].re = 1.0; U[b->co[i]].im = 0.0;
+            W[b->ro[i]].re = 1.0; W[b->ro[i]].im = 0.0;
+        } else {
+            /* Delta_i (r-by-c) = sigma u w' */
+            for (q = 0; q < c; ++q)
+                for (p = 0; p < r; ++p) blkm[p + q * r] = Dl[b->co[i] + p + (b->ro[i] + q) * nc];
+            st = zsvd(sv, uu, vv, r, c, blkm, r, ar);
+            if (st) FAIL(st);
+            if (sv[0] > 0.0) {
+                t[i] = sv[0];
+                for (p = 0; p < r; ++p) U[b->co[i] + p] = uu[p];
+                for (q = 0; q < c; ++q) W[b->ro[i] + q] = vv[q];
+            } else {
+                t[i] = 0.0;
+                for (p = 0; p < r; ++p) { U[b->co[i] + p].re = p == 0; U[b->co[i] + p].im = 0.0; }
+                for (q = 0; q < c; ++q) { W[b->ro[i] + q].re = q == 0; W[b->ro[i] + q].im = 0.0; }
+            }
+        }
+        if (fabs(t[i]) > nrm0) nrm0 = fabs(t[i]);
+    }
+    /* Mt(i,j) = w_i' M(rows_i, cols_j) u_j */
+    for (j = 0; j < nb; ++j)
+        for (i = 0; i < nb; ++i) {
+            double sr = 0.0, si = 0.0;
+            for (p = 0; p < b->c[i]; ++p) {
+                double tr = 0.0, ti = 0.0;
+                const cx w = W[b->ro[i] + p];
+                for (q = 0; q < b->r[j]; ++q) {
+                    const cx m_ = M[b->ro[i] + p + (b->co[j] + q) * nr], u = U[b->co[j] + q];
+                    tr += m_.re * u.re - m_.im * u.im;
+                    ti += m_.re * u.im + m_.im * u.re;
+                }
+                sr += w.re * tr + w.im * ti;
+                si += w.re * ti - w.im * tr;
+            }
+            Mt[i + j * nb].re = sr;
+            Mt[i + j * nb].im = si;
+        }
+    nrm = nrm0;
+    st = lb_real_search(&nrm, t, Mt, nb, nrm0, ar);
+    if (st) FAIL(st);
+    if (nrm < nrm0 * (1.0 - 1e-12) && nrm > 0.0) {
+        /* verify the singularity on the full matrix before accepting */
+        cx *T = ctrl_arena_cplx(ar, nr * nr), *Dn = ctrl_arena_cplx(ar, nc * nr);
+        double smin;
+        if (!T || !Dn) FAIL(CTRL_E_NOMEM);
+        for (i = 0; i < nc * nr; ++i) { Dn[i].re = 0.0; Dn[i].im = 0.0; }
+        for (i = 0; i < nb; ++i)
+            for (q = 0; q < b->c[i]; ++q)
+                for (p = 0; p < b->r[i]; ++p) {
+                    const cx u = U[b->co[i] + p], w = W[b->ro[i] + q];
+                    Dn[b->co[i] + p + (b->ro[i] + q) * nc].re = t[i] * (u.re * w.re + u.im * w.im);
+                    Dn[b->co[i] + p + (b->ro[i] + q) * nc].im = t[i] * (u.im * w.re - u.re * w.im);
+                }
+        for (j = 0; j < nr; ++j)
+            for (i = 0; i < nr; ++i) {
+                double sr = i == j ? 1.0 : 0.0, si = 0.0;
+                for (p = 0; p < nc; ++p) {
+                    const cx a = M[i + p * nr], d = Dn[p + j * nc];
+                    sr -= a.re * d.re - a.im * d.im;
+                    si -= a.re * d.im + a.im * d.re;
+                }
+                T[i + j * nr].re = sr;
+                T[i + j * nr].im = si;
+            }
+        st = zsvd(sv, NULL, NULL, nr, nr, T, nr, ar);
+        if (st) FAIL(st);
+        smin = sv[nr - 1];
+        if (smin <= 1e-9 * (sv[0] > 1.0 ? sv[0] : 1.0)) {
+            for (i = 0; i < nc * nr; ++i) Dl[i] = Dn[i];
+            *best = 1.0 / nrm;
+        }
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/*
+ * Mixed lower bound (real scalars present). For a real direction x
+ * (|x_i| <= 1) and t = 1/s: F = M_cc + M_cr*t*X*(I - M_rr*t*X)^-1*M_rc;
+ * the largest s with lb_c(F) >= s gives Delta = diag(X/s, Delta_c(F)),
+ * sigma(Delta) <= 1/s. x runs over the sign patterns, then a coordinate
+ * search moves single x_i inside [-1, 1]. With no complex blocks: the
+ * real eigenvalues of M*S and the multi-affine search (lb_real_search).
+ * Dl (nc-by-nr) receives the certifying Delta.
+ */
+typedef struct {
+    ctrl_int nre;
+    csub cs;
+    bpart bp;
+    cx *Mrr, *Mrc, *Mcr, *Mcc, *Fm, *L, *R, *u, *v, *ag;
+    double *sv;
+    ctrl_arena *ar;
+} mixc;
+
+static int mix_F(mixc *c, const double *x, double t)
+{
+    ctrl_int i, j, l, nre = c->nre, nr = c->cs.nr, nc = c->cs.nc;
+    int st;
+    for (j = 0; j < nre; ++j)
+        for (i = 0; i < nre; ++i) {
+            c->L[i + j * nre].re = (i == j ? 1.0 : 0.0) - c->Mrr[i + j * nre].re * t * x[j];
+            c->L[i + j * nre].im = -c->Mrr[i + j * nre].im * t * x[j];
+        }
+    for (i = 0; i < nre * nc; ++i) c->R[i] = c->Mrc[i];
+    st = ctrl__zsolve(nre, nc, c->L, nre, c->R, nre, c->ar);
+    if (st) return st;
+    for (j = 0; j < nc; ++j)
+        for (i = 0; i < nr; ++i) {
+            double sr = c->Mcc[i + j * nr].re, si = c->Mcc[i + j * nr].im;
+            for (l = 0; l < nre; ++l) {
+                const cx mc = c->Mcr[i + l * nr], r = c->R[l + j * nre];
+                double f = t * x[l];
+                sr += f * (mc.re * r.re - mc.im * r.im);
+                si += f * (mc.re * r.im + mc.im * r.re);
+            }
+            c->Fm[i + j * nr].re = sr;
+            c->Fm[i + j * nr].im = si;
+        }
+    return CTRL_OK;
+}
+
+/* lb_c(F(x/s)) (HUGE_VAL when the real part alone is singular); a in/out */
+static int mix_lc(mixc *c, double *lc, cx *a, const double *x, double s, int svdstart)
+{
+    ctrl_int i;
+    int st = mix_F(c, x, 1.0 / s);
+    if (st == CTRL_E_SINGULAR) { *lc = HUGE_VAL; return CTRL_OK; }
+    if (st) return st;
+    if (svdstart) {
+        st = zsvd(c->sv, c->u, c->v, c->cs.nr, c->cs.nc, c->Fm, c->cs.nr, c->ar);
+        if (st) return st;
+        if (c->sv[0] > 0.0) for (i = 0; i < c->cs.nc; ++i) a[i] = c->v[i];
+    }
+    return power_lb(lc, a, c->Fm, c->cs.nr, c->cs.nc, &c->bp, 200, c->ar);
+}
+
+/* largest s in [slo, hi] with lb_c(F(x/s)) >= s: K geometric scan points
+ * from hi, then bisection; *sf = 0 if none. a: start in (svdstart = 0),
+ * certifying vector out (when found). */
+static int mix_cross(mixc *c, double *sf, cx *a, const double *x, double hi, double slo,
+                     ctrl_int K, int svdstart)
+{
+    ctrl_int q, i, bi, nc = c->cs.nc;
+    double sprev = -1.0, lc;
+    int st;
+    *sf = 0.0;
+    if (!(hi > slo) || !(slo > 0.0)) return CTRL_OK;
+    for (q = 0; q <= K; ++q) {
+        double s = hi * pow(slo / hi, (double)q / (double)K);
+        st = mix_lc(c, &lc, a, x, s, svdstart && q == 0);
+        if (st) return st;
+        if (lc >= s) {
+            double lo_s = s, hi_s = sprev > 0.0 ? sprev : s;
+            for (i = 0; i < nc; ++i) c->ag[i] = a[i];
+            for (bi = 0; bi < 40 && hi_s > lo_s * (1.0 + 1e-13); ++bi) {
+                double sm = sqrt(lo_s * hi_s), lm;
+                for (i = 0; i < nc; ++i) a[i] = c->ag[i];
+                st = mix_lc(c, &lm, a, x, sm, 0);
+                if (st) return st;
+                if (lm >= sm) { lo_s = sm; for (i = 0; i < nc; ++i) c->ag[i] = a[i]; }
+                else hi_s = sm;
+            }
+            for (i = 0; i < nc; ++i) a[i] = c->ag[i];
+            *sf = lo_s;
+            return CTRL_OK;
+        }
+        sprev = s;
+    }
+    return CTRL_OK;
+}
+
+static int lb_mixed(double *lb, cx *Dl, const cx *M, const ctrl_mublk *b, double hi,
+                    ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int nr = b->nr, nc = b->nc, nre = b->nreal, i, j, k, pat, npat, sweep, lev, z;
+    ctrl_int *ri, *ci;
+    mixc c;
+    cx *a, *abest, *bv, *ev, *work, *Dc, *Lr, dummy;
+    double *rw, best = 0.0, sbest = 0.0, *S, *xb, *xt, *dbest = NULL, sf;
+    ctrl_lint ln, lwork, info, one = 1;
+    int st, cand = 0;   /* 0 none, 1 complex part alone, 2 real direction xb */
+
+    *lb = 0.0;
+    for (i = 0; i < nc * nr; ++i) { Dl[i].re = 0.0; Dl[i].im = 0.0; }
+    memset(&c, 0, sizeof(c));
+    c.nre = nre;
+    c.ar = ar;
+    st = csub_init(&c.cs, b, ar);
+    if (st) FAIL(st);
+    ri = ctrl_arena_ints(ar, nre + 1);
+    ci = ctrl_arena_ints(ar, nre + 1);
+    S = ctrl_arena_doubles(ar, nre + 1);
+    xb = ctrl_arena_doubles(ar, nre + 1);
+    xt = ctrl_arena_doubles(ar, nre + 1);
+    if (!ri || !ci || !S || !xb || !xt) FAIL(CTRL_E_NOMEM);
+    k = 0;
+    for (i = 0; i < b->nblk; ++i)
+        if (b->kind[i] == CTRL_MU_REAL) { ri[k] = b->ro[i]; ci[k] = b->co[i]; ++k; }
+    c.Mrr = ctrl_arena_cplx(ar, nre * nre + 1);
+    c.Mrc = ctrl_arena_cplx(ar, nre * c.cs.nc + 1);
+    c.Mcr = ctrl_arena_cplx(ar, c.cs.nr * nre + 1);
+    c.Mcc = ctrl_arena_cplx(ar, c.cs.nr * c.cs.nc + 1);
+    c.Fm = ctrl_arena_cplx(ar, c.cs.nr * c.cs.nc + 1);
+    c.L = ctrl_arena_cplx(ar, nre * nre + 1);
+    c.R = ctrl_arena_cplx(ar, nre * (c.cs.nc > 0 ? c.cs.nc : 1) + 1);
+    c.u = ctrl_arena_cplx(ar, c.cs.nr + 1);
+    c.v = ctrl_arena_cplx(ar, c.cs.nc + 1);
+    c.ag = ctrl_arena_cplx(ar, c.cs.nc + 1);
+    c.sv = ctrl_arena_doubles(ar, c.cs.nr + c.cs.nc + 1);
+    a = ctrl_arena_cplx(ar, c.cs.nc + 1);
+    abest = ctrl_arena_cplx(ar, c.cs.nc + 1);
+    bv = ctrl_arena_cplx(ar, c.cs.nr + 1);
+    ev = ctrl_arena_cplx(ar, nre + 1);
+    Lr = ctrl_arena_cplx(ar, nre * nre + 1);
+    lwork = 4 * (nre + 1) + 64;
+    work = ctrl_arena_cplx(ar, (ctrl_int)lwork);
+    rw = ctrl_arena_doubles(ar, 2 * nre + 2);
+    Dc = ctrl_arena_cplx(ar, c.cs.nc * c.cs.nr + 1);
+    if (!c.Mrr || !c.Mrc || !c.Mcr || !c.Mcc || !c.Fm || !c.L || !c.R || !c.u || !c.v || !c.ag
+        || !c.sv || !a || !abest || !bv || !ev || !Lr || !work || !rw || !Dc)
+        FAIL(CTRL_E_NOMEM);
+    for (j = 0; j < nre; ++j)
+        for (i = 0; i < nre; ++i) c.Mrr[i + j * nre] = M[ri[i] + ci[j] * nr];
+    for (j = 0; j < c.cs.nc; ++j)
+        for (i = 0; i < nre; ++i) c.Mrc[i + j * nre] = M[ri[i] + c.cs.cmap[j] * nr];
+    for (j = 0; j < nre; ++j)
+        for (i = 0; i < c.cs.nr; ++i) c.Mcr[i + j * c.cs.nr] = M[c.cs.rmap[i] + ci[j] * nr];
+    for (j = 0; j < c.cs.nc; ++j)
+        for (i = 0; i < c.cs.nr; ++i) c.Mcc[i + j * c.cs.nr] = M[c.cs.rmap[i] + c.cs.cmap[j] * nr];
+    c.bp.nb = c.cs.nb;
+    c.bp.ro = c.cs.ro;
+    c.bp.rn = c.cs.rn;
+    c.bp.co = c.cs.co;
+    c.bp.cn = c.cs.cn;
+    npat = nre <= 10 ? ((ctrl_int)1 << nre) : 1;
+
+    if (c.cs.nb == 0) {
+        /* all real: real eigenvalues of M*S, then the multi-affine search */
+        double nrm;
+        dbest = ctrl_arena_doubles(ar, nre);
+        if (!dbest) FAIL(CTRL_E_NOMEM);
+        for (pat = 0; pat < npat; ++pat) {
+            if (pat >= npat / 2 && npat > 1) break;   /* -S gives -lambda */
+            for (i = 0; i < nre; ++i) S[i] = ((pat >> i) & 1) ? -1.0 : 1.0;
+            for (j = 0; j < nre; ++j)
+                for (i = 0; i < nre; ++i) {
+                    Lr[i + j * nre].re = c.Mrr[i + j * nre].re * S[j];
+                    Lr[i + j * nre].im = c.Mrr[i + j * nre].im * S[j];
+                }
+            ln = nre;
+            info = 0;
+            CTRL_F77(zgeev)("N", "N", &ln, Lr, &ln, ev, &dummy, &one, &dummy, &one, work,
+                            &lwork, rw, &info CTRL_SL2);
+            if (info != 0) FAIL(CTRL_E_LAPACK);
+            for (i = 0; i < nre; ++i) {
+                double lr = ev[i].re, li = ev[i].im;
+                if (fabs(li) <= 1e-13 * (fabs(lr) > 1.0 ? fabs(lr) : 1.0) && fabs(lr) > best) {
+                    best = fabs(lr);
+                    for (j = 0; j < nre; ++j) dbest[j] = S[j] / lr;
+                }
+            }
+        }
+        nrm = best > 0.0 ? 1.0 / best : HUGE_VAL;
+        if (best == 0.0) for (i = 0; i < nre; ++i) dbest[i] = 0.0;
+        st = lb_real_search(&nrm, dbest, c.Mrr, nre, hi > 0.0 ? 1e4 / hi : 1.0, ar);
+        if (st) FAIL(st);
+        if (nrm < HUGE_VAL && 1.0 / nrm > best) best = 1.0 / nrm;
+        if (best > 0.0)
+            for (i = 0; i < nre; ++i) {
+                Dl[ci[i] + ri[i] * nc].re = dbest[i];
+                Dl[ci[i] + ri[i] * nc].im = 0.0;
+            }
+        *lb = best;
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+
+    /* candidate: complex part alone (real Delta = 0) */
+    {
+        double l0;
+        for (i = 0; i < c.cs.nc; ++i) { a[i].re = 1.0; a[i].im = 0.0; }
+        st = zsvd(c.sv, c.u, c.v, c.cs.nr, c.cs.nc, c.Mcc, c.cs.nr, ar);
+        if (st) FAIL(st);
+        if (c.sv[0] > 0.0) for (i = 0; i < c.cs.nc; ++i) a[i] = c.v[i];
+        st = power_lb(&l0, a, c.Mcc, c.cs.nr, c.cs.nc, &c.bp, 300, ar);
+        if (st) FAIL(st);
+        if (l0 > best) {
+            best = l0;
+            cand = 1;
+            for (i = 0; i < c.cs.nc; ++i) abest[i] = a[i];
+        }
+    }
+    /* sign patterns */
+    for (pat = 0; pat < npat; ++pat) {
+        for (i = 0; i < nre; ++i) S[i] = ((pat >> i) & 1) ? -1.0 : 1.0;
+        st = mix_cross(&c, &sf, a, S, hi, best > 0.0 ? best : hi * 1e-3, 24, 1);
+        if (st) FAIL(st);
+        if (sf > best) {
+            best = sf;
+            sbest = sf;
+            cand = 2;
+            for (i = 0; i < nre; ++i) xb[i] = S[i];
+            for (i = 0; i < c.cs.nc; ++i) abest[i] = a[i];
+        }
+    }
+    /* coordinate search: one x_i at a time inside [-1, 1] */
+    if (cand > 0 && nre <= 16) {
+        if (cand == 1) for (i = 0; i < nre; ++i) xb[i] = 0.0;
+        for (sweep = 0; sweep < 4; ++sweep) {
+            int improved = 0;
+            for (k = 0; k < nre; ++k) {
+                double cen = 0.0, wid = 1.0;
+                for (lev = 0; lev < 3; ++lev) {
+                    double bestv = xb[k];
+                    for (z = -10; z <= 10; ++z) {
+                        /* |x_i| <= 1: sigma(X/s) <= 1/s, the complex part
+                         * may carry the norm alone */
+                        double v = cen + wid * (double)z / 10.0;
+                        if (v < -1.0 || v > 1.0 || v == xb[k]) continue;
+                        for (i = 0; i < nre; ++i) xt[i] = xb[i];
+                        xt[k] = v;
+                        for (i = 0; i < c.cs.nc; ++i) a[i] = abest[i];
+                        st = mix_cross(&c, &sf, a, xt, hi, best * (1.0 + 1e-12), 6, 0);
+                        if (st) FAIL(st);
+                        if (sf > best) {
+                            best = sf;
+                            sbest = sf;
+                            cand = 2;
+                            for (i = 0; i < nre; ++i) xb[i] = xt[i];
+                            for (i = 0; i < c.cs.nc; ++i) abest[i] = a[i];
+                            bestv = xb[k];
+                            improved = 1;
+                        }
+                    }
+                    cen = bestv;
+                    wid /= 10.0;
+                }
+            }
+            if (!improved) break;
+        }
+    }
+
+    /* certifying Delta */
+    if (cand == 2) {
+        st = mix_F(&c, xb, 1.0 / sbest);
+        if (st == CTRL_E_SINGULAR) {
+            for (i = 0; i < c.cs.nr * c.cs.nc; ++i) { c.Fm[i].re = 0.0; c.Fm[i].im = 0.0; }
+        } else if (st) {
+            FAIL(st);
+        }
+        for (i = 0; i < nre; ++i) {
+            Dl[ci[i] + ri[i] * nc].re = xb[i] / sbest;
+            Dl[ci[i] + ri[i] * nc].im = 0.0;
+        }
+        if (st == CTRL_E_SINGULAR) {
+            for (i = 0; i < c.cs.nc * c.cs.nr; ++i) { Dc[i].re = 0.0; Dc[i].im = 0.0; }
+        } else {
+            delta_of(Dc, c.Fm, c.cs.nr, c.cs.nc, &c.bp, abest, bv);
+        }
+    } else if (cand == 1) {
+        delta_of(Dc, c.Mcc, c.cs.nr, c.cs.nc, &c.bp, abest, bv);
+    }
+    if (cand > 0) {
+        for (j = 0; j < c.cs.nr; ++j)
+            for (i = 0; i < c.cs.nc; ++i)
+                Dl[c.cs.cmap[i] + c.cs.rmap[j] * nc] = Dc[i + j * c.cs.nc];
+        st = refine_shapes(&best, Dl, M, b, ar);
+        if (st) FAIL(st);
+    }
+    *lb = best;
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* ======================================================================
+ * mussv
+ * ==================================================================== */
+int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt,
+               ctrl_muwarm *warm, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int nr, nc, nb, N = 0, i, j, k, p, q, *s, *po, *it, *offp;
+    double ub = 0.0, lb = 0.0, b0, *Dz, *Gz, *dm, *gm, *dab, scale, *X;
+    cx *Z, *Ms, *Dl, *a, *bv;
+    int st, allzero = 1;
+
+    if (!info || !M || !b) return CTRL_E_ARG;
+    nr = b->nr;
+    nc = b->nc;
+    nb = b->nblk;
+    for (i = 0; i < nr * nc; ++i)
+        if (M[i].re != 0.0 || M[i].im != 0.0) { allzero = 0; break; }
+    if (!(nr > 0 && nc > 0) || allzero) {
+        info->bnds[0] = info->bnds[1] = 0.0;
+        for (i = 0; i < b->nd; ++i) info->dvec[i] = 1.0;
+        for (i = 0; i < b->ng; ++i) info->gvec[i] = 0.0;
+        for (i = 0; i < b->np; ++i) { info->pvec[i].re = 0.0; info->pvec[i].im = 0.0; }
+        for (i = 0; i < nb; ++i) info->sens[i] = nb == 1 ? 1.0 : 0.0;
+        return CTRL_OK;
+    }
+    for (i = 0; i < nr * nc; ++i)
+        if (!(fabs(M[i].re) <= DBL_MAX) || !(fabs(M[i].im) <= DBL_MAX)) return CTRL_E_ARG;
+
+    s = ctrl_arena_ints(ar, nb);
+    po = ctrl_arena_ints(ar, nb + 1);
+    it = ctrl_arena_ints(ar, nb);
+    if (!s || !po || !it) FAIL(CTRL_E_NOMEM);
+    for (i = 0; i < nb; ++i) {
+        s[i] = b->r[i] > b->c[i] ? b->r[i] : b->c[i];
+        po[i] = N;
+        N += s[i];
+        it[i] = b->kind[i] == CTRL_MU_REAL ? 1 : 2;
+    }
+    po[nb] = N;
+    offp = po;
+    Z = ctrl_arena_cplx(ar, N * N);
+    Dz = ctrl_arena_doubles(ar, N);
+    Gz = ctrl_arena_doubles(ar, N);
+    dab = ctrl_arena_doubles(ar, nb);
+    dm = ctrl_arena_doubles(ar, nb);
+    gm = ctrl_arena_doubles(ar, nb);
+    X = ctrl_arena_doubles(ar, 2 * nb + 1);
+    if (!Z || !Dz || !Gz || !dab || !dm || !gm || !X) FAIL(CTRL_E_NOMEM);
+    for (i = 0; i < N * N; ++i) { Z[i].re = 0.0; Z[i].im = 0.0; }
+    for (j = 0; j < nb; ++j)
+        for (i = 0; i < nb; ++i)
+            for (q = 0; q < b->r[j]; ++q)
+                for (p = 0; p < b->c[i]; ++p)
+                    Z[po[i] + p + (po[j] + q) * N] = M[b->ro[i] + p + (b->co[j] + q) * nr];
+
+    /* upper bound */
+    if (opt & CTRL_MU_OPT_FAST) {
+        st = osborne(dab, N, Z, nb, offp, ar);
+        if (st) FAIL(st);
+        st = scaled_smax(&ub, NULL, NULL, N, Z, nb, offp, dab, ar);
+        if (st) FAIL(st);
+        for (i = 0; i < N; ++i) Gz[i] = 0.0;
+        for (i = 0; i < nb; ++i) for (p = po[i]; p < po[i + 1]; ++p) Dz[p] = dab[i];
+    } else {
+        st = ab13md(&ub, Dz, Gz, X, 0, N, Z, nb, s, it, 0.0, ar);
+        if (st) FAIL(st);
+        if (b->nreal > 0) {
+            /* AB13MD keeps the D ratios and G in a box around its starting
+             * scaling: restart from the result while the bound improves */
+            double *Dz2 = ctrl_arena_doubles(ar, N), *Gz2 = ctrl_arena_doubles(ar, N);
+            double *X2 = ctrl_arena_doubles(ar, 2 * nb + 1), ub2;
+            int rep;
+            if (!Dz2 || !Gz2 || !X2) FAIL(CTRL_E_NOMEM);
+            for (rep = 0; rep < 8; ++rep) {
+                for (i = 0; i < 2 * nb + 1; ++i) X2[i] = X[i];
+                st = ab13md(&ub2, Dz2, Gz2, X2, 1, N, Z, nb, s, it, 0.0, ar);
+                if (st) FAIL(st);
+                if (!(ub2 < ub * (1.0 - 1e-10))) break;
+                ub = ub2;
+                for (i = 0; i < N; ++i) { Dz[i] = Dz2[i]; Gz[i] = Gz2[i]; }
+                for (i = 0; i < 2 * nb + 1; ++i) X[i] = X2[i];
+            }
+        }
+        for (i = 0; i < nb; ++i) dab[i] = Dz[po[i]];
+        if (b->nreal == 0) {
+            st = polish_complex(&ub, dab, N, Z, nb, offp, ar);
+            if (st) FAIL(st);
+            for (i = 0; i < N; ++i) Gz[i] = 0.0;
+        }
+    }
+    b0 = ub * (1.0 + MU_UB_INFLATE);
+
+    /* MATLAB D and G */
+    for (i = 0; i < nb; ++i) {
+        double g = 0.0, d = dab[i];
+        if (b->kind[i] == CTRL_MU_REAL && b0 > 0.0) g = Gz[po[i]] / (b0 * d * d);
+        gm[i] = g;
+        dm[i] = d * pow(1.0 + g * g, 0.25);
+    }
+    scale = 1.0 / dm[b->perm[0]];
+    for (k = 0; k < nb; ++k) info->dvec[k] = dm[b->perm[k]] * scale;
+    for (k = 0; k < b->nreal; ++k) info->gvec[k] = gm[b->perm[k]];
+
+    /* sens */
+    Ms = ctrl_arena_cplx(ar, nr * nc);
+    if (!Ms) FAIL(CTRL_E_NOMEM);
+    for (j = 0; j < nb; ++j)
+        for (i = 0; i < nb; ++i) {
+            double f = dm[i] / dm[j];
+            for (q = 0; q < b->r[j]; ++q)
+                for (p = 0; p < b->c[i]; ++p) {
+                    const cx m_ = M[b->ro[i] + p + (b->co[j] + q) * nr];
+                    Ms[b->ro[i] + p + (b->co[j] + q) * nr].re = f * m_.re;
+                    Ms[b->ro[i] + p + (b->co[j] + q) * nr].im = f * m_.im;
+                }
+        }
+    if (nb == 1) {
+        info->sens[0] = 1.0;
+    } else {
+        cx *T = ctrl_arena_cplx(ar, nr * nc);
+        if (!T) FAIL(CTRL_E_NOMEM);
+        for (i = 0; i < nb; ++i) {
+            double s1, s2;
+            ctrl_int cols = 0, rows = 0;
+            /* Ms(rows_i, other columns) */
+            for (j = 0; j < nb; ++j) {
+                if (j == i) continue;
+                for (q = 0; q < b->r[j]; ++q, ++cols)
+                    for (p = 0; p < b->c[i]; ++p)
+                        T[p + cols * b->c[i]] = Ms[b->ro[i] + p + (b->co[j] + q) * nr];
+            }
+            st = zsmax(&s1, b->c[i], cols, T, b->c[i], ar);
+            if (st) FAIL(st);
+            /* Ms(other rows, columns_i) */
+            for (j = 0; j < nb; ++j) {
+                if (j == i) continue;
+                rows += b->c[j];
+            }
+            {
+                ctrl_int r0 = 0;
+                for (j = 0; j < nb; ++j) {
+                    if (j == i) continue;
+                    for (p = 0; p < b->c[j]; ++p, ++r0)
+                        for (q = 0; q < b->r[i]; ++q)
+                            T[r0 + q * rows] = Ms[b->ro[j] + p + (b->co[i] + q) * nr];
+                }
+            }
+            st = zsmax(&s2, rows, b->r[i], T, rows, ar);
+            if (st) FAIL(st);
+            info->sens[i] = s1 + s2;
+        }
+    }
+
+    /* lower bound and Delta */
+    Dl = ctrl_arena_cplx(ar, nc * nr);
+    a = ctrl_arena_cplx(ar, nc);
+    bv = ctrl_arena_cplx(ar, nr);
+    if (!Dl || !a || !bv) FAIL(CTRL_E_NOMEM);
+    if (b->nreal == 0) {
+        bpart bp;
+        ctrl_int *ro = ctrl_arena_ints(ar, nb), *rn = ctrl_arena_ints(ar, nb);
+        ctrl_int *co = ctrl_arena_ints(ar, nb), *cn = ctrl_arena_ints(ar, nb);
+        if (!ro || !rn || !co || !cn) FAIL(CTRL_E_NOMEM);
+        for (i = 0; i < nb; ++i) { ro[i] = b->ro[i]; rn[i] = b->c[i]; co[i] = b->co[i]; cn[i] = b->r[i]; }
+        bp.nb = nb; bp.ro = ro; bp.rn = rn; bp.co = co; bp.cn = cn;
+        {
+            /* start: the scaled matrix's singular vector a = DR^-1 v (and,
+             * in a sweep, the previous frequency's vector: the better wins) */
+            cx *u = ctrl_arena_cplx(ar, nr), *v = ctrl_arena_cplx(ar, nc);
+            double *sv = ctrl_arena_doubles(ar, nr + nc);
+            int maxit = (opt & CTRL_MU_OPT_UPPER) ? 0 : 500;
+            if (!u || !v || !sv) FAIL(CTRL_E_NOMEM);
+            st = zsvd(sv, u, v, nr, nc, Ms, nr, ar);
+            if (st) FAIL(st);
+            for (j = 0; j < nb; ++j)
+                for (q = 0; q < b->r[j]; ++q) {
+                    a[b->co[j] + q].re = v[b->co[j] + q].re / dm[j];
+                    a[b->co[j] + q].im = v[b->co[j] + q].im / dm[j];
+                }
+            st = power_lb(&lb, a, M, nr, nc, &bp, maxit, ar);
+            if (st) FAIL(st);
+            if (warm && warm->have && warm->a && maxit > 0) {
+                double lw;
+                for (i = 0; i < nc; ++i) v[i] = warm->a[i];
+                st = power_lb(&lw, v, M, nr, nc, &bp, maxit, ar);
+                if (st) FAIL(st);
+                if (lw > lb) {
+                    lb = lw;
+                    for (i = 0; i < nc; ++i) a[i] = v[i];
+                }
+            }
+        }
+        if (warm && warm->a) {
+            for (i = 0; i < nc; ++i) warm->a[i] = a[i];
+            warm->have = 1;
+        }
+        if (lb > 0.0) delta_of(Dl, M, nr, nc, &bp, a, bv);
+        else for (i = 0; i < nc * nr; ++i) { Dl[i].re = 0.0; Dl[i].im = 0.0; }
+    } else {
+        st = lb_mixed(&lb, Dl, M, b, ub * (1.0 + 1e-9), ar);
+        if (st) FAIL(st);
+    }
+    if (lb > ub) ub = lb;   /* cannot happen beyond rounding */
+    info->bnds[0] = ub * (1.0 + MU_UB_INFLATE);
+    info->bnds[1] = lb;
+
+    /* pvec (stored order; full blocks column-major) */
+    for (k = 0; k < nb; ++k) {
+        ctrl_int blk_ = b->perm[k], o = b->poff[k];
+        if (b->kind[blk_] == CTRL_MU_FULL) {
+            for (q = 0; q < b->c[blk_]; ++q)
+                for (p = 0; p < b->r[blk_]; ++p)
+                    info->pvec[o + p + q * b->r[blk_]] = Dl[b->co[blk_] + p + (b->ro[blk_] + q) * nc];
+        } else {
+            info->pvec[o] = Dl[b->co[blk_] + b->ro[blk_] * nc];
+        }
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* ======================================================================
+ * mussv over a stack of matrices (frequency responses)
+ * ==================================================================== */
+int ctrl_mussv_pages(double *bnds, double *dvec, double *gvec, ctrl_cplx *pvec, double *sens,
+                     const ctrl_cplx *M, ctrl_int npage, const ctrl_mublk *b, unsigned opt,
+                     ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int k, nm = b->nr * b->nc;
+    ctrl_muinfo mi;
+    ctrl_muwarm warm;
+    int st;
+    warm.a = ctrl_arena_cplx(ar, b->nc + 1);
+    warm.have = 0;
+    if (!warm.a) return CTRL_E_NOMEM;
+    for (k = 0; k < npage; ++k) {
+        mi.dvec = dvec + k * b->nd;
+        mi.gvec = gvec + k * b->ng;
+        mi.pvec = pvec + k * b->np;
+        mi.sens = sens + k * b->nblk;
+        st = ctrl_mussv(&mi, M + k * nm, b, opt, &warm, ar);
+        if (st) FAIL(st);
+        bnds[2 * k] = mi.bnds[0];
+        bnds[2 * k + 1] = mi.bnds[1];
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* ======================================================================
+ * mussvextract (one frequency)
+ * ==================================================================== */
+int ctrl_mussvextract(cx *VDelta, double *DL, double *DR, double *GL, double *GM, double *GR,
+                      double *Dr, double *Dc, double *Grc, double *Gcr, const ctrl_mublk *b,
+                      double bnd1, const double *dvec, const double *gvec, const cx *pvec)
+{
+    ctrl_int nr, nc, k, i, p, q;
+    if (!b || !dvec || !pvec || (b->ng > 0 && !gvec)) return CTRL_E_ARG;
+    nr = b->nr;
+    nc = b->nc;
+    if (VDelta) for (i = 0; i < nc * nr; ++i) { VDelta[i].re = 0.0; VDelta[i].im = 0.0; }
+#define ZERO_(X, n) do { if (X) for (i = 0; i < (n); ++i) (X)[i] = 0.0; } while (0)
+    ZERO_(DL, nr * nr); ZERO_(DR, nc * nc); ZERO_(GL, nr * nr); ZERO_(GM, nr * nc);
+    ZERO_(GR, nc * nc); ZERO_(Dr, nr * nr); ZERO_(Dc, nc * nc); ZERO_(Grc, nr * nc);
+    ZERO_(Gcr, nc * nr);
+#undef ZERO_
+    for (k = 0; k < b->nblk; ++k) {
+        ctrl_int j = b->perm[k], o = b->poff[k];
+        double d = dvec[k], g = k < b->nreal ? gvec[k] : 0.0;
+        double w = 1.0 / sqrt(1.0 + g * g), d2 = d * d * w;
+        if (VDelta) {
+            if (b->kind[j] == CTRL_MU_FULL) {
+                for (q = 0; q < b->c[j]; ++q)
+                    for (p = 0; p < b->r[j]; ++p)
+                        VDelta[b->co[j] + p + (b->ro[j] + q) * nc] = pvec[o + p + q * b->r[j]];
+            } else {
+                VDelta[b->co[j] + b->ro[j] * nc] = pvec[o];
+            }
+        }
+        for (p = 0; p < b->c[j]; ++p) {
+            ctrl_int r = b->ro[j] + p;
+            if (DL) DL[r + r * nr] = d;
+            if (Dr) Dr[r + r * nr] = d2;
+            if (GL) GL[r + r * nr] = g;
+        }
+        for (q = 0; q < b->r[j]; ++q) {
+            ctrl_int cI = b->co[j] + q;
+            if (DR) DR[cI + cI * nc] = d;
+            if (Dc) Dc[cI + cI * nc] = d2;
+            if (GR) GR[cI + cI * nc] = g;
+        }
+        if (b->kind[j] == CTRL_MU_REAL) {
+            ctrl_int r = b->ro[j], cI = b->co[j];
+            if (GM) GM[r + cI * nr] = g;
+            if (Grc) Grc[r + cI * nr] = bnd1 * d2 * g;
+            if (Gcr) Gcr[cI + r * nc] = bnd1 * d2 * g;
+        }
+    }
+    return CTRL_OK;
+}

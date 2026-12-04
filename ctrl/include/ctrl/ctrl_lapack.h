@@ -212,6 +212,16 @@ void CTRL_F77(zgesvd)(const char *jobu, const char *jobvt, const ctrl_lint *m,
                       void *work, const ctrl_lint *lwork, double *rwork,
                       ctrl_lint *info CTRL_SL_DECL2);
 
+/* ---- Faz0b robust (mussv): Hermitian and general complex eigenvalues ---- */
+void CTRL_F77(zheev)(const char *jobz, const char *uplo, const ctrl_lint *n, void *a,
+                     const ctrl_lint *lda, double *w, void *work, const ctrl_lint *lwork,
+                     double *rwork, ctrl_lint *info CTRL_SL_DECL2);
+
+void CTRL_F77(zgeev)(const char *jobvl, const char *jobvr, const ctrl_lint *n, void *a,
+                     const ctrl_lint *lda, void *w, void *vl, const ctrl_lint *ldvl,
+                     void *vr, const ctrl_lint *ldvr, void *work, const ctrl_lint *lwork,
+                     double *rwork, ctrl_lint *info CTRL_SL_DECL2);
+
 #ifdef __cplusplus
 }
 #endif
