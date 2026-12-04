@@ -23,19 +23,25 @@
  *     undamped ones included);
  *     step(sys, Tf): dt = Tf/n, n = round(Tf/min(Tf/100, that bound)),
  *     at most 5e4 intervals;
- *   - static models: dt = 0.01 and 50 samples; a defective eigenvector
+ *   - static models: dt = 0.01 and 50 samples (discrete: one time unit,
+ *     2 samples at least); a defective eigenvector
  *     basis (repeated poles): dt = 0.01 (or the bound above if smaller);
  *     only undamped modes: dt = pi/(10 w_max) or 0.01, 5000 steps;
  *   - with undamped modes the horizon is T (5000 steps at most); discrete:
  *     1e5 steps; unstable models (provisional): the time in which the
  *     fastest unstable mode grows by GROWTH (data: 10^25.2 and 10^25.7);
- *   - the horizon of stable models is provisional: the last time any
- *     channel is outside HOR_TOL times its largest error, at least 100
- *     steps (discrete: 20). MATLAB's horizons (round-6 probe) are not a
- *     tolerance on the error; they come in steps of about 11.5 samples.
- *     stepinfo uses a longer horizon (settled to INFO_TOL, at least
- *     INFO_EXT times the step horizon) so that its values do not depend
- *     on the horizon.
+ *   - stable models (measured structure, round 8): the response is
+ *     followed in blocks of 10 samples up to the block kb in which it
+ *     settles; step returns floor(1.15 * 10 kb) steps (at least 100;
+ *     discrete: 20) and stepinfo works on 10 max(ceil(4 kb/3), kb + 5)
+ *     samples. Every lattice length and every stepinfo horizon of the
+ *     data has this form. The settling test is provisional: the last
+ *     sample at which a channel is outside HOR_TOL (0.008) times its
+ *     largest error, HOR_TOL1 (5e-4) when the channel of a continuous model
+ *     has a single real mode with a residue above LONE_REL (0.032) times
+ *     the largest (MATLAB follows first-order responses much longer); this
+ *     reproduces 63 of the 96 measured continuous horizons (80 within one
+ *     block).
  *
  * stepinfo (measured): rise from y(1) to yfinal with linear interpolation
  * (discrete: the first sample at the level); settling: the last sample
@@ -55,9 +61,11 @@
 #define RES_REL   0.12     /* significant mode: residue >= RES_REL * largest */
 #define ZETA_OSC  0.2      /* lightly damped mode (damping below it) bounds dt */
 #define COND_DEF  1e8      /* eigenvector condition above it: defective */
-#define HOR_TOL   0.003    /* provisional horizon tolerance */
-#define INFO_EXT  1.2      /* provisional: stepinfo horizon / step horizon */
-#define INFO_TOL  1e-5     /* stepinfo horizon: settled to INFO_TOL (peak included) */
+#define HOR_TOL   0.008    /* provisional: settling tolerance of the horizon */
+#define HOR_TOL1  5e-4     /* provisional: the same for a lone real mode */
+#define LONE_REL  0.032    /* lone mode: no other residue >= LONE_REL * largest */
+#define HOR_BLK   10       /* the horizon grows in blocks of 10 samples */
+#define HOR_EXT   1.15     /* step horizon: 1.15 times the settling blocks */
 #define GROWTH    1e25     /* provisional: unstable horizon growth */
 #define MAXSTEP_C 5000
 #define MAXINT_TF 50000.0  /* step(sys, Tf): at most 5e4 intervals */
@@ -248,13 +256,16 @@ static int modes(ctrl_cplx *ev, double *res, double *cond, const ctrl_ss *e, ctr
  *           (damping ratio below ZETA_OSC, undamped ones included; 0 if
  *           none);
  *   *sunst  largest Re of an unstable mode;
- *   *undamped, *unstable, *defective.
+ *   *undamped, *unstable, *defective;
+ *   lone[ch] 1 if channel ch has a single real mode whose residue is at
+ *           least LONE_REL times the largest one (no defective basis).
  * A mode is significant if in some channel its residue is at least
  * RES_REL times the largest residue of the stable modes of that channel
  * (of all modes that are not undamped when the channel has no stable
  * mode; undamped modes are compared with all modes of the channel). */
 static int estimates(double *T, double *sfast, double *wosc, double *sunst, int *undamped,
-                     int *unstable, int *defective, const ctrl_ss *e, ctrl_arena *ar)
+                     int *unstable, int *defective, char *lone, const ctrl_ss *e,
+                     ctrl_arena *ar)
 {
     ctrl_int n = e->nx, nch = e->ny * e->nu, i, ch;
     ctrl_cplx *ev;
@@ -311,6 +322,15 @@ static int estimates(double *T, double *sfast, double *wosc, double *sunst, int 
             if (ref > 0.0 && r >= RES_REL * ref) sig[i] = 1;
         }
     }
+    for (ch = 0; ch < nch; ++ch) {
+        ctrl_int cnt = 0, real = 1;
+        for (i = 0; i < n; ++i)
+            if (rall[ch] > 0.0 && res[i + n * ch] >= LONE_REL * rall[ch]) {
+                ++cnt;
+                if (ev[i].im != 0.0) real = 0;
+            }
+        lone[ch] = (char)(!*defective && cnt == 1 && real);
+    }
     for (i = 0; i < n; ++i) {
         double sg = fabs(ev[i].re);
         if (!sig[i]) continue;
@@ -325,10 +345,11 @@ static int estimates(double *T, double *sfast, double *wosc, double *sunst, int 
     return CTRL_OK;
 }
 
-/* provisional horizon of a stable model: steps until every channel stays
- * within htol of its largest error (at least nmin, at most nmax) */
-static int settle_steps(ctrl_int *ns, const ctrl_ss *d, const double *yf, double htol,
-                        ctrl_int nmin, ctrl_int nmax, ctrl_arena *ar)
+/* settling of a stable model: *ns = the number of steps after which every
+ * channel ch stays within htol[ch] times its largest error (simulated over
+ * nmax samples) */
+static int settle_steps(ctrl_int *ns, const ctrl_ss *d, const double *yf, const double *htol,
+                        ctrl_int nmax, ctrl_arena *ar)
 {
     ctrl_int p = d->ny, m = d->nu, ch, k, last = 0;
     double *y;
@@ -343,12 +364,11 @@ static int settle_steps(ctrl_int *ns, const ctrl_ss *d, const double *yf, double
         double emax = 0.0, tol;
         for (k = 0; k < nmax; ++k)
             if (fabs(c[k] - yf[ch]) > emax) emax = fabs(c[k] - yf[ch]);
-        tol = htol * emax;
+        tol = htol[ch] * emax;
         for (k = nmax - 1; k > last; --k)
             if (fabs(c[k] - yf[ch]) > tol) { last = k; break; }
     }
-    *ns = last + 1 > nmin ? last + 1 : nmin;
-    if (*ns > nmax - 1) *ns = nmax - 1;
+    *ns = last + 1;
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
 }
@@ -380,12 +400,18 @@ int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s
                      double tfinal, ctrl_arena *ar)
 {
     ctrl_ss e, d;
-    ctrl_int nsteps = 0, nmin, nmax;
-    double T, sfast, sunst, *yf;
+    ctrl_int nset = 0, nmin, nmax, nch, ch, kb, mb;
+    double T, sfast, sunst, *yf, *htol;
+    char *lone;
     int undamped, unstable, defective, st;
     size_t mark = ctrl_arena_mark(ar);
     st = ctrl_ss_explicit(&e, s, ar);
     if (st) FAIL(st);
+    nch = e.ny * e.nu;
+    htol = ctrl_arena_doubles(ar, nch + 1);
+    lone = (char *)ctrl_arena_alloc(ar, (size_t)nch + 1);
+    if (!htol || !lone) FAIL(CTRL_E_NOMEM);
+    for (ch = 0; ch < nch; ++ch) lone[ch] = 0;
     if (e.Ts != 0.0) {
         /* discrete: the sample time */
         double Ts = e.Ts > 0.0 ? e.Ts : 1.0;
@@ -396,7 +422,12 @@ int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s
             *ninfo = *nt;
             FAIL(CTRL_OK);
         }
-        if (e.nx == 0) { *nt = *ninfo = 11; FAIL(CTRL_OK); }
+        if (e.nx == 0) {
+            /* static: one time unit (data: Ts = 0.1 and 1), 2 samples at least */
+            double nr = floor(1.0 / Ts * (1.0 + 4.0 * DBL_EPSILON)) + 1.0;
+            *nt = *ninfo = nr < 2.0 ? 2 : (nr > (double)MAXSTEP_D ? MAXSTEP_D : (ctrl_int)nr);
+            FAIL(CTRL_OK);
+        }
         st = stable_margin(&stable, &e, ar);
         if (st) FAIL(st);
         if (!stable) {
@@ -427,7 +458,8 @@ int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s
             else { *dt = 0.01; *nt = *ninfo = 50; }
             FAIL(CTRL_OK);
         }
-        st = estimates(&T, &sfast, &wosc, &sunst, &undamped, &unstable, &defective, &e, ar);
+        st = estimates(&T, &sfast, &wosc, &sunst, &undamped, &unstable, &defective, lone, &e,
+                       ar);
         if (st) FAIL(st);
         dtf = sfast > 0.0 ? log(100.0) / (50.0 * sfast) : HUGE_VAL;
         dto = wosc > 0.0 ? 3.14159265358979323846 / (10.0 * wosc) : HUGE_VAL;
@@ -472,31 +504,30 @@ int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s
         st = ctrl_ss_c2d(&d, &e, *dt, CTRL_C2D_ZOH, 0.0, ar);
         if (st) FAIL(st);
     }
-    /* stable: provisional horizon from the simulated response */
-    yf = ctrl_arena_doubles(ar, e.ny * e.nu + 1);
+    /* stable: settling in blocks of HOR_BLK samples (tolerance provisional),
+     * step horizon floor(HOR_EXT * HOR_BLK * kb) samples, stepinfo horizon
+     * HOR_BLK * max(ceil(4 kb/3), kb + 5) samples */
+    yf = ctrl_arena_doubles(ar, nch + 1);
     if (!yf) FAIL(CTRL_E_NOMEM);
     st = ctrl_ss_dcgain(yf, &e, ar);
     if (st) FAIL(st);
+    for (ch = 0; ch < nch; ++ch) htol[ch] = lone[ch] ? HOR_TOL1 : HOR_TOL;
     for (;;) {
-        st = settle_steps(&nsteps, &d, yf, HOR_TOL, nmin, nmax, ar);
+        st = settle_steps(&nset, &d, yf, htol, nmax, ar);
         if (st) FAIL(st);
-        if (nsteps < nmax - 1 || nmax >= MAXSTEP_D) break;
+        if (nset < nmax - 1 || nmax >= MAXSTEP_D) break;
         nmax *= 4;
     }
-    *nt = nsteps + 1;
-    /* stepinfo: settled to INFO_TOL, so that the peak and the settling are
-     * inside the horizon (MATLAB's stepinfo horizon is longer than step's) */
-    {
-        ctrl_int ni = 0, nm = nmax;
-        for (;;) {
-            st = settle_steps(&ni, &d, yf, INFO_TOL, nmin, nm, ar);
-            if (st) FAIL(st);
-            if (ni < nm - 1 || nm >= MAXSTEP_D) break;
-            nm *= 4;
-        }
-        if ((double)ni < ceil(INFO_EXT * (double)nsteps)) ni = (ctrl_int)ceil(INFO_EXT * (double)nsteps);
-        *ninfo = ni + 1;
-    }
+    kb = (nset + HOR_BLK - 1) / HOR_BLK;
+    if (kb < 1) kb = 1;
+    while (e.Ts == 0.0 && floor(HOR_EXT * (double)(HOR_BLK * kb)) < (double)nmin) ++kb;
+    *nt = (ctrl_int)floor(HOR_EXT * (double)(HOR_BLK * kb));
+    if (*nt < nmin) *nt = nmin;
+    *nt += 1;
+    mb = (4 * kb + 2) / 3;
+    if (mb < kb + 5) mb = kb + 5;
+    *ninfo = HOR_BLK * mb;
+    if (*ninfo < *nt) *ninfo = *nt;
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
 }
