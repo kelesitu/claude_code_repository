@@ -13,7 +13,7 @@ function s = ip_ref_pack(x, depth, isarg)
 %   the work; without it, uss objects recurse through lftdata's Delta.
 %
 %   s.kind : 'num' | 'char' | 'cell' | 'struct' | 'lti' | 'block' |
-%            'genmat' | 'fh' | 'deep' | 'unknown'
+%            'genmat' | 'frd' | 'fh' | 'deep' | 'unknown'
 %   s.cls  : class(x)
 %
 %   Every property is read inside a try/catch: a property that does not
@@ -71,6 +71,13 @@ switch cls
         s = pack_lti(s, x, depth, isarg);
         s.kind = 'block';
         s = pack_block(s, x, depth);
+    case 'frd'
+        s.kind = 'frd';
+        s = tryset(s, 'size', @() size(x));
+        s = tryset(s, 'Ts', @() x.Ts);
+        s = tryset(s, 'Frequency', @() x.Frequency);
+        s = tryset(s, 'FrequencyUnit', @() x.FrequencyUnit);
+        s = tryset(s, 'ResponseData', @() x.ResponseData);
     case {'genmat', 'umat', 'realp', 'ureal'}
         s.kind = 'genmat';
         s = tryset(s, 'size', @() size(x));

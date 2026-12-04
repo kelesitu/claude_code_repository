@@ -1,6 +1,6 @@
 # Faz0b — Toolbox fonksiyonları: plan ve durum
 
-Kaynak: `docs/faz0b_fonksiyon_listesi.md` (ilk parça, 65 satır). Her fonksiyon için iş akışı aynıdır:
+Kaynak: `docs/faz0b_fonksiyon_listesi.md` (70 satır; 66–70 round 12'de eklendi). Her fonksiyon için iş akışı aynıdır:
 
 1. **Referans:** MATLAB'ın davranışı rastgele sistemlerle sizin makinenizde ölçülür (`ip_ref_run`).
 2. **C:** Algoritma C'de yazılır (SLICOT/LAPACK yöntemleri); Linux'ta bağımsız bir uygulamaya (SciPy) karşı birim testi yapılır.
@@ -17,6 +17,7 @@ Girdi ve çıktı türleri MATLAB'daki gibidir (ör. `getBlockValue` statik `ss`
 | `time` | `step`, `stepinfo` (model ve veri biçimleri) |
 | `disc` | `c2d`, `d2c`, `d2d` (tüm yöntemler ve ön bükme), `pade`, `prescale` |
 | `loop` | `getLoopTransfer`, `getIOTransfer`, `getSensitivity`, `getCompSensitivity`, `getBlockValue`, `setBlockValue`, `getValue`, `setValue` |
+| `robust` | `loopsens`, `mussv`, `mussvextract`, `diskmargin`, `robstab` (round 12; `ultidyn` 1×1 belirsizlikleri, sabit matrisler, `freqresp` dizileri, `frd`) |
 
 Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır. Test kümesi `ss` (SISO, 2×2, 2×3), statik, `tf`, `zpk`, `dss`, `genss`, integratörlü, kararsız, sınırda kararlı, uygun olmayan ve tekrarlı kutuplu modelleri içerir (`matlab/ref/ip_ref_sysset.m`).
 
@@ -56,6 +57,11 @@ Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır.
 | 55 | `gram` | tasarım | **Yazıldı** (`c`, `o`, `cf`, `of`) |
 | 56–57 | `ctrb`, `obsv` | tasarım | **Yazıldı** |
 | 58–65 | `isinf`, `isnan`, `any`, `all`, `min`, `max`, `svd`, `eig` | sayısal | Sayısal dizilerde Faz1 dönüştürücüsünün işi; `eig(sys)` referansla kontrol ediliyor |
+| 66 | `loopsens` | döngü | Referans ölçümü hazır (`ip_ref_run('robust')`: ss/tf/zpk, SISO/MIMO, uss tesis, genss denetleyici); C mevcut bağlantı işlemleriyle (alanlar Si, Ti, Li, So, To, Lo, PSi, CSo, Poles, Stable) |
+| 67 | `mussv` | robust | Referans ölçümü hazır. C planı: üst sınır SLICOT AB13MD'nin C'ye taşınmış hâli (Fan–Tits–Doyle D/G ölçekleri; reel skaler ve tam kompleks bloklar; BSD-3); tekrarlı skaler bloklar AB13MD'de yok, gerekirse eklenecek. Alt sınır güç iterasyonu (Young–Doyle). Sabit matris, `freqresp` 3-B dizisi ve `frd` girdileri |
+| 68 | `mussvextract` | robust | Referans ölçümü hazır; `muinfo` ve çıktıların (VDelta, VSigma, VLmi) yapısı MATLAB'daki gibi olacak |
+| 69 | `diskmargin` | robust | Referans ölçümü hazır; döngü-döngü pay kapalı biçimde, çok döngülü pay `mussv` ile |
+| 70 | `robstab` | robust | Referans ölçümü hazır; uss'nin LFT'si üzerinde frekansa göre `mussv`; `wcu` (en kötü `ultidyn` örneği) ve `info` MATLAB'ın kuruluşundan ölçülecek |
 
 "Yazıldı": C'de var, SciPy/NumPy'ye karşı birim testi geçti (`tests/py/test_analysis.py`, 2609 kontrol); round-5 N4 farkları düzeltildi (aşağıda), tekrar N4 bekleniyor.
 
