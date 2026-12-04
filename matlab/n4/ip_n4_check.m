@@ -184,10 +184,13 @@ det = '';
 inf = '';
 sys = args{1};
 g = args{2};
-if ~isa(sys, 'lti') || isa(sys, 'genss') || isa(sys, 'uss') || ~(g > 0)
+if ~isa(sys, 'lti') || isa(sys, 'uss') || ~(g > 0)
     return;
 end
 [wa, ~, ci] = ctrl_eval('getGainCrossover:2', sys, g, 'all');
+if isa(sys, 'genss')
+    sys = ss(sys);                      % current value, for sigma
+end
 ka = ci.out{1};
 w1 = wa(ka == 1);
 Rs = Rs(:);

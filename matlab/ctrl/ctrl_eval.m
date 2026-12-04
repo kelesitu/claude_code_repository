@@ -38,7 +38,7 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite', 'getPeakGain', ...
     'tzero', 'zero', 'damp', 'setValue', 'getLoopTransfer', 'getIOTransfer', ...
     'getSensitivity', 'getCompSensitivity', 'c2d', 'd2c', 'd2d', 'freqresp', 'step', ...
-    'stepinfo'};
+    'stepinfo', 'getGainCrossover'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -514,7 +514,13 @@ switch op
         if ~(numel(a) == 2 || allsv) || ~isnumeric(a{2}) || ~isscalar(a{2})
             error('ctrl:unsupported', 'getGainCrossover: only getGainCrossover(sys, gain[, ''all''])');
         end
+        if isa(a{1}, 'uss') || isa(a{1}, 'ultidyn')
+            error('ctrl:unsupported', 'getGainCrossover of uncertain models is not supported');
+        end
         [p, reg] = ctrl_pack(a{1}, reg);
+        if islftlike(a{1})
+            p = ctrl_mex('getValue', p);        % genss: current value
+        end
         if allsv
             r = ctrl_mex('gaincross', p, double(a{2}), 1);
             Rs = r{1};

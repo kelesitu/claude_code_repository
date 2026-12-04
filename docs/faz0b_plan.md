@@ -46,7 +46,7 @@ Her kategori sürekli (`Ts = 0`) ve ayrık (`Ts = 0.1`) sistemlerle çalışır.
 | 39–40 | `evalfr`, `dcgain` | frekans | **Yazıldı** |
 | 41 | `bandwidth` | frekans | **Yazıldı**: DC kazancına göre ilk düşüş kesişimi (MATLAB ile 1e-13); SISO değilse `FirstArgSISOModel`; sonsuz DC kazancında NaN, düşüş yoksa Inf; DC kazancı 0 durumu round-6 `probe` ile ölçülüyor |
 | 42 | `getPeakGain` | frekans | **Yazıldı** (tol, `[fmin fmax]` bandı, 2 çıktı); Bruinsma–Steinbuch + tepe cilalama |
-| 43 | `getGainCrossover` | frekans | **Yazıldı**: `getGainCrossover(sys, g)` MATLAB gibi en büyük tekil değerin kesişimleri (MIMO'da da; veriyle doğrulandı), sütun vektörü; tanımlayıcı/uygun olmayan modeller dahil; MATLAB ile 4e-14. **ctrl eki** (satır 43 notu): `[wc, k] = getGainCrossover(sys, g, 'all')` bütün tekil değerlerin kesişimleri, `k` hangi tekil değer (1 = en büyük); N4'te MATLAB `sigma` ile denetlenir |
+| 43 | `getGainCrossover` | frekans | **Yazıldı**: `getGainCrossover(sys, g)` MATLAB gibi en büyük tekil değerin kesişimleri (MIMO'da da; veriyle doğrulandı), sütun vektörü; tanımlayıcı/uygun olmayan modeller ve genss (güncel değer; uss desteklenmiyor) dahil; MATLAB ile 4e-14. **ctrl eki** (satır 43 notu): `[wc, k] = getGainCrossover(sys, g, 'all')` bütün tekil değerlerin kesişimleri, `k` hangi tekil değer (1 = en büyük); N4'te MATLAB `sigma` ile denetlenir |
 | 44 | `norm` | frekans | H2 ve `Inf` (`'inf'`, tol, `[ninf, fpeak]`) **yazıldı**; tanımlayıcı ve uygun olmayan modeller dahil |
 | 45–46 | `db2mag`, `mag2db` | sayısal | **Yazıldı** |
 | 47 | `pole` | kök | **Yazıldı** |

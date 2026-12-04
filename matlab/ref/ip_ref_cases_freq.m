@@ -114,6 +114,18 @@ if Ts ~= 0
 end
 L{end+1} = ip_ref_eval(sprintf('freq/getGainCrossover/mimo_rep/g1.5/%s', tag), ...
     'getGainCrossover', {blkdiag(h, h), 1.5});
+% genss (current value of its tunable gain)
+K = tunableGain('K', 1, 1);
+K.Gain.Value = 3;
+Gs = tf(10, [1 1 4]);
+if Ts ~= 0
+    Gs = c2d(Gs, Ts);
+end
+T = feedback(Gs * K, 1);
+for g = [0.5 1]
+    L{end+1} = ip_ref_eval(sprintf('freq/getGainCrossover/genss_fb/g%g/%s', g, tag), ...
+        'getGainCrossover', {T, g});
+end
 end
 
 % ------------------------------------------------------------------------
