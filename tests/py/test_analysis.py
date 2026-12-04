@@ -1096,9 +1096,30 @@ def fg_offsets(z):
     za = max(abs(z), 0.005)
     a = 0.7 * np.sqrt(za) / 15; q = 1 + (1 - 0.7 * np.sqrt(za)) / (0.30103 * 15)
     off, acc, inc = [], 0.0, a
-    while acc + inc <= 0.325:
+    while acc + inc <= 0.3257:
         acc += inc; off.append(acc); inc *= q
     return off
+
+
+def fg_gap_cut(lw):
+    """log10 of the largest mode before the first gap of 4 decades or more"""
+    lw = sorted(lw)
+    for a, b in zip(lw, lw[1:]):
+        if b - a >= 4.0 - 1e-12:
+            return a
+    return np.inf
+
+
+def fg_gap_window(pts, lw, lo, hi):
+    """a gap of more than 3.5 decades: base points within 0.3257 of
+    lower + 1.75 go, lower + 1.75 +- 0.25 come"""
+    lw = sorted(lw)
+    for a, b in zip(lw, lw[1:]):
+        if b - a > 3.5 + 1e-12:
+            c = a + 1.75
+            pts = [(x, k) for x, k in pts if k != 0 or not abs(x - c) <= 0.3257 + 1e-12]
+            pts += [(x, 2) for x in (c - 0.25, c + 0.25) if lo - 1e-12 <= x <= hi + 1e-12]
+    return pts
 
 
 def fgrid_rule(roots, xw=(), focus=None):
@@ -1116,14 +1137,19 @@ def fgrid_rule(roots, xw=(), focus=None):
     nb = int(np.ceil(15 * (L1 - L0)))
     base = np.linspace(L0, L1, nb)
     lo, hi = np.inf, -np.inf
+    lw = [np.log10(m[0]) for m in md]
+    cut = fg_gap_cut(lw) if len(md) > 1 else np.inf
     if focus is not None:
         lo, hi = focus
     else:
         for wn, z, c in md:
+            if np.log10(wn) > cut + 1e-12:
+                continue
             u = (np.sqrt(z * z + T * T) - abs(z)) / T if c else T
             lo = min(lo, np.log10(wn * u)); hi = max(hi, np.log10(wn / u))
     lo, hi = np.floor(lo + 1e-12), np.ceil(hi - 1e-12)
     pts = [(x, 0) for x in base if lo - 1e-12 <= x <= hi + 1e-12]
+    pts = fg_gap_window(pts, lw, lo, hi)
     res = [(np.log10(wn * np.sqrt(1 - 2 * z * z)), z) for wn, z, c in md if c and abs(z) < 0.5 - 1e-15]
     for i, (p, z) in enumerate(res):
         off = fg_offsets(z)
@@ -1222,9 +1248,9 @@ def fgrid_rule2(roots, Ts=0.0, rng=None):
 
     def offs(z):
         if rng is not None and N > 15:
-            o15 = fg_steps(z, 15, 0.325)
+            o15 = fg_steps(z, 15, 0.3257)
             return fg_steps(z, N, o15[-1] * (1 + 1e-12)) if o15 else []
-        return fg_steps(z, N, 0.325)
+        return fg_steps(z, N, 0.3257)
     res = [(min(np.log10(wr), lwN), z) for wn, z, wr, c in md if wr > 0]
     for i, (p, z) in enumerate(res):
         off = offs(z)
@@ -1276,7 +1302,7 @@ def ffocus_rule(z, p, tol=0.0548):
     for r in p:
         fl /= 1 - s / r; fh /= 1 - r / s
     m = np.abs(np.r_[z, p])
-    lo = np.log10(m.min()) - 0.5; hi = np.log10(m.max()) + 0.5
+    lo = np.log10(m.min()) - 1e-9; hi = np.log10(m.max()) + 1e-9
     i = np.nonzero(np.abs(fl - 1) > tol)[0]; j = np.nonzero(np.abs(fh - 1) > tol)[0]
     if i.size:
         lo = min(lo, np.log10(w[i[0]]))
@@ -1298,6 +1324,9 @@ def check_fgrid(lib, rng, fails):
         list(np.roots([1, 0.5, 1])) + list(np.roots([1, 4, 400])),
         list(np.roots([1, 0.1, 1])) + list(np.roots([1, 0.48, 1.44])),   # close resonances
         list(np.roots([1, 0.4, 1])) + list(np.roots([1, 0.15, 2.25])) + list(np.roots([1, 0.2, 4])),
+        [-1.0 + 0j, -1e4 + 0j],                             # far pole: gap window and cut
+        [-1.0 + 0j, -100.99 + 0j, -1e6 + 0j],               # gap of 3.996 decades: window only
+        [-1.0 + 0j, -5000.5 + 0j, -1e4 + 0j],
     ]
     for k in range(6):
         nr = int(rng.integers(1, 6))

@@ -1,6 +1,7 @@
 /* ctrl_fgrid.c - MATLAB's automatic frequency grid: freqresp(sys), sigma(sys)
  * and sigma(sys, {wmin, wmax}) (measured: round-5 freq/freqresp_auto and
- * freq/sigma_auto, round-6 probe/freqgrid, round-7 probe2/freqgrid).
+ * freq/sigma_auto, round-6 probe/freqgrid, round-7 probe2/freqgrid,
+ * round-8 probe3/cfreq and probe3/dfreq).
  *
  * Dynamics: sigma of an ss model uses its poles and invariant zeros;
  * sigma of tf/zpk and freqresp of any model the zeros and poles of every
@@ -16,22 +17,28 @@
  *   focus    tf/zpk models: for every I/O pair G (gain aside) the band
  *            from the first frequency where |G(jw)/Glf(jw) - 1| > 0.0548
  *            to the last where |G(jw)/Ghf(jw) - 1| > 0.0548 (Glf, Ghf: the
- *            low- and high-frequency asymptotes c (jw)^k), widened to
- *            rmin/sqrt(10) ... rmax sqrt(10) (rmin, rmax: the smallest and
- *            largest root); ss models: each mode covers the band where
+ *            low- and high-frequency asymptotes c (jw)^k), and at least
+ *            from the power of 10 strictly below the smallest root to the
+ *            one strictly above the largest; ss models: each mode covers
+ *            the band where
  *            the phase of its factor is more than 3 degrees (T = tan 3 deg)
  *            from both asymptotes: real wn T ... wn / T, complex pair
  *            wn u ... wn / u with u = (sqrt(zeta^2 + T^2) - |zeta|) / T.
  *            The hull of the bands is rounded out to powers of 10, base
  *            points outside it are dropped and every power of 10 inside
- *            it is added
+ *            it is added. Roots (modes) beyond the first gap of 4 decades
+ *            or more between consecutive natural frequencies leave the
+ *            focus (the base grid keeps them)
+ *   gap      a gap of more than 3.5 decades between consecutive modes
+ *            (lower one w1): the base points within 0.3257 decades of
+ *            w1*10^1.75 go, w1*10^1.5 and w1*10^2 come
  *   resonance (complex mode with |zeta| < 0.5): the peak frequency wr =
  *            wn sqrt(1 - 2 zeta^2) (discrete: the peak of 1/|(z - r)(z -
  *            r')| on the unit circle, acos((1 + |r|^2)/(2|r|) cos(angle
  *            r))/Ts) and wr*10^(+-d_k), d_k = sum of increments a q^(i-1),
  *            a = 0.7 sqrt(|zeta|)/N, q = 1 + (1 - 0.7 sqrt(|zeta|))/
  *            (0.30103 N) (N = 15 points per decade; |zeta| at least 0.005),
- *            as long as d_k <= 0.325 (denser range grids: as long as d_k
+ *            as long as d_k <= 0.3257 (denser range grids: as long as d_k
  *            stays within the last offset for N = 15); base points
  *            within d_max of wr are dropped; a point wr*10^(+-d_k) of one resonance is dropped
  *            where another resonance (centre wr2) is denser: the step
@@ -56,19 +63,22 @@
  * models too; without a focus: the low end of the mode bands), at most
  * the power of 10 below wN/100, to the power of 10 above sqrt(10) wmax, or
  * to wN when that one is within a decade of wN (the points above it go);
- * resonance points with this N as long as d_k <= 0.325, none above wN; wN
+ * resonance points with this N as long as d_k <= 0.3257, none above wN; wN
  * itself stays.
  * Models without modes (static, integrator, delay) are provisional.
  *
- * Provisional: the 0.0548 threshold (round 7 fixes it to 0.0542 ...
- * 0.0554), the sqrt(10) widening around a pole-zero pair that nearly
- * cancels (round 7 fixes it to 1 ... 5), the 0.99 factor (0.989 ... 0.991),
- * a fast mode of small weight four or more decades away (two_far,
- * far_p10000: MATLAB ignores it and ends the base grid half a decade below
- * the last power of 10), discrete models without modes, with an
- * integrator or with a real pole at -0.5 (MATLAB's base grid starts at
- * 0.1 rad/s there) and one discrete ss model (ss1: MATLAB's focus starts a
- * decade higher and keeps wN/2 inside a resonance). */
+ * The data fix the constants to: 0.0548 in 0.0542 ... 0.0554, 0.99 in
+ * 0.989 ... 0.991, 0.3257 in [0.32536, 0.32612), the root margin in
+ * (0, 0.26] decades, the gap thresholds in (3.477, 3.699] and (3.996, 4]
+ * decades.
+ * Provisional: discrete models without modes (static, integrator, delay:
+ * MATLAB gives a few powers of 10 there), discrete models whose only mode
+ * lies beyond the Nyquist frequency (a lone real pole in -0.6 ... 0:
+ * MATLAB's base starts at 0.1 rad/s with 20 points per decade), an
+ * integrator next to a slow discrete mode (MATLAB's base starts about
+ * 0.11 decades lower), the gap rules for discrete models, and one discrete
+ * ss model (ss1: MATLAB's focus starts a decade higher and keeps wN/2
+ * inside a resonance). */
 #include <math.h>
 #include <float.h>
 #include <stdlib.h>
@@ -84,12 +94,17 @@
 #define FG_PHTOL    (3.14159265358979323846 / 60.0)  /* focus: 3 degrees of phase */
 #define FG_ZETA_RES 0.5    /* resonance refinement below this damping */
 #define FG_ZETA_MIN 0.005  /* damping floor of the refinement points */
-#define FG_RES_HALF 0.325  /* half width of the refinement (decades) */
+#define FG_RES_HALF 0.3257 /* half width of the refinement (decades) */
 #define FG_MINPTS   40.0   /* range grids (points, at most per decade), static model */
 #define FG_LTOL     1e-12  /* equal frequencies (log10) */
 #define FG_MERGE    0.0    /* grid points merged (log10): only equal ones */
 #define FG_DEVTOL   0.0548 /* focus of tf/zpk: deviation from the asymptotes */
-#define FG_ROOTW    0.5    /* focus of tf/zpk: decades around every root */
+#define FG_DHI      0.5    /* discrete focus: to the decade above sqrt(10) wmax */
+#define FG_ROOTW    1e-9   /* focus of tf/zpk: the decades strictly beyond the roots */
+#define FG_GAPWIN   3.5    /* a gap of more than this (decades) between modes ... */
+#define FG_GAPC     1.75   /* ... gets a sparse window this far above its lower mode */
+#define FG_GAPPT    0.25   /* ... with points this far from its centre */
+#define FG_GAPCUT   4.0    /* modes beyond a gap of this many decades leave the focus */
 #define FG_DENSER   0.99   /* refinement point dropped for a denser resonance */
 #define FG_SQRTEPS  1.4901161193847656e-08  /* sqrt(eps) */
 
@@ -147,6 +162,18 @@ static ctrl_int ref_offsets(double *d, double zeta, double N, int range)
     return ref_steps(d, zeta, N, last[m - 1] * (1.0 + 1e-12));
 }
 
+/* the modes beyond the first gap of FG_GAPCUT decades or more between
+ * consecutive natural frequencies (log10 in lw, any order) leave the focus:
+ * returns the log10 of the largest frequency kept (HUGE_VAL: all kept) */
+static double gap_cut(double *lw, ctrl_int n)
+{
+    ctrl_int i;
+    qsort(lw, (size_t)n, sizeof(double), dcmp);
+    for (i = 0; i + 1 < n; ++i)
+        if (lw[i + 1] - lw[i] >= FG_GAPCUT - FG_LTOL) return lw[i];
+    return HUGE_VAL;
+}
+
 /* log10 of the resonance frequency of mode md (clipped to the Nyquist
  * frequency); 0 if the mode has no refinement points */
 static int res_centre(double *p, const fg_mode *md, int disc, double lwN)
@@ -165,7 +192,8 @@ int ctrl_freqgrid(double **wout, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, 
     int disc = Ts != 0.0;
     double ts = Ts > 0.0 ? Ts : 1.0, wN = disc ? 3.14159265358979323846 / ts : HUGE_VAL;
     double lwN = disc ? log10(wN) : HUGE_VAL;
-    double wmin = HUGE_VAL, wmax = 0.0, scale = 0.0, lo, hi, L0, L1, Nref;
+    double wmin = HUGE_VAL, wmax = 0.0, scale = 0.0, lo, hi, L0, L1, Nref, cut = HUGE_VAL;
+    double *lw;
     fg_mode *md;
     ctrl_int nm = 0, i, k, nb, cap, np = 0, nref = 0;
     double *pts, *base, *off, *off2, *res;
@@ -173,9 +201,10 @@ int ctrl_freqgrid(double **wout, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, 
     *wout = NULL;
     *nw = 0;
     md = (fg_mode *)ctrl_arena_alloc(ar, (size_t)(nr + 1) * sizeof(fg_mode));
+    lw = ctrl_arena_doubles(ar, nr + 1);
     off = ctrl_arena_doubles(ar, FG_MAXREF);
     off2 = ctrl_arena_doubles(ar, FG_MAXREF);
-    if (!md || !off || !off2) FAIL(CTRL_E_NOMEM);
+    if (!md || !lw || !off || !off2) FAIL(CTRL_E_NOMEM);
     /* ---- modes */
     for (i = 0; i < nr; ++i) {
         double re = r[i].re, im = r[i].im, wn;
@@ -221,8 +250,11 @@ int ctrl_freqgrid(double **wout, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, 
         md[nm].wn = wn;
         if (wn < wmin) wmin = wn;
         if (wn > wmax) wmax = wn;
+        lw[nm] = log10(wn);
         ++nm;
     }
+    /* continuous: modes beyond a gap of FG_GAPCUT decades leave the focus */
+    if (!disc && nm > 1) cut = gap_cut(lw, nm);
     /* ---- base grid and its limits */
     if (range) {
         if (!(range[0] > 0.0) || !(range[1] > range[0])) FAIL(CTRL_E_ARG);
@@ -278,7 +310,7 @@ int ctrl_freqgrid(double **wout, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, 
         }
         lo = floor(lo + FG_LTOL);
         if (lo > floor(lwN - 2.0 + FG_LTOL)) lo = floor(lwN - 2.0 + FG_LTOL);
-        hi = ceil(log10(wmax) + FG_ROOTW - FG_LTOL);
+        hi = ceil(log10(wmax) + FG_DHI - FG_LTOL);
         if (hi > lwN - 1.0) hi = lwN;
     } else {
         L0 = log10(wmin / FG_EXT);
@@ -297,6 +329,7 @@ int ctrl_freqgrid(double **wout, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, 
             /* where the phase of the mode's factor is FG_PHTOL from its
              * low- and high-frequency asymptotes: wn u ... wn / u */
             double T = tan(FG_PHTOL), u, l, h;
+            if (log10(md[i].wn) > cut + FG_LTOL) continue;
             if (md[i].cplx) {
                 double z = fabs(md[i].zeta);
                 u = (sqrt(z * z + T * T) - z) / T;
@@ -315,7 +348,7 @@ int ctrl_freqgrid(double **wout, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, 
     /* ---- room: base, Nyquist points, decades, refinement */
     for (i = 0; i < nm; ++i)
         if (md[i].wr > 0.0) nref += 2 * ref_offsets(off, md[i].zeta, Nref, range != NULL) + 1;
-    cap = nb + 8 + (ctrl_int)(hi - lo + 4.0) + nref + (nxw > 0 ? nxw : 0);
+    cap = nb + 8 + (ctrl_int)(hi - lo + 4.0) + nref + (nxw > 0 ? nxw : 0) + 2 * nm;
     pts = ctrl_arena_doubles(ar, cap);
     isdec = (int *)ctrl_arena_alloc(ar, (size_t)cap * sizeof(int));
     base = ctrl_arena_doubles(ar, nb);
@@ -333,6 +366,30 @@ int ctrl_freqgrid(double **wout, ctrl_int *nw, const ctrl_cplx *r, ctrl_int nr, 
             if (x >= lo - FG_LTOL && x <= hi + FG_LTOL) {
                 isdec[np] = k == 0 ? 3 : 0;     /* wN itself stays */
                 pts[np++] = x;
+            }
+        }
+    /* ---- continuous: a gap of more than FG_GAPWIN decades between
+     * consecutive modes (lw is sorted) gets a sparse window centred
+     * FG_GAPC above its lower mode: the base points within FG_RES_HALF of
+     * the centre go, the centre +- FG_GAPPT come */
+    if (!disc && !range)
+        for (i = 0; i + 1 < nm; ++i) {
+            double c, x;
+            ctrl_int j, n2 = 0, sd;
+            if (!(lw[i + 1] - lw[i] > FG_GAPWIN + FG_LTOL)) continue;
+            c = lw[i] + FG_GAPC;
+            for (j = 0; j < np; ++j)
+                if (isdec[j] != 0 || !(fabs(pts[j] - c) <= FG_RES_HALF + FG_LTOL)) {
+                    isdec[n2] = isdec[j];
+                    pts[n2++] = pts[j];
+                }
+            np = n2;
+            for (sd = -1; sd <= 1; sd += 2) {
+                x = c + (double)sd * FG_GAPPT;
+                if (x >= lo - FG_LTOL && x <= hi + FG_LTOL && np < cap) {
+                    isdec[np] = 2;
+                    pts[np++] = x;
+                }
             }
         }
     /* ---- resonances: drop the base points they cover, add their points */
@@ -755,6 +812,8 @@ int ctrl_sys_freqgrid(double **w, ctrl_int *nw, const ctrl_sys *x, const double 
         ctrl_zpk hz;
         const ctrl_zpk *h;
         ctrl_int e, ne, j;
+        ctrl_cplx *fz = NULL;
+        double cutw = HUGE_VAL;
         if (x->cls == CTRL_CLS_TF) {
             st = ctrl_tf_to_zpk(&hz, &x->tf, ar);
             if (st) FAIL(st);
@@ -778,6 +837,35 @@ int ctrl_sys_freqgrid(double **w, ctrl_int *nw, const ctrl_sys *x, const double 
         nr = 0;
         focus[0] = HUGE_VAL;
         focus[1] = -HUGE_VAL;
+        if (x->cls != CTRL_CLS_SS && Ts == 0.0) {
+            /* the roots beyond a gap of FG_GAPCUT decades leave the focus */
+            double sc = 0.0, *lw;
+            ctrl_int n = 0, ntot = 0;
+            for (e = 0; e < ne; ++e) ntot += h->nz[e] + h->np[e];
+            lw = ctrl_arena_doubles(ar, ntot + 1);
+            fz = ctrl_arena_cplx(ar, ntot + 1);
+            if (!lw || !fz) FAIL(CTRL_E_NOMEM);
+            for (e = 0; e < ne; ++e) {
+                if (h->k[e] == 0.0) continue;
+                for (j = 0; j < h->nz[e] + h->np[e]; ++j) {
+                    const ctrl_cplx *q = j < h->nz[e] ? &h->z[h->zoff[e] + j]
+                                                      : &h->p[h->poff[e] + j - h->nz[e]];
+                    double m = hypot(q->re, q->im);
+                    if (m < HUGE_VAL && m > sc) sc = m;
+                }
+            }
+            for (e = 0; e < ne; ++e) {
+                if (h->k[e] == 0.0) continue;
+                for (j = 0; j < h->nz[e] + h->np[e]; ++j) {
+                    const ctrl_cplx *q = j < h->nz[e] ? &h->z[h->zoff[e] + j]
+                                                      : &h->p[h->poff[e] + j - h->nz[e]];
+                    double m = hypot(q->re, q->im);
+                    if (m < HUGE_VAL && m > 1e3 * DBL_EPSILON * (sc > 1.0 ? sc : 1.0))
+                        lw[n++] = log10(m);
+                }
+            }
+            cutw = n > 1 ? gap_cut(lw, n) : HUGE_VAL;
+        }
         for (e = 0; e < ne; ++e) {
             if (h->k[e] == 0.0) continue;         /* a zero entry has no dynamics */
             for (j = 0; j < h->nz[e]; ++j) r[nr++] = h->z[h->zoff[e] + j];
@@ -786,8 +874,19 @@ int ctrl_sys_freqgrid(double **w, ctrl_int *nw, const ctrl_sys *x, const double 
                 /* tf/zpk: where each pair leaves its asymptotes */
                 double fe[2];
                 int found;
-                st = ctrl_freqfocus(fe, &found, h->z + h->zoff[e], h->nz[e], h->p + h->poff[e],
-                                    h->np[e], 0.0, ar);
+                ctrl_int fnz = 0, fnp = 0;
+                /* the pair's roots up to the cut (zeros first, then poles) */
+                for (j = 0; j < h->nz[e]; ++j) {
+                    const ctrl_cplx *q = &h->z[h->zoff[e] + j];
+                    double m = hypot(q->re, q->im);
+                    if (!(m > 0.0 && m < HUGE_VAL) || log10(m) <= cutw + FG_LTOL) fz[fnz++] = *q;
+                }
+                for (j = 0; j < h->np[e]; ++j) {
+                    const ctrl_cplx *q = &h->p[h->poff[e] + j];
+                    double m = hypot(q->re, q->im);
+                    if (!(m > 0.0 && m < HUGE_VAL) || log10(m) <= cutw + FG_LTOL) fz[fnz + fnp++] = *q;
+                }
+                st = ctrl_freqfocus(fe, &found, fz, fnz, fz + fnz, fnp, 0.0, ar);
                 if (st) FAIL(st);
                 if (found) {
                     if (fe[0] < focus[0]) focus[0] = fe[0];
