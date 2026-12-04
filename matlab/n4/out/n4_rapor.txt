@@ -1,36 +1,37 @@
-ip_n4 raporu - 2026-12-04 09:01
+ip_n4 raporu - 2026-12-04 13:59
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev10\matlab\ctrl\ctrl_mex.mexw64 (04-Ara-2026 09:01:16)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev11\matlab\ctrl\ctrl_mex.mexw64 (04-Ara-2026 13:58:30)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-construct      77     69      0        4      4      0 |      2.00      0.40
-convert       154    154      0        0      0      0 |      1.21      0.65
-arith         249    242      0        7      0      0 |      1.83      1.69
-intercon      100     98      0        2      0      0 |      1.67      1.40
-gen            99     95      0        0      4      0 |      2.55      2.42
-minreal       102    102      0        0      0      0 |      0.86      0.50
-sizes         117    115      0        1      1      0 |      0.12      1.00
-names          26     19      0        0      7      0 |      0.23      0.25
-descriptor    196    182      0        8      6      0 |      2.98      2.11
-realize       146    146      0        0      0      0 |      0.53      0.41
-extra          92     90      0        2      0      0 |      0.75      0.71
-query        1099    923      0      140     36      0 |      3.41      6.50
-freq          838    776      0       24     38      0 |      6.12      4.96
-time          196    140      0        0     56      0 |      2.93      1.47
-disc          281    229      0       42     10      0 |      2.08      1.30
-loop          108    100      0        8      0      0 |      1.61      3.84
-probe         659    484     12        1    162      0 |      3.57      4.04
-probe2        325    219      0        0    106      0 |      1.25      1.05
-probe3        320    101      1        0    218      0 |      2.09      1.19
-toplam       5184   4284     13      239    648      0 |     37.79     35.88
+construct      77     69      0        4      4      0 |      2.07      0.37
+convert       154    154      0        0      0      0 |      1.24      0.64
+arith         249    242      0        7      0      0 |      1.94      1.70
+intercon      100     98      0        2      0      0 |      1.80      1.40
+gen            99     95      0        0      4      0 |      1.94      2.36
+minreal       102    102      0        0      0      0 |      0.81      0.42
+sizes         117    115      0        1      1      0 |      0.12      1.23
+names          26     19      0        0      7      0 |      0.18      0.22
+descriptor    196    182      0        8      6      0 |      1.79      1.67
+realize       146    146      0        0      0      0 |      0.59      0.41
+extra          92     90      0        2      0      0 |      1.61      0.98
+query        1099    923      0      140     36      0 |      3.68      6.29
+freq          838    776      0       24     38      0 |      6.37      4.85
+time          196    165      0        0     31      0 |      3.00      1.36
+disc          281    225      0       42     14      0 |      2.48      1.26
+loop          108    100      0        8      0      0 |      1.62      3.28
+probe         659    530     12        1    116      0 |      3.23      3.68
+probe2        325    233      0        0     92      0 |      2.44      1.60
+probe3        320    176      0        0    144      0 |      0.82      0.86
+probe4         75     26      3        0     46      0 |      0.24      0.24
+toplam       5259   4466     15      239    539      0 |     38.00     34.83
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
-     878  realizasyon ayni
+     882  realizasyon ayni
      480  kok sirasi ayni
-     314  realizasyon farkli
+     310  realizasyon farkli
      249  tf katsayilari ayni
       93  minreal: yakin iptal, G/C 1e-4 icinde
       79  kok sirasi farkli
@@ -45,13 +46,15 @@ toplam       5184   4284     13      239    648      0 |     37.79     35.88
        7  tf katsayilari yakin
        6  hata kimligi farkli: MATLAB Control:general:NotSupportedImproperSys / C ctrl:status
        6  hata kimligi farkli: MATLAB Control:ltiobject:ssdata1 / C Control:ltiobject:ssExplicit
+       4  RelAcc C/MATLAB orani 1.1..1.4
        4  hata kimligi farkli: MATLAB Control:combination:IncompatibleIODims / C ctrl:status
        3  MATLAB marji yaklasik (2.8e-04)
        3  MATLAB marji yaklasik (5.5e-04)
-       3  RelAcc C/MATLAB orani 0.46..5.5
        3  hata kimligi farkli: MATLAB Control:combination:SampleTimeMismatch / C ctrl:status
        2  MATLAB marji yaklasik (1.8e-04)
        2  MATLAB marji yaklasik (9.7e-04)
+       2  RelAcc C/MATLAB orani 0.97..1.8
+       2  RelAcc C/MATLAB orani 1..2
        2  durum tabani farkli (tekil E): x_C = x_MATLAB T
        2  hata kimligi farkli: MATLAB Control:combination:connect13 / C ctrl:arg
        2  hata kimligi farkli: MATLAB Control:combination:connect7 / C ctrl:arg
@@ -83,30 +86,25 @@ toplam       5184   4284     13      239    648      0 |     37.79     35.88
        1  MATLAB marji yaklasik (8.9e-05)
        1  MATLAB marji yaklasik (9.5e-04)
        1  MATLAB marji yaklasik (9.7e-05)
-       1  RelAcc C/MATLAB orani 0.26..1.4
-       1  RelAcc C/MATLAB orani 0.28..2.4
-       1  RelAcc C/MATLAB orani 0.35..3.2
-       1  RelAcc C/MATLAB orani 0.37..1.7
-       1  RelAcc C/MATLAB orani 0.39..0.47
-       1  RelAcc C/MATLAB orani 0.4..1.7
-       1  RelAcc C/MATLAB orani 0.41..4.1
-       1  RelAcc C/MATLAB orani 0.43..0.88
-       1  RelAcc C/MATLAB orani 0.45..1.6
-       1  RelAcc C/MATLAB orani 0.49..2.6
-       1  RelAcc C/MATLAB orani 0.5..2.1
-       1  RelAcc C/MATLAB orani 0.5..3
-       1  RelAcc C/MATLAB orani 0.55..0.93
-       1  RelAcc C/MATLAB orani 0.57..2.7
-       1  RelAcc C/MATLAB orani 0.59..3.5
-       1  RelAcc C/MATLAB orani 0.62..3.4
-       1  RelAcc C/MATLAB orani 0.65..3
-       1  RelAcc C/MATLAB orani 0.66..3.4
-       1  RelAcc C/MATLAB orani 0.66..5.2
-       1  RelAcc C/MATLAB orani 0.74..7.8
-       1  RelAcc C/MATLAB orani 0.83..7.8
-       1  RelAcc C/MATLAB orani 0.94..1.1
-       1  RelAcc C/MATLAB orani 1.1..2.1
-       1  RelAcc C/MATLAB orani 1.5..34
+       1  RelAcc C/MATLAB orani 0.5..1.4
+       1  RelAcc C/MATLAB orani 0.53..1.3
+       1  RelAcc C/MATLAB orani 0.54..1.3
+       1  RelAcc C/MATLAB orani 0.69..0.82
+       1  RelAcc C/MATLAB orani 0.76..1.9
+       1  RelAcc C/MATLAB orani 0.77..1.9
+       1  RelAcc C/MATLAB orani 0.78..1.6
+       1  RelAcc C/MATLAB orani 0.78..1.8
+       1  RelAcc C/MATLAB orani 0.79..1.5
+       1  RelAcc C/MATLAB orani 0.8..1.1
+       1  RelAcc C/MATLAB orani 0.81..1.8
+       1  RelAcc C/MATLAB orani 0.81..1.9
+       1  RelAcc C/MATLAB orani 0.9..1.6
+       1  RelAcc C/MATLAB orani 0.92..1.5
+       1  RelAcc C/MATLAB orani 0.93..1.8
+       1  RelAcc C/MATLAB orani 1..1.7
+       1  RelAcc C/MATLAB orani 1.1..1.7
+       1  RelAcc C/MATLAB orani 1.1..1.8
+       1  RelAcc C/MATLAB orani 1.7..1.9
        1  hata kimligi farkli: MATLAB Control:general:InvalidSyntaxForCommand / C ctrl:arg
        1  hata kimligi farkli: MATLAB Control:ltiobject:ssProperties1 / C ctrl:arg
        1  hata kimligi farkli: MATLAB MATLAB:UndefinedFunction / C ctrl:arg
@@ -126,75 +124,64 @@ toplam       5184   4284     13      239    648      0 |     37.79     35.88
    probe/minreal_rule/n3_m2/e-6.5/Ts0.1 : derece 2 / C 3
    probe/minreal_rule/n8_m2/e-5.5/Ts0.1 : derece 8 / C 7
    probe/minreal_rule/unobsv_n5/e-5.5/Ts0.1 : derece 5 / C 4
-   probe3/timegrid/so_z0.95/stepinfo : Overshoot(1) 0 / C 0.0070611
+   probe4/timegrid/real2_d0.001/step : cikis 1: step: ortak orneklerde fark 5.92e-01
+   probe4/timegrid/real2_d1/step : cikis 1: step: ortak orneklerde fark 5.92e-01
+   probe4/timegrid/real2_d1000/step : cikis 1: step: ortak orneklerde fark 5.92e-01
 -- betik hatalari:
 -- atlanan durumlarin nedenleri:
-      52  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax); diger alanlar ayni
-      38  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 128 ornek; ortak ornekler ayni)
-      34  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 1), Freqs
-      32  cikis 2: prescale: gecici kural, farkli: Freqs
-      32  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax, SettlingMin); diger alanlar ayni
+      36  cikis 2: prescale: C kendi olcekleme kurali, farkli: Freqs
+      36  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 1), Freqs
       30  operation eig is not supported
+      28  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMin); diger alanlar ayni
+      23  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax); diger alanlar ayni
       20  freqresp: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
       20  freqresp: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
       20  sigma: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
       20  sigma: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
-      12  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 1)
-      12  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 2), Freqs
-      12  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMin); diger alanlar ayni
-       7  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 117 ornek; ortak ornekler ayni)
-       7  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 128 ornek; ortak ornekler ayni)
-       7  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 3), Freqs
+      13  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 1)
+      11  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 127 ornek; ortak ornekler ayni)
+      11  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 127 ornek; ortak ornekler ayni)
+      11  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 2), Freqs
+       9  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMin); diger alanlar ayni
+       9  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMax); diger alanlar ayni
        7  operation setnames is not supported
-       7  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (PeakTime); diger alanlar ayni
+       6  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 196 ornek; ortak ornekler ayni)
        6  freqresp: otomatik frekans izgarasi gecici (MATLAB 6, C 40 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
        6  getGainCrossover of genss/uss models is not supported
        6  operation deal is not supported
        6  pade: only pade(T, N) with numeric T, N
        6  sigma: otomatik frekans izgarasi gecici (MATLAB 6, C 40 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
-       6  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMax, SettlingMin); diger alanlar ayni
+       5  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax, SettlingMin); diger alanlar ayni
        4  bandwidth of genss/uss models is not supported
-       4  cikis 1: step: otomatik ufuk gecici (MATLAB 24, C 21 ornek; ortak ornekler ayni)
+       4  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 127 ornek; ortak ornekler ayni)
+       4  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 196 ornek; ortak ornekler ayni)
+       4  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 2)
        4  freqresp: otomatik frekans izgarasi gecici (MATLAB 23, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
        4  freqresp: otomatik frekans izgarasi gecici (MATLAB 51, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
-       4  freqresp: otomatik frekans izgarasi gecici (MATLAB 53, C 119 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
        4  sigma: otomatik frekans izgarasi gecici (MATLAB 23, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
        4  sigma: otomatik frekans izgarasi gecici (MATLAB 51, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
-       4  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 119 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
-       3  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 130 ornek; ortak ornekler ayni)
-       3  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 111 ornek; ortak ornekler ayni)
-       3  cikis 1: step: otomatik ufuk gecici (MATLAB 840, C 802 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 104 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 139 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 139 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 196 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 840, C 794 ornek; ortak ornekler ayni)
        3  freqresp: otomatik frekans izgarasi gecici (MATLAB 55, C 56 nokta, 55 ortak; MATLAB izgarasinda yanit ayni)
        3  freqresp: otomatik frekans izgarasi gecici (MATLAB 6, C 43 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
        3  getLFTModel of genss/uss models is not supported
        3  sigma: otomatik frekans izgarasi gecici (MATLAB 42, C 42 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
        3  sigma: otomatik frekans izgarasi gecici (MATLAB 55, C 56 nokta, 55 ortak; MATLAB izgarasinda yanit ayni)
        3  sigma: otomatik frekans izgarasi gecici (MATLAB 6, C 43 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
-       3  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMax); diger alanlar ayni
        3  zpk: models with complex data are not supported
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 126 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 120 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 130 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 112 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 135 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 151 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 173, C 184 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 204 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 357, C 364 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 58, C 59 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 58, C 60 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 58, C 61 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 633, C 446 ornek; ortak ornekler ayni)
-       2  cikis 1: step: otomatik ufuk gecici (MATLAB 679, C 632 ornek; ortak ornekler ayni)
-       2  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 3)
-       2  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 4)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 173, C 185 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 207 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 633, C 437 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 679, C 955 ornek; ortak ornekler ayni)
        2  eig of genss/uss models is not supported
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 43, C 41 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 48, C 45 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 56, C 53 nokta, 10 ortak; MATLAB izgarasinda yanit ayni)
-       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 58, C 57 nokta, 56 ortak; MATLAB izgarasinda yanit ayni)
        2  models with complex data are not supported
        2  sigma: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
        2  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 41 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
@@ -202,69 +189,59 @@ toplam       5184   4284     13      239    648      0 |     37.79     35.88
        2  sigma: otomatik frekans izgarasi gecici (MATLAB 48, C 45 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
        2  sigma: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
        2  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 53 nokta, 10 ortak; MATLAB izgarasinda yanit ayni)
-       2  sigma: otomatik frekans izgarasi gecici (MATLAB 58, C 57 nokta, 56 ortak; MATLAB izgarasinda yanit ayni)
-       2  sigma: otomatik frekans izgarasi gecici (MATLAB 61, C 77 nokta, 61 ortak; MATLAB izgarasinda yanit ayni)
        2  ss: models with complex data are not supported
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 101 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 105 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 141 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 125 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 126 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 128 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 133 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1208, C 992 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1231, C 1281 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 104 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1208, C 1001 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 1242, C 1251 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 1254, C 1251 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 124 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 143 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 115 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 124 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 143 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 147 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 160 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1576, C 1900 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 162, C 168 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 132 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 206 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 2, C 11 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 127 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 138 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 127 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 175 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 203 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 230, C 226 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 346, C 261 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 369, C 303 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 403, C 402 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 47, C 38 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 47, C 42 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 541, C 575 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 576 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 127 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 162 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1576, C 1541 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 162, C 127 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 162, C 173 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 185, C 357 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 185, C 449 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 173 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 230 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 139 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 162 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 173 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 920 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 24, C 21 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 242, C 127 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 346, C 748 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 369, C 300 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 403, C 380 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 483, C 380 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 495, C 506 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 518, C 1024 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 541, C 553 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 553, C 668 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 579, C 577 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 58, C 57 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 599, C 449 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 62, C 59 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 6319, C 6251 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 633, C 742 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 645, C 604 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 656, C 580 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 38 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 57 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 633, C 610 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 645, C 576 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 656, C 564 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 668, C 599 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 47 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 58 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 725, C 557 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 759, C 728 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 81, C 82 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 725, C 518 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 759, C 702 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 794, C 587 ornek; ortak ornekler ayni)
        1  cikis 1: step: otomatik ufuk gecici (MATLAB 854, C 847 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 886, C 932 ornek; ortak ornekler ayni)
-       1  cikis 1: step: otomatik ufuk gecici (MATLAB 93, C 80 ornek; ortak ornekler ayni)
-       1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 11)
-       1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 2)
-       1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 6)
-       1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 6), Freqs
-       1  cikis 2: prescale: gecici kural, farkli: SL/SR (log2 farki en cok 7)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 101, C 109 nokta, 100 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 129, C 138 nokta, 128 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 144, C 153 nokta, 143 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 145, C 153 nokta, 143 ortak; MATLAB izgarasinda yanit ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 886, C 920 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 93, C 81 ornek; ortak ornekler ayni)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 10)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 3), Freqs
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 4)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 4), Freqs
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 5)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 7)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 7), Freqs
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 35, C 66 nokta, 35 ortak; MATLAB izgarasinda yanit ayni)
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 45, C 85 nokta, 45 ortak; MATLAB izgarasinda yanit ayni)
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 48, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
@@ -274,18 +251,9 @@ toplam       5184   4284     13      239    648      0 |     37.79     35.88
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 51, C 48 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 52, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 52, C 63 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 53, C 125 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 53, C 136 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 53, C 151 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 58, C 56 nokta, 56 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 61, C 77 nokta, 61 ortak; MATLAB izgarasinda yanit ayni)
-       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 62, C 78 nokta, 62 ortak; MATLAB izgarasinda yanit ayni)
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 81, C 80 nokta, 81 ortak; MATLAB izgarasinda yanit ayni)
        1  lftdata of genss/uss models is not supported
        1  setgainK of genss/uss models is not supported
-       1  sigma: otomatik frekans izgarasi gecici (MATLAB 127, C 136 nokta, 126 ortak; MATLAB izgarasinda yanit ayni)
-       1  sigma: otomatik frekans izgarasi gecici (MATLAB 142, C 151 nokta, 141 ortak; MATLAB izgarasinda yanit ayni)
-       1  sigma: otomatik frekans izgarasi gecici (MATLAB 143, C 151 nokta, 141 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 33, C 64 nokta, 33 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 43 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 43 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
@@ -304,19 +272,14 @@ toplam       5184   4284     13      239    648      0 |     37.79     35.88
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 51 nokta, 16 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 63 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
-       1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 125 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
-       1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 136 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
-       1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 151 nokta, 52 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 53 nokta, 20 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 53 nokta, 22 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 56 nokta, 23 ortak; MATLAB izgarasinda yanit ayni)
-       1  sigma: otomatik frekans izgarasi gecici (MATLAB 58, C 56 nokta, 56 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 65, C 64 nokta, 63 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 67, C 67 nokta, 65 ortak; MATLAB izgarasinda yanit ayni)
        1  sigma: otomatik frekans izgarasi gecici (MATLAB 68, C 68 nokta, 37 ortak; MATLAB izgarasinda yanit ayni)
-       1  sigma: otomatik frekans izgarasi gecici (MATLAB 99, C 107 nokta, 98 ortak; MATLAB izgarasinda yanit ayni)
        1  size: 1 cikis destekleniyor
-       1  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMin); diger alanlar ayni
+       1  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (PeakTime); diger alanlar ayni
 
 == 2. parfor testi
    340 cagri: seri sonucla bit duzeyinde ayni 340, ayni iterasyonda tekrar ayni 340, en buyuk bagil fark 0.00e+00, hata 0
@@ -340,20 +303,20 @@ toplam       5184   4284     13      239    648      0 |     37.79     35.88
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1666.5         33.3     50.1
-   ss(zpk)                     795.4         28.3     28.1
-   zpk(ss 6)                  2527.3        152.2     16.6
-   tf(ss 6)                   3789.0        167.7     22.6
-   tf(zpk)                     883.9         25.4     34.8
-   feedback ss                 994.9         38.7     25.7
-   mtimes tf*ss               3239.5         41.1     78.8
-   plus zpk+zpk               6547.7         46.4    141.2
-   inv ss (disc.)                NaN         32.0      NaN
-   minreal ss                 2665.8         67.2     39.7
-   ss(improper tf)             798.5         31.1     25.7
-   freqresp 200 pt            1452.9        172.6      8.4
-   freqresp disc.             1685.4        127.7     13.2
-   connect + AP              18784.8         59.8    314.3
-   getValue genss              957.6         34.4     27.9
-   setBlockValue               837.4         43.7     19.2
-   NominalValue uss           1781.0         35.9     49.6
+   ss(tf 2x2)                 1705.5         38.1     44.7
+   ss(zpk)                    1049.1         36.1     29.1
+   zpk(ss 6)                  2654.4        201.6     13.2
+   tf(ss 6)                   4427.1        159.4     27.8
+   tf(zpk)                     775.9         29.4     26.4
+   feedback ss                1010.0         38.7     26.1
+   mtimes tf*ss               2757.6         48.2     57.2
+   plus zpk+zpk               5405.5         62.7     86.2
+   inv ss (disc.)                NaN         31.9      NaN
+   minreal ss                 2428.3         65.2     37.2
+   ss(improper tf)             931.1         30.9     30.1
+   freqresp 200 pt            1594.0        175.3      9.1
+   freqresp disc.             1775.0         89.7     19.8
+   connect + AP              17891.8         74.2    241.1
+   getValue genss              983.5         45.4     21.7
+   setBlockValue               894.2         50.5     17.7
+   NominalValue uss           1898.2         38.9     48.8
