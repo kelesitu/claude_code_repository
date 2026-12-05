@@ -20,6 +20,15 @@ function out = ip_n4_check(varargin)
 %   getGainCrossover(sys, g, 'all') is checked with MATLAB's sigma (see
 %   allcross).
 %
+%   mussv: the bounds are optimization results; C passes when its upper
+%   bound is at most MATLAB's (1e-3 slack, fast option 'f': information
+%   only) and its lower bound at least MATLAB's (1e-3 slack), the output
+%   classes, sizes and frequencies agree, and C's own muinfo certifies its
+%   lower bound: mussvextract(muinfo) gives VDelta with sigma_min(I -
+%   M*VDelta) ~ 0 and norm(VDelta)*lb = 1 at every frequency. muinfo's D
+%   and G scalings may differ from MATLAB's (another optimal scaling).
+%   mussvextract of MATLAB's muinfo must equal MATLAB's result.
+%
 %   State-basis dependent results (ssdata/dssdata, ctrb, obsv and the
 %   state trajectory of step for a descriptor model, or an improper model)
 %   that differ element by element are checked with ip_n4_basis: C may use
@@ -76,6 +85,8 @@ try
     elseif ~cok
         r.status = 'FAIL';
         r.detail = ['C hatasi: ' cmsg];
+    elseif any(strcmp(op, {'mussv', 'mussvextract'}))
+        [r.status, r.detail, r.info] = mucmp(op, o, [{Rs}, cinfo.out], args, nout, reg);
     elseif nout == 1 && strcmp(op, 'stepinfo') && ~isempty(args) && isa(args{1}, 'lti')
         % stepinfo(sys): C's MATLAB-grid version against MATLAB, and C's
         % exact characteristics against an independent exact reference
@@ -481,5 +492,210 @@ try
     end
 catch
     tf_ = false;
+end
+end
+
+% ----------------------------------------------------------------------
+function [st, det, inf] = mucmp(op, o, C, args, nout, reg)
+% mussv / mussvextract (see the header)
+st = 'pass';
+det = '';
+inf = '';
+if numel(C) < nout
+    st = 'skip';
+    det = sprintf('%s: %d cikis destekleniyor', op, numel(C));
+    return;
+end
+for k = 1:nout
+    C{k} = ctrl_unpack(C{k}, reg);
+end
+if strcmp(op, 'mussvextract')
+    names = {{}, {'DLeft', 'DRight', 'GLeft', 'GMiddle', 'GRight'}, {'Dr', 'Dc', 'Grc', 'Gcr'}};
+    emax = 0;
+    for k = 1:nout
+        if k == 1
+            [ok, e, msg] = mueq(o{k}, C{k});
+        else
+            ok = isstruct(C{k}) && isequal(fieldnames(o{k}), fieldnames(C{k}));
+            e = 0;
+            msg = 'alan adlari';
+            if ok
+                for f = names{k}
+                    [ok1, e1, msg1] = mueq(o{k}.(f{1}), C{k}.(f{1}));
+                    if ~ok1
+                        ok = false;
+                        msg = [f{1} ': ' msg1];
+                        break;
+                    end
+                    e = max(e, e1);
+                end
+            end
+        end
+        if ~ok
+            st = 'FAIL';
+            det = sprintf('cikis %d: %s', k, msg);
+            return;
+        end
+        emax = max(emax, e);
+    end
+    inf = sprintf('en buyuk fark %.1e', emax);
+    return;
+end
+% mussv
+opt = '';
+if numel(args) >= 3 && ischar(args{3})
+    opt = args{3};
+end
+[ok, msg] = musame(o{1}, C{1});
+if ~ok
+    st = 'FAIL';
+    det = ['bounds: ' msg];
+    return;
+end
+BM = mudata(o{1}, 2);
+BC = mudata(C{1}, 2);
+[ru, rl] = deal(zeros(1, size(BM, 2)));
+for j = 1:size(BM, 2)
+    ru(j) = relside(BC(1, j), BM(1, j));      % > 0: C above MATLAB
+    rl(j) = relside(BM(2, j), BC(2, j));      % > 0: C below MATLAB
+end
+inf = sprintf('ust C/M-1 [%.1e, %.1e], alt M/C-1 en kotu %.1e', min(ru), max(ru), max(rl));
+if any(BC(2, :) > BC(1, :) * (1 + 1e-12))
+    st = 'FAIL';
+    det = 'C alt sinir > ust sinir';
+    return;
+end
+if max(rl) > 1e-3
+    st = 'FAIL';
+    det = sprintf('C alt siniri MATLAB''dan dusuk (%.1e)', max(rl));
+    return;
+end
+if max(ru) > 1e-3 && isempty(strfind(opt, 'f')) %#ok<STREMP>
+    st = 'FAIL';
+    det = sprintf('C ust siniri MATLAB''dan yuksek (%.1e)', max(ru));
+    return;
+end
+if nout < 2
+    return;
+end
+% muinfo: fields, classes, sizes; C's certificate of its lower bound
+mi = C{2};
+fM = fieldnames(o{2});
+if ~isstruct(mi) || ~isequal(fieldnames(mi), fM)
+    st = 'FAIL';
+    det = 'muinfo alanlari';
+    return;
+end
+for f = {'bnds', 'dvec', 'pvec', 'gvec', 'sens'}
+    [ok, msg] = musame(o{2}.(f{1}), mi.(f{1}));
+    if ~ok
+        st = 'FAIL';
+        det = sprintf('muinfo.%s: %s', f{1}, msg);
+        return;
+    end
+end
+if ~isequal(double(mi.blk), double(o{2}.blk))
+    st = 'FAIL';
+    det = 'muinfo.blk';
+    return;
+end
+VD = ctrl_call('mussvextract', mi);
+H = args{1};
+if isa(H, 'frd')
+    H = H.ResponseData;
+elseif ~isnumeric(H)
+    H = freqresp(H, mi.bnds.Frequency);
+end
+VD = mudata(VD, 0);
+lb = BC(2, :);
+worst = 0;
+for j = 1:size(H, 3)
+    if ~(lb(j) > 0) || ~isfinite(lb(j))
+        continue;
+    end
+    Hj = H(:, :, j);
+    Vj = VD(:, :, j);
+    sv = svd(eye(size(Hj, 1)) - Hj * Vj);
+    e1 = sv(end) / max(1, norm(Hj) * norm(Vj));
+    e2 = abs(norm(Vj) * lb(j) - 1);
+    worst = max(worst, max(e1, e2));
+end
+inf = sprintf('%s, sertifika %.1e', inf, worst);
+if worst > 1e-7
+    st = 'FAIL';
+    det = sprintf('C alt sinir sertifikasi tutmuyor (%.1e)', worst);
+end
+end
+
+function r = relside(a, b)
+% (a - b) / |b| with Inf/0 handled; > 0 when a exceeds b
+if a == b
+    r = 0;
+elseif ~isfinite(b)
+    r = -1;
+elseif ~isfinite(a)
+    r = Inf;
+else
+    r = (a - b) / max(abs(b), realmin);
+end
+end
+
+function D = mudata(x, rows)
+% data of a mussv output (double array or frd) as rows-by-N, or the
+% k-by-l-by-N array (rows = 0)
+if isa(x, 'frd')
+    x = x.ResponseData;
+end
+x = double(x);
+if rows > 0
+    D = reshape(x, rows, []);
+else
+    D = x;
+end
+end
+
+function [ok, msg] = musame(a, b)
+% same class, size and (frd) frequencies, sample time and unit
+ok = false;
+msg = '';
+if ~strcmp(class(a), class(b))
+    msg = sprintf('sinif %s / %s', class(a), class(b));
+    return;
+end
+if ~isequal(size(a), size(b))
+    msg = sprintf('boyut %s / %s', mat2str(size(a)), mat2str(size(b)));
+    return;
+end
+if isa(a, 'frd')
+    wa = a.Frequency;
+    wb = b.Frequency;
+    if numel(wa) ~= numel(wb) || any(abs(wa(:) - wb(:)) > 1e-12 * max(1, abs(wa(:))))
+        msg = sprintf('frekanslar farkli (%d / %d nokta)', numel(wa), numel(wb));
+        return;
+    end
+    if a.Ts ~= b.Ts || ~strcmp(a.FrequencyUnit, b.FrequencyUnit)
+        msg = 'Ts / FrequencyUnit';
+        return;
+    end
+end
+ok = true;
+end
+
+function [ok, e, msg] = mueq(a, b)
+% mussvextract outputs: same class, size, frequencies and values (1e-10)
+e = 0;
+[ok, msg] = musame(a, b);
+if ~ok
+    return;
+end
+A = mudata(a, 0);
+B = mudata(b, 0);
+if isempty(A)
+    return;
+end
+e = max(abs(A(:) - B(:))) / max(1, max(abs(A(:))));
+if e > 1e-10
+    ok = false;
+    msg = sprintf('deger farki %.1e', e);
 end
 end

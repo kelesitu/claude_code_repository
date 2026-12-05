@@ -803,6 +803,67 @@ switch op
         Rs = ctrl_mex('sigma', p, w, type);
         info.out = {w(:)};
 
+    case 'mussv'
+        % [bounds, muinfo] = mussv(M, blk[, opt]); M: double (nr-by-nc or
+        % nr-by-nc-by-N), frd, or ss/tf/zpk (MATLAB's grid; frd results).
+        % opt: 'f' fast upper bound, 'U' cheap lower bound; other option
+        % letters are accepted and have no effect.
+        if numel(a) < 2 || numel(a) > 3 || (numel(a) == 3 && ~ischar(a{3}))
+            error('ctrl:unsupported', 'mussv: only mussv(M, blk[, opt])');
+        end
+        blk = double(a{2});
+        mu_checkblk(blk, 'mussv');
+        opt = '';
+        if numel(a) == 3
+            opt = a{3};
+        end
+        [H, fr, reg] = mu_resp(a{1}, reg);
+        [nrb, ncb] = mu_size(blk);
+        if size(H, 1) ~= nrb || size(H, 2) ~= ncb
+            error('Robust:analysis:Mussvcalc2IncomBlk', ...
+                'The dimensions of matrix are incompatible with the BLK dimensions.');
+        end
+        c = ctrl_mex('mussv', H, blk, opt);
+        if isempty(fr)
+            Rs = c{1};
+            mi = {c{1}, c{2}, c{4}, c{3}, c{5}, blk};
+        else
+            Rs = frd_data(c{1}, fr);
+            mi = {Rs, frd_data(c{2}, fr), frd_data(c{4}, fr), frd_data(c{3}, fr), ...
+                frd_data(c{5}, fr), blk};
+        end
+        info.out = {struct('cls', 'fields', 'names', ...
+            {{'bnds', 'dvec', 'pvec', 'gvec', 'sens', 'blk'}}, 'vals', {mi})};
+
+    case 'mussvextract'
+        % [VDelta, VSigma, VLmi] = mussvextract(muinfo), muinfo from mussv
+        % (double arrays or frd)
+        if numel(a) ~= 1 || ~isstruct(a{1}) || ...
+                ~all(isfield(a{1}, {'bnds', 'dvec', 'pvec', 'gvec', 'blk'}))
+            error('ctrl:unsupported', 'mussvextract: only mussvextract(muinfo)');
+        end
+        mi = a{1};
+        blk = double(mi.blk);
+        mu_checkblk(blk, 'mussvextract');
+        fr = [];
+        if isa(mi.bnds, 'frd')
+            fr = struct('w', mi.bnds.Frequency, 'Ts', mi.bnds.Ts, 'unit', mi.bnds.FrequencyUnit);
+            c = ctrl_mex('mussvextract', blk, mi.bnds.ResponseData, mi.dvec.ResponseData, ...
+                mi.gvec.ResponseData, mi.pvec.ResponseData);
+        else
+            c = ctrl_mex('mussvextract', blk, double(mi.bnds), double(mi.dvec), ...
+                double(mi.gvec), double(mi.pvec));
+        end
+        if ~isempty(fr)
+            for k = 1:numel(c)
+                c{k} = frd_data(c{k}, fr);
+            end
+        end
+        Rs = c{1};
+        info.out = {struct('cls', 'fields', 'names', ...
+            {{'DLeft', 'DRight', 'GLeft', 'GMiddle', 'GRight'}}, 'vals', {c(2:6)}), ...
+            struct('cls', 'fields', 'names', {{'Dr', 'Dc', 'Grc', 'Gcr'}}, 'vals', {c(7:10)})};
+
     case {'db2mag', 'mag2db'}
         x = double(a{1});
         if strcmp(op, 'db2mag')
@@ -875,6 +936,47 @@ end
 end
 
 % ----------------------------------------------------------------------
+function [H, fr, reg] = mu_resp(x, reg)
+% frequency response data of a mussv argument; fr: [] (double) or the
+% frequency data of the frd results
+fr = [];
+if isnumeric(x)
+    H = double(x);
+elseif isa(x, 'frd')
+    H = x.ResponseData;
+    fr = struct('w', x.Frequency, 'Ts', x.Ts, 'unit', x.FrequencyUnit);
+elseif ctrl_ismodel(x) && ~islftlike(x)
+    [p, reg] = ctrl_pack(x, reg);
+    w = ctrl_mex('mugrid', p);
+    H = ctrl_mex('freqresp', p, w');
+    fr = struct('w', w, 'Ts', x.Ts, 'unit', 'rad/TimeUnit');
+else
+    error('ctrl:unsupported', 'mussv: the matrix must be double, frd, ss, tf or zpk');
+end
+end
+
+function [nr, nc] = mu_size(blk)
+% M is nr-by-nc for the block structure blk
+r = abs(blk(:, 1));
+c = blk(:, 2);
+c(c == 0) = r(c == 0);
+nr = sum(c);
+nc = sum(r);
+end
+
+function mu_checkblk(blk, op)
+if size(blk, 2) ~= 2 || isempty(blk) || any(blk(:) ~= round(blk(:)))
+    error('ctrl:unsupported', '%s: the block structure must be an n-by-2 integer matrix', op);
+end
+if any(blk(:, 2) == 0 & abs(blk(:, 1)) > 1)
+    error('ctrl:unsupported', '%s: repeated scalar blocks [k 0], k > 1, are not supported yet', op);
+end
+end
+
+function s = frd_data(v, fr)
+s = struct('cls', 'frd', 'resp', v, 'w', fr.w, 'Ts', fr.Ts, 'unit', fr.unit);
+end
+
 function k = freq_units(u)
 % factor from the given frequency units to rad/TimeUnit (seconds)
 if ~ischar(u)

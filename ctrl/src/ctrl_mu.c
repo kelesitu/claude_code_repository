@@ -1933,7 +1933,15 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
         return CTRL_OK;
     }
     for (i = 0; i < nr * nc; ++i)
-        if (!(fabs(M[i].re) <= DBL_MAX) || !(fabs(M[i].im) <= DBL_MAX)) return CTRL_E_ARG;
+        if (!(fabs(M[i].re) <= DBL_MAX) || !(fabs(M[i].im) <= DBL_MAX)) {
+            /* Inf/NaN entries (a frequency on a pole): unbounded */
+            info->bnds[0] = info->bnds[1] = HUGE_VAL;
+            for (k = 0; k < b->nd; ++k) info->dvec[k] = 1.0;
+            for (k = 0; k < b->ng; ++k) info->gvec[k] = 0.0;
+            for (k = 0; k < b->np; ++k) { info->pvec[k].re = 0.0; info->pvec[k].im = 0.0; }
+            for (k = 0; k < nb; ++k) info->sens[k] = 0.0;
+            return CTRL_OK;
+        }
 
     s = ctrl_arena_ints(ar, nb);
     po = ctrl_arena_ints(ar, nb + 1);

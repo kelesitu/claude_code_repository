@@ -42,7 +42,10 @@
  *          Tfinal, vector t (uniform, from 0) | stepinfo(st, rt) -> ny-by-nu
  *          struct (exact response; stepinfo_grid: on MATLAB's grid) | stepinfo_data(Y, t, yfinal, st, rt, disc) (Y ns-by-K,
  *          t ns or [] for 1:ns, yfinal K) -> 1-by-K struct |
- *          prescale(band or []) -> {ss, SL, SR, Freqs, RelAcc}
+ *          prescale(band or []) -> {ss, SL, SR, Freqs, RelAcc} | mugrid
+ *   Robust: mussv(H, blk, opt) -> {bnds, dvec, gvec, pvec, sens} |
+ *           mussvextract(blk, bnds, dvec, gvec, pvec) -> {VDelta, DL, DR,
+ *           GL, GM, GR, Dr, Dc, Grc, Gcr} (arrays 1-by-k[-by-N])
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -58,6 +61,7 @@
 #include "ctrl/ctrl_minreal.h"
 #include "ctrl/ctrl_conv.h"
 #include "ctrl/ctrl_analysis.h"
+#include "ctrl/ctrl_robust.h"
 
 #define TRY(x) do { int st_ = (x); if (st_ != CTRL_OK) return st_; } while (0)
 
@@ -1001,6 +1005,159 @@ static ctrl_sig *sig_list(const mxArray *m, const ctrl_lft *g, ctrl_int *n, ctrl
     return s;
 }
 
+/* ------------------------------------------------------------- robust --- */
+
+/* 1-by-k-by-nw (nd3 = 0: 1-by-k) real / complex arrays */
+static mxArray *dnd(ctrl_int r, ctrl_int c, ctrl_int nw, int nd3, const double *v)
+{
+    mwSize dims[3];
+    mxArray *m;
+    dims[0] = (mwSize)r; dims[1] = (mwSize)c; dims[2] = (mwSize)nw;
+    m = mxCreateNumericArray(nd3 ? 3 : 2, dims, mxDOUBLE_CLASS, mxREAL);
+    if (r * c * nw > 0) memcpy(mxGetDoubles(m), v, (size_t)(r * c * nw) * sizeof(double));
+    return m;
+}
+
+static mxArray *cnd(ctrl_int r, ctrl_int c, ctrl_int nw, int nd3, const ctrl_cplx *v)
+{
+    mwSize dims[3];
+    mxArray *m;
+    ctrl_int i, n = r * c * nw;
+    int anyc = 0;
+    dims[0] = (mwSize)r; dims[1] = (mwSize)c; dims[2] = (mwSize)nw;
+    for (i = 0; i < n; ++i) if (v[i].im != 0.0) anyc = 1;
+    m = mxCreateNumericArray(nd3 ? 3 : 2, dims, mxDOUBLE_CLASS, anyc ? mxCOMPLEX : mxREAL);
+    if (anyc) {
+        mxComplexDouble *d = mxGetComplexDoubles(m);
+        for (i = 0; i < n; ++i) { d[i].real = v[i].re; d[i].imag = v[i].im; }
+    } else {
+        double *d = mxGetDoubles(m);
+        for (i = 0; i < n; ++i) d[i] = v[i].re;
+    }
+    return m;
+}
+
+static int read_blk(ctrl_mublk *b, const mxArray *a, ctrl_arena *ar)
+{
+    if (!mxIsDouble(a) || mxIsComplex(a) || mxGetN(a) != 2 || mxGetM(a) < 1)
+        mexErrMsgIdAndTxt("ctrl:arg", "block structure must be a real n-by-2 matrix");
+    return ctrl_mublk_init(b, mxGetDoubles(a), (ctrl_int)mxGetM(a), ar);
+}
+
+/* number of pages of a 1-by-k-by-N / k-by-l-by-N array */
+static ctrl_int pages(const mxArray *a)
+{
+    mwSize nd = mxGetNumberOfDimensions(a);
+    const mwSize *d = mxGetDimensions(a);
+    return nd >= 3 ? (ctrl_int)d[2] : 1;
+}
+
+/*
+ *   mussv(H, blk, opt) -> {bnds, dvec, gvec, pvec, sens}
+ *       H nr-by-nc[-by-N] (real or complex); outputs 1-by-k[-by-N]
+ *       opt: 'f' fast upper bound, 'U' lower bound without iteration
+ *   mussvextract(blk, bnds, dvec, gvec, pvec) -> {VDelta, DL, DR, GL, GM,
+ *       GR, Dr, Dc, Grc, Gcr} (k-by-l[-by-N])
+ */
+static int run_robust(const char *op, int nargs, const mxArray **args, mxArray **res,
+                      ctrl_arena *ar)
+{
+    ctrl_mublk b;
+    ctrl_int nw, i;
+    int nd3;
+    if (!strcmp(op, "mussv")) {
+        const mxArray *H = args[0];
+        unsigned opt = 0;
+        char obuf[64];
+        double *bn, *dv, *gv, *sv;
+        ctrl_cplx *pv, *M;
+        mxArray *c;
+        if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "mussv: missing arguments");
+        TRY(read_blk(&b, args[1], ar));
+        if (nargs >= 3 && mxIsChar(args[2]) && !mxGetString(args[2], obuf, sizeof obuf)) {
+            if (strchr(obuf, 'f')) opt |= CTRL_MU_OPT_FAST;
+            if (strchr(obuf, 'U')) opt |= CTRL_MU_OPT_UPPER;
+        }
+        if (!mxIsDouble(H) || mxIsSparse(H) || mxGetNumberOfDimensions(H) > 3)
+            mexErrMsgIdAndTxt("ctrl:arg", "mussv: the matrix must be a full double array");
+        nw = pages(H);
+        nd3 = mxGetNumberOfDimensions(H) >= 3;
+        if ((ctrl_int)mxGetM(H) != b.nr || (ctrl_int)(mxGetDimensions(H)[1]) != b.nc)
+            return CTRL_E_DIM;
+        M = ctrl_arena_cplx(ar, b.nr * b.nc * nw + 1);
+        bn = ctrl_arena_doubles(ar, 2 * nw + 1);
+        dv = ctrl_arena_doubles(ar, b.nd * nw + 1);
+        gv = ctrl_arena_doubles(ar, b.ng * nw + 1);
+        sv = ctrl_arena_doubles(ar, b.nblk * nw + 1);
+        pv = ctrl_arena_cplx(ar, b.np * nw + 1);
+        if (!M || !bn || !dv || !gv || !sv || !pv) return CTRL_E_NOMEM;
+        copy_cplx(H, M);
+        TRY(ctrl_mussv_pages(bn, dv, gv, pv, sv, M, nw, &b, opt, ar));
+        c = mxCreateCellMatrix(1, 5);
+        mxSetCell(c, 0, dnd(1, 2, nw, nd3, bn));
+        mxSetCell(c, 1, dnd(1, b.nd, nw, nd3, dv));
+        mxSetCell(c, 2, dnd(1, b.ng, nw, nd3, gv));
+        mxSetCell(c, 3, cnd(1, b.np, nw, nd3, pv));
+        mxSetCell(c, 4, dnd(1, b.nblk, nw, nd3, sv));
+        *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "mussvextract")) {
+        const mxArray *Bn, *Dv, *Gv, *Pv;
+        ctrl_int nr, nc, k;
+        ctrl_cplx *pv, *VD;
+        double *outs[9], *bn, *dv, *gv;
+        ctrl_int rr[9], cc[9];
+        mxArray *c;
+        if (nargs < 5) mexErrMsgIdAndTxt("ctrl:arg", "mussvextract: missing arguments");
+        TRY(read_blk(&b, args[0], ar));
+        Bn = args[1]; Dv = args[2]; Gv = args[3]; Pv = args[4];
+        nw = pages(Bn);
+        nd3 = mxGetNumberOfDimensions(Bn) >= 3;
+        if ((ctrl_int)mxGetNumberOfElements(Bn) != 2 * nw ||
+            (ctrl_int)mxGetNumberOfElements(Dv) != b.nd * nw ||
+            (ctrl_int)mxGetNumberOfElements(Gv) != b.ng * nw ||
+            (ctrl_int)mxGetNumberOfElements(Pv) != b.np * nw)
+            return CTRL_E_DIM;
+        bn = dvals(Bn, "bnds");
+        dv = dvals(Dv, "dvec");
+        gv = b.ng ? dvals(Gv, "gvec") : NULL;
+        pv = ctrl_arena_cplx(ar, b.np * nw + 1);
+        if (!pv) return CTRL_E_NOMEM;
+        copy_cplx(Pv, pv);
+        nr = b.nr;
+        nc = b.nc;
+        rr[0] = nr; cc[0] = nr;   /* DL  */
+        rr[1] = nc; cc[1] = nc;   /* DR  */
+        rr[2] = nr; cc[2] = nr;   /* GL  */
+        rr[3] = nr; cc[3] = nc;   /* GM  */
+        rr[4] = nc; cc[4] = nc;   /* GR  */
+        rr[5] = nr; cc[5] = nr;   /* Dr  */
+        rr[6] = nc; cc[6] = nc;   /* Dc  */
+        rr[7] = nr; cc[7] = nc;   /* Grc */
+        rr[8] = nc; cc[8] = nr;   /* Gcr */
+        VD = ctrl_arena_cplx(ar, nc * nr * nw + 1);
+        if (!VD) return CTRL_E_NOMEM;
+        for (k = 0; k < 9; ++k) {
+            outs[k] = ctrl_arena_doubles(ar, rr[k] * cc[k] * nw + 1);
+            if (!outs[k]) return CTRL_E_NOMEM;
+        }
+        for (i = 0; i < nw; ++i) {
+            double *o[9];
+            for (k = 0; k < 9; ++k) o[k] = outs[k] + i * rr[k] * cc[k];
+            TRY(ctrl_mussvextract(VD + i * nc * nr, o[0], o[1], o[2], o[3], o[4], o[5], o[6],
+                                  o[7], o[8], &b, bn[2 * i], dv + i * b.nd,
+                                  gv ? gv + i * b.ng : NULL, pv + i * b.np));
+        }
+        c = mxCreateCellMatrix(1, 10);
+        mxSetCell(c, 0, cnd(nc, nr, nw, nd3, VD));
+        for (k = 0; k < 9; ++k) mxSetCell(c, 1 + k, dnd(rr[k], cc[k], nw, nd3, outs[k]));
+        *res = c;
+        return CTRL_OK;
+    }
+    return -1000;
+}
+
 static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, ctrl_arena *ar)
 {
     obj a, b;
@@ -1040,6 +1197,8 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         if (nargs < 6) mexErrMsgIdAndTxt("ctrl:arg", "stepinfo_data: missing arguments");
         return run_analysis(op, nargs, args, NULL, res, ar);
     }
+    if (!strcmp(op, "mussv") || !strcmp(op, "mussvextract"))
+        return run_robust(op, nargs, args, res, ar);
     if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "logm") || !strcmp(op, "pade")) {
         if (nargs < (!strcmp(op, "lqr") ? 6 : (op[0] == 'p' ? 2 : 1)))
             mexErrMsgIdAndTxt("ctrl:arg", "%s: missing arguments", op);
@@ -1161,7 +1320,8 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
     }
     if (!strcmp(op, "uminus") || !strcmp(op, "inv") || !strcmp(op, "mpower") || !strcmp(op, "subsys") ||
         !strcmp(op, "minreal") || !strcmp(op, "sminreal") || !strcmp(op, "order") ||
-        !strcmp(op, "isproper") || !strcmp(op, "freqresp") || !strcmp(op, "freqgrid")) {
+        !strcmp(op, "isproper") || !strcmp(op, "freqresp") || !strcmp(op, "freqgrid") ||
+        !strcmp(op, "mugrid")) {
         ctrl_sys x, r;
         TRY(to_sys(&x, &a, CTRL_CLS_SS, ar));
         if (!strcmp(op, "uminus")) st = ctrl_sys_uminus(&r, &x, ar);
@@ -1175,6 +1335,13 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
             return CTRL_OK;
         } else if (!strcmp(op, "isproper")) {
             *res = mxCreateLogicalScalar((mxLogical)(ctrl_sys_isproper(&x, ar) ? 1 : 0));
+            return CTRL_OK;
+        } else if (!strcmp(op, "mugrid")) {
+            /* mugrid(sys): frequency grid of mussv(sys) (column) */
+            double *w;
+            ctrl_int nw;
+            TRY(ctrl_sys_mugrid(&w, &nw, &x, ar));
+            *res = dmat(nw, 1, w);
             return CTRL_OK;
         } else if (!strcmp(op, "freqgrid")) {
             /* freqgrid(sys, [] | [wmin wmax], 'sigma' | 'freqresp') -> MATLAB's

@@ -1,7 +1,7 @@
 function x = ctrl_unpack(s, reg)
 %CTRL_UNPACK  ctrl_mex data -> MATLAB model.
 %
-%   x = ctrl_unpack(s)        numeric, ss, tf, zpk data
+%   x = ctrl_unpack(s)        numeric, ss, tf, zpk, frd data
 %   x = ctrl_unpack(s, reg)   also genss/uss data; reg is the block registry
 %                             used when the operands were packed (names and
 %                             block objects)
@@ -34,6 +34,12 @@ switch s.cls
         x = make_block(s.blk(1), reg);
         if s.M.Ts ~= 0
             x.Ts = s.M.Ts;
+        end
+    case 'frd'
+        if strcmp(s.unit, 'rad/TimeUnit')     % the default unit
+            x = frd(s.resp, s.w, s.Ts);
+        else
+            x = frd(s.resp, s.w, s.Ts, 'FrequencyUnit', s.unit);
         end
     case 'fields'
         % struct result (getBlockValue(M)): field names and ctrl data
