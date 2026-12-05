@@ -2255,7 +2255,12 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
              * in a sweep, the previous frequency's vector: the better wins) */
             cx *u = ctrl_arena_cplx(ar, nr), *v = ctrl_arena_cplx(ar, nc);
             double *sv = ctrl_arena_doubles(ar, nr + nc);
-            int maxit = (opt & CTRL_MU_OPT_UPPER) ? 0 : 500;
+            /* 'U': MATLAB's cheap lower bound does not depend on how the
+             * upper bound was found (same with 'U' and 'Uf'): the power
+             * iteration still runs (from the scaled singular vector, which
+             * with 'f' is only Osborne's), only the restarts are skipped */
+            int maxit = (opt & CTRL_MU_OPT_NOLB) ? 0 : 500;
+            int restart = !(opt & (CTRL_MU_OPT_UPPER | CTRL_MU_OPT_NOLB));
             if (!u || !v || !sv) FAIL(CTRL_E_NOMEM);
             st = zsvd(sv, u, v, nr, nc, Ms, nr, ar);
             if (st) FAIL(st);
@@ -2276,7 +2281,7 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
                     for (i = 0; i < nc; ++i) a[i] = v[i];
                 }
             }
-            if (maxit > 0 && nb > 1 && lb < ub * (1.0 - 1e-6)) {
+            if (restart && nb > 1 && lb < ub * (1.0 - 1e-6)) {
                 st = lb_restarts(&lb, a, M, Ms, nr, nc, &bp, dm, b, ub, maxit, ar);
                 if (st) FAIL(st);
             }

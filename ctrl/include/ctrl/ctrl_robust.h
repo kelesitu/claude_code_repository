@@ -53,8 +53,11 @@ typedef struct {
 
 /* options (MATLAB option letters) */
 #define CTRL_MU_OPT_FAST   1u   /* 'f': Osborne scaling only, no optimization */
-#define CTRL_MU_OPT_UPPER  2u   /* 'U': lower bound from the upper bound's
-                                       singular vectors only (no iteration)   */
+#define CTRL_MU_OPT_UPPER  2u   /* 'U': power-iteration lower bound without
+                                       restarts (MATLAB: cheap lower bound)   */
+#define CTRL_MU_OPT_NOLB   4u   /* internal (frequency sweeps): no lower-bound
+                                       iteration; the lower bound is only
+                                       that of the scaled singular vector     */
 
 /* Warm start between neighbouring matrices (frequency sweeps); pass NULL
  * for none. a: nc entries; set have = 0 before the first call. */

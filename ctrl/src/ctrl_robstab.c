@@ -179,7 +179,7 @@ static int mu_refine(double *wbest, double *mbest, const ctrl_ss *G, const ctrl_
     double a = lg ? log(lo) : lo, c = lg ? log(hi) : hi, x, w, v, fx, fw, fv, d = 0.0, e = 0.0,
            u, fu, dum;
     x = w = v = a + cg * (c - a);
-    CTRL_TRY(mu_at(&fx, &dum, NULL, G, b, lg ? exp(x) : x, CTRL_MU_OPT_UPPER, warm, ar));
+    CTRL_TRY(mu_at(&fx, &dum, NULL, G, b, lg ? exp(x) : x, CTRL_MU_OPT_NOLB, warm, ar));
     fx = -fx;
     fw = fv = fx;
     for (it = 0; it < 100; ++it) {
@@ -206,7 +206,7 @@ static int mu_refine(double *wbest, double *mbest, const ctrl_ss *G, const ctrl_
             d = cg * e;
         }
         u = fabs(d) >= tol1 ? x + d : x + (d > 0.0 ? tol1 : -tol1);
-        CTRL_TRY(mu_at(&fu, &dum, NULL, G, b, lg ? exp(u) : u, CTRL_MU_OPT_UPPER, warm, ar));
+        CTRL_TRY(mu_at(&fu, &dum, NULL, G, b, lg ? exp(u) : u, CTRL_MU_OPT_NOLB, warm, ar));
         fu = -fu;
         if (fu <= fx) {
             if (u >= x) a = x; else c = x;
@@ -262,14 +262,14 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
     for (i = 0; i < nw; ++i) {
         k = ord[i];
         if (sv[k * ns] <= best * (1.0 + 1e-9)) break;
-        st = mu_at(&mu[k], &dum, NULL, G, b, w[k], CTRL_MU_OPT_UPPER, &warm, ar);
+        st = mu_at(&mu[k], &dum, NULL, G, b, w[k], CTRL_MU_OPT_NOLB, &warm, ar);
         if (st) FAIL(st);
         if (mu[k] > best) { best = mu[k]; wbest = w[k]; }
     }
     if (G->Ts == 0.0) {
         /* infinite frequency */
         double minf;
-        st = mu_at(&minf, &dum, NULL, G, b, HUGE_VAL, CTRL_MU_OPT_UPPER, &warm, ar);
+        st = mu_at(&minf, &dum, NULL, G, b, HUGE_VAL, CTRL_MU_OPT_NOLB, &warm, ar);
         if (st) FAIL(st);
         if (minf > best) { best = minf; wbest = HUGE_VAL; }
     }
