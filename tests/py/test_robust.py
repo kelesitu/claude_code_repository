@@ -209,6 +209,27 @@ def check_mussv(lib, rng, ck):
         ck(f"mussv 3blk ub {t}", ub >= mu * (1 - 1e-7) and rel(ub, mu) < 1e-5, f"ub {ub:.10g} mu {mu:.10g}")
         ck(f"mussv 3blk lb {t}", lb <= mu * (1 + 1e-7) and lb >= mu * (1 - 1e-3), f"lb {lb:.10g} mu {mu:.10g}")
         ck(f"mussv 3blk cert {t}", cert(M, VD, lb) < 1e-8, f"{cert(M, VD, lb):.1e}")
+    for t in range(12):
+        # many scalar blocks, real or complex M: the D-scaling optimum is
+        # often a kink (sigma_1 = sigma_2), certified by kink_cert without
+        # AB13MD; the bound must still be the minimum (Nelder-Mead from
+        # three starts as the reference: C is never above it)
+        n = [5, 6, 8][t % 3]
+        M = rng.standard_normal((n, n)) if t % 2 else cplx(n, n)
+        ub, lb, VD = mussv(lib, M, np.ones((n, 2)))
+        idx = np.arange(n)
+        ref = np.inf
+        for s0 in range(3):
+            x0 = np.zeros(n - 1) if s0 == 0 else 0.3 * rng.standard_normal(n - 1)
+            r = so.minimize(lambda x: np.linalg.norm(
+                (np.exp(np.concatenate(([0.0], x)))[idx, None] * M)
+                / np.exp(np.concatenate(([0.0], x)))[None, idx], 2), x0, method="Nelder-Mead",
+                options=dict(xatol=1e-12, fatol=1e-15, maxiter=40000, maxfev=80000))
+            ref = min(ref, r.fun)
+        # ub is reported as MATLAB does, times (1 + 5e-7)
+        ck(f"mussv {n} scalar blocks ub {t}", ub / (1 + 5e-7) <= ref * (1 + 1e-9) and lb <= ub,
+           f"ub/(1+5e-7) {ub / (1 + 5e-7):.12g} reference {ref:.12g} lb {lb:.10g}")
+        ck(f"mussv {n} scalar blocks cert {t}", lb == 0 or cert(M, VD, lb) < 1e-8)
     for t in range(10):
         # [1 0] (repeated complex scalar, k = 1) is the [1 1] block
         n = 2 + t % 3

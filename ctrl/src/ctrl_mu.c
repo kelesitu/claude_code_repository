@@ -19,10 +19,13 @@
  *   a fast path first: Osborne's scaling, then BFGS on the convex function
  *   sigma(e^Y Z e^-Y) of the block log-scalings (Sezginer-Overton). The
  *   gradient from a top singular pair is a subgradient, so a (relative)
- *   gradient <= 1e-6 certifies the minimum; otherwise (a kink: repeated
- *   sigma_max at the optimum) AB13MD runs and its scaling is polished the
- *   same way, the smaller bound winning. One complex block: sigma_max.
- *   The fast path is ~5x faster on 4 scalar blocks (frequency sweeps).
+ *   gradient <= 1e-6 certifies the minimum. At a kink (sigma_1 = sigma_2
+ *   to 1e-8, usual at the minimum with many blocks or mu < bound) the
+ *   minimum-norm element of the subdifferential (kink_cert) certifies it
+ *   the same way. Otherwise (higher multiplicity, stalled BFGS) AB13MD runs
+ *   and its scaling is polished, the smaller bound winning. One complex
+ *   block: sigma_max. On the round-12 reference the fast path gives the
+ *   AB13MD bound (or below) 4-6x faster; at kinks about as fast as AB13MD.
  *
  *   MATLAB reports the upper bound multiplied by (1 + 5e-7) (measured on
  *   every complex structure of round 12: ub = (1+5e-7)*sigma(D M D^-1) with
@@ -1054,6 +1057,148 @@ static int scaled_smax(double *s, cx *u, cx *v, ctrl_int n, const cx *Z, ctrl_in
 }
 
 /*
+ * Kink certificate of the complex D-scaled bound at the scalings d. Where
+ * sigma_1 = sigma_2 for S = diag(d) Z diag(d)^-1 (the usual case at the
+ * minimum when mu < the bound, or with many blocks) f = sigma_max has no
+ * gradient and the smooth test never passes. Its subdifferential is
+ *   { f * (Re tr(X A_i))_i : X >= 0 Hermitian 2x2, tr X = 1 },
+ *   A_i = U_i^H U_i - V_i^H V_i  (rows of block i, i >= 1; block 0 fixed)
+ * with U, V the two top singular vector pairs. X = (I + w1 sx + w2 sy +
+ * w3 sz)/2, |w| <= 1 (Pauli matrices) makes an element g0 + G w, linear in
+ * w; res = min over the ball of |g0 + G w| / f, a ball-constrained least
+ * squares problem (3x3 eigenproblem and a secular equation). res ~ 0
+ * certifies the minimum as the smooth test does (with k = 1 it is that
+ * test). Higher multiplicities are left to AB13MD.
+ */
+static int kink_cert(double *res, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
+                     const double *d, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int p = m - 1, i, j, it;
+    ctrl_lint ln = n, lwork, info = 0, three = 3, lw3 = 64;
+    cx *T, *U, *VT, *work;
+    double *sv, *rwork, *g0, *G, H[9], b[3], ev[3], wk[64], c[3], w[3], f, bn, emax;
+    *res = HUGE_VAL;
+    if (n < 2 || m < 2) return CTRL_OK;
+    lwork = 3 * n + 64 * n;
+    T = ctrl_arena_cplx(ar, n * n);
+    U = ctrl_arena_cplx(ar, n * n);
+    VT = ctrl_arena_cplx(ar, n * n);
+    work = ctrl_arena_cplx(ar, (ctrl_int)lwork);
+    sv = ctrl_arena_doubles(ar, n);
+    rwork = ctrl_arena_doubles(ar, 5 * n + 5);
+    g0 = ctrl_arena_doubles(ar, p);
+    G = ctrl_arena_doubles(ar, 3 * p);
+    if (!T || !U || !VT || !work || !sv || !rwork || !g0 || !G) FAIL(CTRL_E_NOMEM);
+    {
+        ctrl_int bi, bj;
+        for (bj = 0; bj < m; ++bj)
+            for (bi = 0; bi < m; ++bi) {
+                double s = d[bi] / d[bj];
+                for (j = off[bj]; j < off[bj + 1]; ++j)
+                    for (i = off[bi]; i < off[bi + 1]; ++i) {
+                        T[i + j * n].re = s * Z[i + j * n].re;
+                        T[i + j * n].im = s * Z[i + j * n].im;
+                    }
+            }
+    }
+    for (i = 0; i < n * n; ++i)
+        if (!isfinite(T[i].re) || !isfinite(T[i].im)) {
+            ctrl_arena_release(ar, mark);
+            return CTRL_OK;
+        }
+    CTRL_F77(zgesvd)("S", "S", &ln, &ln, T, &ln, sv, U, &ln, VT, &ln, work, &lwork, rwork,
+                     &info CTRL_SL2);
+    if (info != 0) FAIL(CTRL_E_LAPACK);
+    f = sv[0];
+    if (!(f > 0.0)) {
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    /* g0 + G w; right vectors v_l(j) = conj(VT(l, j)) */
+    for (i = 0; i < p; ++i) {
+        double pu = 0.0, ru = 0.0, qre = 0.0, qim = 0.0;
+        for (j = off[i + 1]; j < off[i + 2]; ++j) {
+            cx u1 = U[j], u2 = U[j + n];
+            cx v1, v2;
+            v1.re = VT[j * n].re;     v1.im = -VT[j * n].im;
+            v2.re = VT[1 + j * n].re; v2.im = -VT[1 + j * n].im;
+            pu += u1.re * u1.re + u1.im * u1.im - v1.re * v1.re - v1.im * v1.im;
+            ru += u2.re * u2.re + u2.im * u2.im - v2.re * v2.re - v2.im * v2.im;
+            /* conj(u1)*u2 - conj(v1)*v2 */
+            qre += u1.re * u2.re + u1.im * u2.im - (v1.re * v2.re + v1.im * v2.im);
+            qim += u1.re * u2.im - u1.im * u2.re - (v1.re * v2.im - v1.im * v2.re);
+        }
+        g0[i] = f * 0.5 * (pu + ru);
+        G[i] = f * qre;
+        G[i + p] = -f * qim;
+        G[i + 2 * p] = f * 0.5 * (pu - ru);
+    }
+    /* min |g0 + G w|, |w| <= 1: H = G'G = Q diag(ev) Q', b = -G'g0 */
+    for (j = 0; j < 3; ++j) {
+        double s = 0.0;
+        for (i = 0; i < p; ++i) s -= G[i + j * p] * g0[i];
+        b[j] = s;
+        for (it = 0; it < 3; ++it) {
+            double h = 0.0;
+            for (i = 0; i < p; ++i) h += G[i + j * p] * G[i + it * p];
+            H[j + it * 3] = h;
+        }
+    }
+    CTRL_F77(dsyev)("V", "U", &three, H, &three, ev, wk, &lw3, &info CTRL_SL2);
+    if (info != 0) FAIL(CTRL_E_LAPACK);
+    emax = ev[2] > 0.0 ? ev[2] : 0.0;
+    bn = 0.0;
+    for (j = 0; j < 3; ++j) {
+        c[j] = H[0 + j * 3] * b[0] + H[1 + j * 3] * b[1] + H[2 + j * 3] * b[2];
+        bn += b[j] * b[j];
+    }
+    bn = sqrt(bn);
+    {
+        /* w(lambda) = sum_j c_j / (ev_j + lambda) q_j; lambda = 0 with the
+         * pseudo-inverse, else the root of |w(lambda)| = 1 (decreasing) */
+        double lo = 0.0, hi = bn > 0.0 ? bn : 1.0, lam = 0.0, nw;
+#define KINK_W(L, NW)                                                            \
+        do {                                                                     \
+            ctrl_int q_;                                                         \
+            w[0] = w[1] = w[2] = 0.0;                                            \
+            for (q_ = 0; q_ < 3; ++q_) {                                         \
+                double e_ = ev[q_] + (L);                                        \
+                if (e_ > 1e-13 * emax && e_ > 0.0) {                             \
+                    double a_ = c[q_] / e_;                                      \
+                    w[0] += a_ * H[0 + q_ * 3];                                  \
+                    w[1] += a_ * H[1 + q_ * 3];                                  \
+                    w[2] += a_ * H[2 + q_ * 3];                                  \
+                }                                                                \
+            }                                                                    \
+            NW = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);                  \
+        } while (0)
+        KINK_W(0.0, nw);
+        if (nw > 1.0) {
+            for (it = 0; it < 200 && hi - lo > 1e-15 * hi; ++it) {
+                lam = 0.5 * (lo + hi);
+                KINK_W(lam, nw);
+                if (nw > 1.0) lo = lam;
+                else hi = lam;
+            }
+            KINK_W(hi, nw);
+            if (nw > 1.0) { w[0] /= nw; w[1] /= nw; w[2] /= nw; }
+        }
+#undef KINK_W
+    }
+    {
+        double r2 = 0.0;
+        for (i = 0; i < p; ++i) {
+            double gi = g0[i] + G[i] * w[0] + G[i + p] * w[1] + G[i + 2 * p] * w[2];
+            r2 += gi * gi;
+        }
+        *res = sqrt(r2) / f;
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/*
  * Polish the complex D-scaling bound: minimize f(y) = sigma(e^Y Z e^-Y),
  * y = block log-scalings (block 0 fixed), by BFGS with the exact gradient
  * df/dy_i = f*(|u_i|^2 - |v_i|^2), Armijo backtracking. f only decreases,
@@ -1067,7 +1212,7 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
 {
     size_t mark = ctrl_arena_mark(ar);
     ctrl_int p = m - 1, i, j, k, it, ls;
-    double *y, *yt, *gr, *grt, *Hi, *dir, *dt, *sv2, f, ft, slope, step;
+    double *y, *yt, *gr, *grt, *Hi, *dir, *dt, *dk, *sv2, f, ft, slope, step, s2, kres;
     cx *u, *v, *ut, *vt;
     int st;
     if (grel) *grel = 0.0;
@@ -1079,12 +1224,14 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
     dir = ctrl_arena_doubles(ar, p);
     Hi = ctrl_arena_doubles(ar, p * p);
     dt = ctrl_arena_doubles(ar, m);
+    dk = ctrl_arena_doubles(ar, m);
     sv2 = ctrl_arena_doubles(ar, 2);
     u = ctrl_arena_cplx(ar, n);
     v = ctrl_arena_cplx(ar, n);
     ut = ctrl_arena_cplx(ar, n);
     vt = ctrl_arena_cplx(ar, n);
-    if (!y || !yt || !gr || !grt || !dir || !Hi || !dt || !sv2 || !u || !v || !ut || !vt)
+    if (!y || !yt || !gr || !grt || !dir || !Hi || !dt || !dk || !sv2 || !u || !v || !ut ||
+        !vt)
         FAIL(CTRL_E_NOMEM);
     for (i = 0; i < p; ++i) y[i] = log(d[i + 1] / d[0]);
 #define POL_EVAL(yy, ff, uu, vv, gg)                                              \
@@ -1104,6 +1251,8 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
         }                                                                         \
     } while (0)
     POL_EVAL(y, f, u, v, gr);
+    s2 = sv2[1];
+    kres = HUGE_VAL;
     if (f > *ub) f = *ub;   /* the AB13MD point itself is the start */
     for (i = 0; i < p * p; ++i) Hi[i] = 0.0;
     for (i = 0; i < p; ++i) Hi[i + i * p] = 1.0 / (f > 0.0 ? f : 1.0);
@@ -1113,6 +1262,14 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
         /* the gradient's rounding floor is ~sqrt(eps) f; at 1e-7 f a
          * smooth minimum is reached to ~1e-14 f */
         if (sqrt(gn) <= 1e-7 * f) break;
+        /* sigma_1 = sigma_2 (to 1e-8): a kink, certified by kink_cert */
+        if (s2 >= f * (1.0 - 1e-8)) {
+            dk[0] = 1.0;
+            for (i = 0; i < p; ++i) dk[i + 1] = exp(y[i]);
+            st = kink_cert(&kres, n, Z, m, off, dk, ar);
+            if (st) FAIL(st);
+            if (kres <= 1e-6) break;   /* the caller certifies at 1e-6 */
+        }
         for (i = 0; i < p; ++i) {
             double s = 0.0;
             for (j = 0; j < p; ++j) s -= Hi[i + j * p] * gr[j];
@@ -1156,6 +1313,7 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
             for (i = 0; i < p; ++i) yHy += grt[i] * Hy[i];
             for (i = 0; i < p; ++i) y[i] += s_[i];
             f = ft;
+            s2 = sv2[1];   /* the accepted trial was the last evaluation */
             for (i = 0; i < p; ++i) gr[i] += grt[i];   /* new gradient */
             if (sy > 1e-300) {
                 double a = (1.0 + yHy / sy) / sy;
@@ -1171,6 +1329,7 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
         double gn = 0.0;
         for (i = 0; i < p; ++i) gn += gr[i] * gr[i];
         *grel = f > 0.0 ? sqrt(gn) / f : 0.0;
+        if (kres < *grel) *grel = kres;
     }
     if (f < *ub) {
         *ub = f;
