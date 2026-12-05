@@ -1,38 +1,39 @@
-ip_n4 raporu - 2026-12-05 01:06
+ip_n4 raporu - 2026-12-05 17:45
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev13\matlab\ctrl\ctrl_mex.mexw64 (05-Ara-2026 01:06:11)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev15\matlab\ctrl\ctrl_mex.mexw64 (05-Ara-2026 17:45:12)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-construct      77     69      0        4      4      0 |      2.31      0.35
-convert       154    154      0        0      0      0 |      1.43      0.72
-arith         249    242      0        7      0      0 |      2.59      2.53
-intercon      100     98      0        2      0      0 |      2.58      1.86
-gen            99     95      0        0      4      0 |      2.69      3.20
-minreal       102    102      0        0      0      0 |      1.01      0.52
-sizes         117    115      0        1      1      0 |      0.14      1.38
-names          26     19      0        0      7      0 |      0.26      0.29
-descriptor    196    182      0        8      6      0 |      2.21      2.36
-realize       146    146      0        0      0      0 |      0.76      0.56
-extra          92     90      0        2      0      0 |      2.30      1.25
-query        1099    923      0      140     36      0 |      5.07      8.24
-freq          844    788      0       24     32      0 |      7.13      5.91
-time          196    165      0        0     31      0 |      3.83      1.73
-disc          281    225      0       42     14      0 |      3.25      1.61
-loop          108    100      0        8      0      0 |      2.08      3.72
-probe         659    530     12        1    116      0 |      3.80      4.19
-probe2        325    235      0        0     90      0 |      2.38      1.31
-probe3        320    176      0        0    144      0 |      1.13      1.03
-probe4         75     31      0        0     44      0 |      0.32      0.34
-toplam       5265   4485     12      239    529      0 |     47.26     43.09
+construct      77     69      0        4      4      0 |      2.14      0.36
+convert       154    154      0        0      0      0 |      1.27      0.64
+arith         249    242      0        7      0      0 |      1.92      1.89
+intercon      100     98      0        2      0      0 |      1.72      1.44
+gen            99     95      0        0      4      0 |      1.95      2.09
+minreal       102    102      0        0      0      0 |      0.90      0.44
+sizes         117    115      0        1      1      0 |      0.12      1.18
+names          26     19      0        0      7      0 |      0.17      0.19
+descriptor    196    182      0        8      6      0 |      1.78      1.81
+realize       146    146      0        0      0      0 |      0.62      0.42
+extra          92     90      0        2      0      0 |      1.65      1.01
+query        1099    923      0      140     36      0 |      3.57      5.77
+freq          844    788      0       24     32      0 |      6.59      5.38
+time          196    165      0        0     31      0 |      2.97      1.27
+disc          281    225      0       42     14      0 |      2.30      1.19
+loop          108    100      0        8      0      0 |      1.59      3.19
+probe         659    530     12        1    116      0 |      2.89      3.26
+probe2        325    235      0        0     90      0 |      2.55      1.44
+probe3        320    176      0        0    144      0 |      1.12      0.99
+probe4         75     31      0        0     44      0 |      0.36      0.29
+robust        186    165      4        5     12      0 |     12.84      2.86
+toplam       5451   4650     16      244    541      0 |     51.03     37.10
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
-     882  realizasyon ayni
-     480  kok sirasi ayni
+    1030  realizasyon ayni
+     518  kok sirasi ayni
      310  realizasyon farkli
-     249  tf katsayilari ayni
+     253  tf katsayilari ayni
       93  minreal: yakin iptal, G/C 1e-4 icinde
       79  kok sirasi farkli
       59  kesin stepinfo: referans kapsami disi
@@ -46,6 +47,7 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
       15  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 0.0e+00)
       14  getGainCrossover all: 2 kesisim (k>1: 0), sigma ile tutarli
       14  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.4e-15)
+       9  en buyuk fark 0.0e+00
        9  sonsuz-esdeger deger (>1e12, yuvarlama duzeyi)
        8  hata kimligi farkli: MATLAB Control:transformation:gramerror / C ctrl:status
        7  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.4e-14)
@@ -61,6 +63,14 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.0e-14)
        4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.0e-15)
        4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 4.1e-15)
+       4  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -4.0e-16, sertifika 1.0e-16
+       4  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.8e-14, sertifika 1.1e-16
+       4  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -3.0e-02, sertifika 1.7e-17
+       4  ust C/M-1 [-3.2e-03, -3.2e-03], alt M/C-1 en kotu -1.7e-09, sertifika 7.1e-17
+       4  ust C/M-1 [-4.9e-07, -4.9e-07], alt M/C-1 en kotu -2.3e-05, sertifika 5.7e-18
+       4  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu 0.0e+00, sertifika 5.3e-17
+       4  ust C/M-1 [-9.2e-05, -9.2e-05], alt M/C-1 en kotu -1.1e-06, sertifika 1.1e-16
+       4  ust C/M-1 [-9.8e-05, -9.8e-05], alt M/C-1 en kotu -5.4e-03, sertifika 1.1e-16
        3  MATLAB marji yaklasik (2.8e-04)
        3  MATLAB marji yaklasik (5.5e-04)
        3  hata kimligi farkli: MATLAB Control:combination:SampleTimeMismatch / C ctrl:status
@@ -77,6 +87,8 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.9e-15)
        3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.4e-16)
        3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 9.6e-15)
+       2  1(1) frekans M 10.3548 / C 10.357
+       2  C [0 0] M [0 0], frekans C NaN / M NaN
        2  MATLAB marji yaklasik (1.8e-04)
        2  MATLAB marji yaklasik (9.7e-04)
        2  RelAcc C/MATLAB orani 0.97..1.8
@@ -113,6 +125,27 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.9e-14)
        2  minreal: yaklasik indirgeme, C hatasi MATLAB hatasindan buyuk degil
        2  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 4.2e-08
+       2  ust C/M-1 [-1.6e-03, -1.2e-09], alt M/C-1 en kotu 9.9e-16, sertifika 4.4e-16
+       2  ust C/M-1 [-3.9e-03, -7.5e-09], alt M/C-1 en kotu 1.1e-15, sertifika 4.4e-16
+       1  1(1) frekans M 14.3461 / C 14.3549
+       1  1(1) mu: C [1.132508 1.132509] M [1.13023 1.132514] frekans M 3.00407 / C 2.99064
+       1  2(1) frekans M 10.3548 / C 10.357
+       1  2(1) frekans M 14.3461 / C 14.3549
+       1  2(1) mu: C [0.0196488 0.01964881] M [0.01962499 0.0196646] frekans M 0.976462 / C 0.976932
+       1  C [0.05431028 0.0543103] M [0.05420416 0.05431256], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 1.0e-15
+       1  C [0.07383954 0.07383957] M [0.07370258 0.07385148], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 5.8e-16
+       1  C [0.1084821 0.1084821] M [0.1082715 0.108488], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 3.3e-15
+       1  C [0.1642266 0.1642267] M [0.1639249 0.1642564], frekans C 3.70893 / M 3.6936, wcu kutup uzakligi 3.1e-15
+       1  C [0.2172411 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001
+       1  C [0.2172411 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.8e-16
+       1  C [0.3620685 0.3620687] M [0.361361 0.3620838], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.2e-16
+       1  C [0.3691977 0.3691979] M [0.3685129 0.3692574], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 4.7e-16
+       1  C [0.4339283 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961
+       1  C [0.4339283 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.1e-15
+       1  C [0.7232138 0.7232142] M [0.7218097 0.7232533], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 1.4e-15
+       1  C [0.8211329 0.8211334] M [0.8196243 0.8212819], frekans C 3.70893 / M 3.69361, wcu kutup uzakligi 4.2e-15
+       1  C [1.086206 1.086206] M [1.084083 1.086251], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 5.1e-16
+       1  C [2.169642 2.169643] M [2.165429 2.16976], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.7e-15
        1  MATLAB marji yaklasik (1.0e-04)
        1  MATLAB marji yaklasik (1.2e-04)
        1  MATLAB marji yaklasik (1.3e-05)
@@ -156,6 +189,10 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        1  RelAcc C/MATLAB orani 1.1..1.7
        1  RelAcc C/MATLAB orani 1.1..1.8
        1  RelAcc C/MATLAB orani 1.7..1.9
+       1  en buyuk fark 1.1e-19
+       1  en buyuk fark 1.4e-17
+       1  en buyuk fark 2.3e-16
+       1  en buyuk fark 8.7e-19
        1  getGainCrossover all: 3 kesisim (k>1: 0), sigma ile tutarli
        1  getGainCrossover all: 3 kesisim (k>1: 3), sigma ile tutarli
        1  getGainCrossover all: 4 kesisim (k>1: 4), sigma ile tutarli
@@ -198,6 +235,76 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.7e-15)
        1  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 1.2e-09
        1  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 1.6e-09
+       1  ust C/M-1 [-1.0e+00, -1.0e+00], alt M/C-1 en kotu 0.0e+00
+       1  ust C/M-1 [-1.0e+00, -1.0e+00], alt M/C-1 en kotu 0.0e+00, sertifika 0.0e+00
+       1  ust C/M-1 [-1.0e-03, -1.0e-03], alt M/C-1 en kotu -1.1e-06, sertifika 1.6e-17
+       1  ust C/M-1 [-1.0e-03, -1.0e-03], alt M/C-1 en kotu 4.5e+02
+       1  ust C/M-1 [-1.0e-08, -1.0e-08], alt M/C-1 en kotu 0.0e+00
+       1  ust C/M-1 [-1.0e-08, -1.0e-08], alt M/C-1 en kotu 0.0e+00, sertifika 2.2e-16
+       1  ust C/M-1 [-1.1e-07, -1.1e-07], alt M/C-1 en kotu -1.7e-02
+       1  ust C/M-1 [-1.1e-07, -1.1e-07], alt M/C-1 en kotu -1.7e-02, sertifika 9.1e-16
+       1  ust C/M-1 [-1.1e-07, -1.1e-07], alt M/C-1 en kotu -6.5e-02, sertifika 1.1e-16
+       1  ust C/M-1 [-1.6e-03, -1.2e-09], alt M/C-1 en kotu -2.2e-06, sertifika 2.2e-16
+       1  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -2.0e-03, sertifika 1.3e-16
+       1  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -4.0e-16
+       1  ust C/M-1 [-1.7e-06, -1.7e-06], alt M/C-1 en kotu -2.1e-14
+       1  ust C/M-1 [-1.7e-06, -1.7e-06], alt M/C-1 en kotu -2.1e-14, sertifika 2.2e-16
+       1  ust C/M-1 [-1.8e-08, -1.8e-08], alt M/C-1 en kotu -3.4e-16
+       1  ust C/M-1 [-1.8e-08, -1.8e-08], alt M/C-1 en kotu -3.4e-16, sertifika 2.0e-16
+       1  ust C/M-1 [-2.0e-03, -1.5e-11], alt M/C-1 en kotu 1.5e-15, sertifika 4.1e-16
+       1  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.0e-04, sertifika 2.2e-16
+       1  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.8e-14
+       1  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -1.0e+00, sertifika 1.7e-17
+       1  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -3.0e-02
+       1  ust C/M-1 [-2.8e-04, -9.3e-11], alt M/C-1 en kotu -1.6e-11, sertifika 3.4e-16
+       1  ust C/M-1 [-2.8e-06, -2.8e-06], alt M/C-1 en kotu -1.2e-16
+       1  ust C/M-1 [-2.8e-06, -2.8e-06], alt M/C-1 en kotu -1.2e-16, sertifika 2.2e-16
+       1  ust C/M-1 [-3.1e-03, -3.1e-03], alt M/C-1 en kotu -1.5e-04, sertifika 7.1e-17
+       1  ust C/M-1 [-3.1e-03, -3.1e-03], alt M/C-1 en kotu -2.3e-10
+       1  ust C/M-1 [-3.1e-03, -3.1e-03], alt M/C-1 en kotu -2.3e-10, sertifika 1.8e-16
+       1  ust C/M-1 [-3.2e-03, -3.2e-03], alt M/C-1 en kotu -1.7e-09
+       1  ust C/M-1 [-3.7e-03, -3.7e-03], alt M/C-1 en kotu -2.1e-16, sertifika 2.0e-16
+       1  ust C/M-1 [-3.7e-03, -3.7e-03], alt M/C-1 en kotu 1.2e-01
+       1  ust C/M-1 [-3.8e-03, -3.8e-10], alt M/C-1 en kotu 1.8e-15, sertifika 1.2e-15
+       1  ust C/M-1 [-3.9e-03, -7.5e-09], alt M/C-1 en kotu 3.7e-08, sertifika 3.3e-16
+       1  ust C/M-1 [-4.0e-04, -4.0e-04], alt M/C-1 en kotu -1.5e-01
+       1  ust C/M-1 [-4.0e-04, -4.0e-04], alt M/C-1 en kotu -1.5e-01, sertifika 2.2e-16
+       1  ust C/M-1 [-4.9e-03, -4.9e-03], alt M/C-1 en kotu -5.7e-15
+       1  ust C/M-1 [-4.9e-03, -4.9e-03], alt M/C-1 en kotu -5.7e-15, sertifika 2.2e-16
+       1  ust C/M-1 [-4.9e-07, -4.9e-07], alt M/C-1 en kotu -2.3e-05
+       1  ust C/M-1 [-4.9e-07, -4.9e-07], alt M/C-1 en kotu -2.5e-01, sertifika 5.7e-18
+       1  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu -2.2e-06, sertifika 1.3e-16
+       1  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu 0.0e+00
+       1  ust C/M-1 [-7.0e-04, 1.8e-04], alt M/C-1 en kotu 1.7e-07, sertifika 7.9e-14
+       1  ust C/M-1 [-8.2e-05, -8.2e-05], alt M/C-1 en kotu 2.0e-08
+       1  ust C/M-1 [-8.2e-05, -8.2e-05], alt M/C-1 en kotu 2.0e-08, sertifika 6.1e-17
+       1  ust C/M-1 [-9.2e-05, -9.2e-05], alt M/C-1 en kotu -1.1e-06
+       1  ust C/M-1 [-9.2e-05, -9.2e-05], alt M/C-1 en kotu -3.6e-05, sertifika 2.2e-16
+       1  ust C/M-1 [-9.8e-05, -9.8e-05], alt M/C-1 en kotu -5.4e-03
+       1  ust C/M-1 [0.0e+00, 0.0e+00], alt M/C-1 en kotu 0.0e+00
+       1  ust C/M-1 [0.0e+00, 0.0e+00], alt M/C-1 en kotu 0.0e+00, sertifika 0.0e+00
+       1  ust C/M-1 [0.0e+00, 0.0e+00], alt M/C-1 en kotu 3.8e-16
+       1  ust C/M-1 [0.0e+00, 0.0e+00], alt M/C-1 en kotu 3.8e-16, sertifika 2.4e-16
+       1  ust C/M-1 [1.1e-02, 1.1e-02], alt M/C-1 en kotu -5.4e-03, sertifika 6.9e-17
+       1  ust C/M-1 [1.2e-16, 1.2e-16], alt M/C-1 en kotu -1.2e-16
+       1  ust C/M-1 [1.2e-16, 1.2e-16], alt M/C-1 en kotu -1.2e-16, sertifika 2.2e-16
+       1  ust C/M-1 [1.4e-16, 1.4e-16], alt M/C-1 en kotu -1.4e-16
+       1  ust C/M-1 [1.4e-16, 1.4e-16], alt M/C-1 en kotu -1.4e-16, sertifika 2.6e-16
+       1  ust C/M-1 [2.1e-16, 2.1e-16], alt M/C-1 en kotu -2.1e-16
+       1  ust C/M-1 [2.1e-16, 2.1e-16], alt M/C-1 en kotu -2.1e-16, sertifika 2.2e-16
+       1  ust C/M-1 [3.6e-16, 3.6e-16], alt M/C-1 en kotu -1.8e-16
+       1  ust C/M-1 [3.6e-16, 3.6e-16], alt M/C-1 en kotu -1.8e-16, sertifika 0.0e+00
+       1  ust C/M-1 [4.0e-01, 4.0e-01], alt M/C-1 en kotu -1.0e+00, sertifika 1.7e-17
+       1  ust C/M-1 [4.0e-01, 4.0e-01], alt M/C-1 en kotu -7.9e-05, sertifika 1.7e-17
+       1  ust C/M-1 [5.4e-03, 5.4e-03], alt M/C-1 en kotu -2.3e-05, sertifika 1.1e-16
+       1  ust C/M-1 [5.4e-03, 5.4e-03], alt M/C-1 en kotu -2.5e-01, sertifika 1.1e-16
+       1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.5e-04, sertifika 2.4e-16
+       1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.7e-09, sertifika 2.4e-16
+       1  ust C/M-1 [5.8e-04, 5.8e-04], alt M/C-1 en kotu -1.8e-14, sertifika 3.3e-17
+       1  ust C/M-1 [5.8e-04, 5.8e-04], alt M/C-1 en kotu 1.2e-01
+       1  ust C/M-1 [6.2e-04, 6.2e-04], alt M/C-1 en kotu -6.5e-02, sertifika 6.9e-17
+       1  ust C/M-1 [6.6e-03, 6.6e-03], alt M/C-1 en kotu -5.9e-16, sertifika 6.7e-16
+       1  ust C/M-1 [6.6e-03, 6.6e-03], alt M/C-1 en kotu 1.2e+00
        1  w = 0 yakininda kesisim (yuvarlama duzeyi) getGainCrossover all: 2 kesisim (k>1: 0), sigma ile tutarli
 -- FAIL:
    probe/minreal_rule/n2_m1/e-6.5/Ts0 : derece 1 / C 2
@@ -212,6 +319,10 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
    probe/minreal_rule/n3_m2/e-6.5/Ts0.1 : derece 2 / C 3
    probe/minreal_rule/n8_m2/e-5.5/Ts0.1 : derece 8 / C 7
    probe/minreal_rule/unobsv_n5/e-5.5/Ts0.1 : derece 5 / C 4
+   robust/mussv/c1x3/opt_Uf : C alt siniri MATLAB'dan dusuk (1.2e-01)
+   robust/mussv/c1x5/opt_Uf : C alt siniri MATLAB'dan dusuk (1.2e+00)
+   robust/mussv/full_1_2_2/opt_Uf : C alt siniri MATLAB'dan dusuk (1.2e-01)
+   robust/mussv/scaled_c1x4/opt_Uf : C alt siniri MATLAB'dan dusuk (4.5e+02)
 -- betik hatalari:
 -- atlanan durumlarin nedenleri:
       36  cikis 2: prescale: C kendi olcekleme kurali, farkli: Freqs
@@ -231,6 +342,7 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        9  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMax); diger alanlar ayni
        7  operation setnames is not supported
        6  freqresp: otomatik frekans izgarasi gecici (MATLAB 6, C 40 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
+       6  mussv: repeated scalar blocks [k 0], k > 1, are not supported yet
        6  operation deal is not supported
        6  pade: only pade(T, N) with numeric T, N
        6  sigma: otomatik frekans izgarasi gecici (MATLAB 6, C 40 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
@@ -241,6 +353,7 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        4  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 2)
        4  freqresp: otomatik frekans izgarasi gecici (MATLAB 23, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
        4  freqresp: otomatik frekans izgarasi gecici (MATLAB 51, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       4  robstab: only robstab(usys) (no options)
        4  sigma: otomatik frekans izgarasi gecici (MATLAB 23, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
        4  sigma: otomatik frekans izgarasi gecici (MATLAB 51, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
        3  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 104 ornek; ortak ornekler ayni)
@@ -267,6 +380,7 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 56, C 53 nokta, 10 ortak; MATLAB izgarasinda yanit ayni)
        2  models with complex data are not supported
+       2  mussvextract: repeated scalar blocks [k 0], k > 1, are not supported yet
        2  sigma: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
        2  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 41 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
        2  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 45 nokta, 6 ortak; MATLAB izgarasinda yanit ayni)
@@ -366,7 +480,7 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
        1  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (PeakTime); diger alanlar ayni
 
 == 2. parfor testi
-   340 cagri: seri sonucla bit duzeyinde ayni 340, ayni iterasyonda tekrar ayni 340, en buyuk bagil fark 0.00e+00, hata 0
+   460 cagri: seri sonucla bit duzeyinde ayni 460, ayni iterasyonda tekrar ayni 460, en buyuk bagil fark 0.00e+00, hata 0
    ss(tf 2x2)           ayni   20  en buyuk fark 0.00e+00
    ss(zpk)              ayni   20  en buyuk fark 0.00e+00
    zpk(ss 6)            ayni   20  en buyuk fark 0.00e+00
@@ -384,23 +498,35 @@ toplam       5265   4485     12      239    529      0 |     47.26     43.09
    getValue genss       ayni   20  en buyuk fark 0.00e+00
    setBlockValue        ayni   20  en buyuk fark 0.00e+00
    NominalValue uss     ayni   20  en buyuk fark 0.00e+00
+   mussv 4x4            ayni   20  en buyuk fark 0.00e+00
+   loopsens 2x2         ayni   20  en buyuk fark 0.00e+00
+   diskmargin SISO      ayni   20  en buyuk fark 0.00e+00
+   diskmargin 2x2       ayni   20  en buyuk fark 0.00e+00
+   diskmargin(P,C) 2x2  ayni   20  en buyuk fark 0.00e+00
+   robstab uss          ayni   20  en buyuk fark 0.00e+00
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 2257.9         48.5     46.6
-   ss(zpk)                    1390.2         49.0     28.4
-   zpk(ss 6)                  3044.4        228.1     13.3
-   tf(ss 6)                   4285.6        171.1     25.0
-   tf(zpk)                    1770.1         40.9     43.3
-   feedback ss                1823.8         57.3     31.8
-   mtimes tf*ss               2655.1         58.8     45.2
-   plus zpk+zpk               6026.4         49.9    120.7
-   inv ss (disc.)                NaN         38.6      NaN
-   minreal ss                 2989.1        118.5     25.2
-   ss(improper tf)            1051.5         40.6     25.9
-   freqresp 200 pt            1813.3        192.9      9.4
-   freqresp disc.             1122.7        109.8     10.2
-   connect + AP              27784.5         89.2    311.6
-   getValue genss             1871.8         55.0     34.0
-   setBlockValue              1161.1         78.5     14.8
-   NominalValue uss           1899.7         58.1     32.7
+   ss(tf 2x2)                 1697.8         36.6     46.4
+   ss(zpk)                    1231.2         33.1     37.2
+   zpk(ss 6)                  2429.8        143.1     17.0
+   tf(ss 6)                   3979.4        171.5     23.2
+   tf(zpk)                     889.6         24.7     36.0
+   feedback ss                 909.6         37.2     24.4
+   mtimes tf*ss               3334.7         40.1     83.2
+   plus zpk+zpk               5471.6         61.6     88.8
+   inv ss (disc.)                NaN         30.6      NaN
+   minreal ss                 2633.6         64.0     41.1
+   ss(improper tf)             887.5         28.4     31.2
+   freqresp 200 pt            1603.6        176.6      9.1
+   freqresp disc.             1591.6        108.7     14.6
+   connect + AP              17713.6         82.2    215.6
+   getValue genss              955.6         37.6     25.4
+   setBlockValue               848.9         46.4     18.3
+   NominalValue uss           1803.2         37.5     48.0
+   mussv 4x4                  8877.5        243.5     36.5
+   loopsens 2x2              20319.9        106.8    190.2
+   diskmargin SISO            5780.7        209.1     27.6
+   diskmargin 2x2            60749.5        792.4     76.7
+   diskmargin(P,C) 2x2       75723.7       4923.5     15.4
+   robstab uss              106079.8        196.1    541.0
