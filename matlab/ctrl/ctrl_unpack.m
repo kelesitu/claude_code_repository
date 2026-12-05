@@ -41,6 +41,9 @@ switch s.cls
         else
             x = frd(s.resp, s.w, s.Ts, 'FrequencyUnit', s.unit);
         end
+    case 'struct'
+        % plain MATLAB struct (array) result
+        x = s.val;
     case 'fields'
         % struct result (getBlockValue(M)): field names and ctrl data
         x = struct();

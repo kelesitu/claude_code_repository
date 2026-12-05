@@ -62,6 +62,35 @@ D1 = ultidyn('d1', [1 1]);
 U = feedback(P * (1 + 0.2 * D1), 1);
 pU = ctrl_pack(U);
 jobs = add(jobs, 'NominalValue uss', {'nominal', pU}, @() U.NominalValue);
+
+% robust (rows 66-70): stable loops
+Mm = complex(randn(4), randn(4));
+jobs = add(jobs, 'mussv 4x4', {'mussv', Mm, ones(4, 2), ''}, @() mussv(Mm, ones(4, 2)));
+Pr = tf(1, [1 2 3 1]);
+Cr = tf([2 1], [1 0.5]);
+Lr = Pr * Cr;
+Pm = ss([-1 0.3; 0.2 -2], eye(2), [1 0.5; 0 1], 0);
+Cm = ss(-3, [1 1], [1; 0.4], [0.5 0; 0.1 0.6]);
+Lm = Pm * Cm;
+pPm = ctrl_pack(Pm);
+pCm = ctrl_pack(Cm);
+jobs = add(jobs, 'loopsens 2x2', {'loopsens', pPm, pCm}, @() loopsens(Pm, Cm));
+jobs = add(jobs, 'diskmargin SISO', {'diskmargin', ctrl_pack(Lr), 0}, @() diskmargin(Lr));
+jobs = add(jobs, 'diskmargin 2x2', {'diskmargin', ctrl_pack(Lm), 0}, @() dm2(Lm));
+jobs = add(jobs, 'diskmargin(P,C) 2x2', {'diskmargin_io', pPm, pCm, 0}, @() diskmargin(Pm, Cm));
+D2 = ultidyn('d2', [1 1]);
+Tu = feedback(Pr * (1 + 0.5 * D2) * Cr, 1);
+jobs = add(jobs, 'robstab uss', {'robstab', ctrl_pack(Tu), 1}, @() rs2(Tu));
+end
+
+function MM = dm2(L)
+% both diskmargin outputs, as ctrl_mex computes them
+[~, MM] = diskmargin(L);
+end
+
+function w = rs2(T)
+% stabmarg and wcu, as ctrl_mex computes them (no report)
+[~, w] = robstab(T);
 end
 
 function jobs = add(jobs, name, args, ml)

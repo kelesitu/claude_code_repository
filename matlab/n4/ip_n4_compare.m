@@ -306,7 +306,7 @@ if ~isequal(size(out), size(Rs))
 end
 exact = {'size', 'length', 'numel', 'ndims', 'isempty', 'order', 'isproper', 'getprop', ...
     'isstable', 'isreal', 'isfinite'};
-roots = {'pole', 'zero', 'tzero', 'eig', 'damp', 'lqr', 'dlqr', 'zpkdata'};
+roots = {'pole', 'zero', 'tzero', 'eig', 'damp', 'lqr', 'dlqr', 'zpkdata', 'loopsens'};
 tol = 1e-8;
 if any(strcmp(op, exact))
     tol = 1e-12;

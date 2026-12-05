@@ -29,6 +29,21 @@ function out = ip_n4_check(varargin)
 %   and G scalings may differ from MATLAB's (another optimal scaling).
 %   mussvextract of MATLAB's muinfo must equal MATLAB's result.
 %
+%   diskmargin: struct sizes and fields must agree, and a NaN Frequency
+%   (unstable closed loop) on the same entries. Where MATLAB's margin is
+%   exact (LowerBound = UpperBound: one loop at a time, SISO) C's
+%   DiskMargin / LowerBound / UpperBound must agree to 1e-6; multiloop
+%   margins (MM, MMIO) are mu bounds: C's [LowerBound, UpperBound] must lie
+%   within MATLAB's (1e-3 slack). C's GainMargin / PhaseMargin must follow
+%   from its DiskMargin; Frequency (flat peaks) is information only.
+%
+%   robstab: the stabmarg bounds as for the multiloop disk margins and the
+%   same nominal stability (NaN CriticalFrequency). wcu: ss blocks of
+%   MATLAB's sizes and sample time, each stable with peak gain
+%   UpperBound * Bound, and usubs(usys, wcu) must have a pole at the
+%   critical frequency (1e-6). Its realization may differ from MATLAB's.
+%   info: fields, Model, Frequency and Bounds.
+%
 %   State-basis dependent results (ssdata/dssdata, ctrb, obsv and the
 %   state trajectory of step for a descriptor model, or an improper model)
 %   that differ element by element are checked with ip_n4_basis: C may use
@@ -87,6 +102,10 @@ try
         r.detail = ['C hatasi: ' cmsg];
     elseif any(strcmp(op, {'mussv', 'mussvextract'}))
         [r.status, r.detail, r.info] = mucmp(op, o, [{Rs}, cinfo.out], args, nout, reg);
+    elseif strcmp(op, 'diskmargin')
+        [r.status, r.detail, r.info] = dmcmp(o, [{Rs}, cinfo.out], args, nout, reg);
+    elseif strcmp(op, 'robstab')
+        [r.status, r.detail, r.info] = rscmp(o, [{Rs}, cinfo.out], args, nout, reg);
     elseif nout == 1 && strcmp(op, 'stepinfo') && ~isempty(args) && isa(args{1}, 'lti')
         % stepinfo(sys): C's MATLAB-grid version against MATLAB, and C's
         % exact characteristics against an independent exact reference
@@ -698,4 +717,284 @@ if e > 1e-10
     ok = false;
     msg = sprintf('deger farki %.1e', e);
 end
+end
+
+% ----------------------------------------------------------------------
+% diskmargin / robstab
+
+function [st, det, inf] = dmcmp(o, C, args, nout, reg)
+% diskmargin (see the header)
+st = 'pass';
+det = '';
+inf = '';
+if numel(C) < nout
+    st = 'skip';
+    det = sprintf('diskmargin: %d cikis destekleniyor', numel(C));
+    return;
+end
+io = numel(args) == 3 || (numel(args) == 2 && ~(isnumeric(args{2}) && isscalar(args{2})));
+sg = 0;
+if numel(args) == 3
+    sg = double(args{3});
+elseif numel(args) == 2 && ~io
+    sg = double(args{2});
+end
+notes = {};
+for k = 1:nout
+    m = o{k};
+    c = ctrl_unpack(C{k}, reg);
+    if ~isstruct(c) || ~isequal(size(c), size(m)) || ~isequal(fieldnames(c), fieldnames(m))
+        st = 'FAIL';
+        det = sprintf('cikis %d: struct boyutu / alanlari', k);
+        return;
+    end
+    for j = 1:numel(m)
+        [ok, msg, note] = dmone(m(j), c(j), sg);
+        if ~ok
+            st = 'FAIL';
+            det = sprintf('cikis %d(%d): %s', k, j, msg);
+            return;
+        end
+        if ~isempty(note)
+            notes{end + 1} = sprintf('%d(%d) %s', k, j, note); %#ok<AGROW>
+        end
+    end
+end
+inf = strjoin(notes, '; ');
+end
+
+function [ok, msg, note] = dmone(m, c, sg)
+% one disk margin struct: MATLAB m, C c
+ok = false;
+msg = '';
+note = '';
+f = {'GainMargin', 'PhaseMargin', 'DiskMargin', 'LowerBound', 'UpperBound', 'Frequency'};
+for i = 1:numel(f)
+    if ~isa(c.(f{i}), 'double') || ~isequal(size(c.(f{i})), size(m.(f{i})))
+        msg = [f{i} ': sinif / boyut'];
+        return;
+    end
+end
+if isnan(m.Frequency) ~= isnan(c.Frequency)
+    msg = sprintf('kapali dongu kararliligi farkli (Frequency M %g / C %g)', m.Frequency, c.Frequency);
+    return;
+end
+if c.LowerBound > c.UpperBound * (1 + 1e-9)
+    msg = 'C LowerBound > UpperBound';
+    return;
+end
+if c.DiskMargin ~= c.LowerBound
+    msg = 'C DiskMargin ~= LowerBound';
+    return;
+end
+[gm, pm] = dmgp(c.DiskMargin, sg);
+if ~relclose(gm, c.GainMargin, 1e-7, 0) || ~relclose(pm, c.PhaseMargin, 1e-7, 1e-9)
+    msg = 'C GainMargin / PhaseMargin DiskMargin ile tutarsiz';
+    return;
+end
+if relclose(m.LowerBound, m.UpperBound, 1e-8, 0)
+    % single loop (MATLAB's margin is exact): the same to 1e-6
+    for i = 3:5
+        if ~relclose(m.(f{i}), c.(f{i}), 1e-6, 0)
+            msg = sprintf('%s: M %.10g / C %.10g', f{i}, m.(f{i}), c.(f{i}));
+            return;
+        end
+    end
+    if ~relclose(m.GainMargin, c.GainMargin, 1e-5, 0) || ~relclose(m.PhaseMargin, c.PhaseMargin, 1e-5, 1e-6)
+        note = sprintf('GM/PM M %s %s / C %s %s', mat2str(m.GainMargin, 8), ...
+            mat2str(m.PhaseMargin, 8), mat2str(c.GainMargin, 8), mat2str(c.PhaseMargin, 8));
+    end
+else
+    % multiloop: mu bounds; C's interval within MATLAB's (1e-3 slack)
+    rl = relside(m.LowerBound, c.LowerBound);     % > 0: C below MATLAB
+    ru = relside(c.UpperBound, m.UpperBound);     % > 0: C above MATLAB
+    if rl > 1e-3
+        msg = sprintf('C LowerBound MATLAB''dan dusuk (%.10g / %.10g)', c.LowerBound, m.LowerBound);
+        return;
+    end
+    if ru > 1e-3
+        msg = sprintf('C UpperBound MATLAB''dan yuksek (%.10g / %.10g)', c.UpperBound, m.UpperBound);
+        return;
+    end
+    note = sprintf('mu: C [%.7g %.7g] M [%.7g %.7g]', c.LowerBound, c.UpperBound, ...
+        m.LowerBound, m.UpperBound);
+end
+if ~isnan(m.Frequency) && ~relclose(m.Frequency, c.Frequency, 1e-6, 0)
+    note = strtrim(sprintf('%s frekans M %.6g / C %.6g', note, m.Frequency, c.Frequency));
+end
+ok = true;
+end
+
+function [gm, pm] = dmgp(alpha, sg)
+% GainMargin / PhaseMargin of disk margin alpha with skew sg
+% (ctrl_diskm_fill)
+a = (1 - sg) / 2;
+b = (1 + sg) / 2;
+if alpha == 0
+    gm = [1 1];
+    pm = [-0 0];
+    return;
+end
+if isinf(alpha)
+    if b > 0
+        g1 = -a / b;
+    else
+        g1 = -Inf;
+    end
+    g2 = g1;
+    gmax = Inf;
+else
+    g1 = (1 - a * alpha) / (1 + b * alpha);
+    if 1 - b * alpha ~= 0
+        g2 = (1 + a * alpha) / (1 - b * alpha);
+    else
+        g2 = Inf;
+    end
+    if b * alpha < 1
+        gmax = g2;
+    else
+        gmax = Inf;
+    end
+end
+if g2 == Inf
+    c = g1;
+elseif g1 == -Inf || g1 + g2 == 0
+    c = -1;
+else
+    c = (1 + g1 * g2) / (g1 + g2);
+end
+c = min(1, max(-1, c));
+gm = [max(g1, 0), gmax];
+p = acos(c) * 180 / pi;
+pm = [-p, p];
+end
+
+function t = relclose(a, b, rtol, atol)
+% elementwise |a - b| <= max(rtol * max(|a|, |b|), atol); equal Inf / NaN
+t = isequal(size(a), size(b));
+if ~t
+    return;
+end
+for i = 1:numel(a)
+    if a(i) == b(i) || (isnan(a(i)) && isnan(b(i)))
+        continue;
+    end
+    if ~isfinite(a(i)) || ~isfinite(b(i)) || ...
+            abs(a(i) - b(i)) > max(rtol * max(abs(a(i)), abs(b(i))), atol)
+        t = false;
+        return;
+    end
+end
+end
+
+function [st, det, inf] = rscmp(o, C, args, nout, reg)
+% robstab (see the header)
+st = 'FAIL';
+det = '';
+inf = '';
+if numel(C) < nout
+    st = 'skip';
+    det = sprintf('robstab: %d cikis destekleniyor', numel(C));
+    return;
+end
+for k = 1:nout
+    C{k} = ctrl_unpack(C{k}, reg);
+end
+m = o{1};
+c = C{1};
+f = {'LowerBound', 'UpperBound', 'CriticalFrequency'};
+if ~isstruct(c) || ~isequal(size(c), size(m)) || ~isequal(fieldnames(c), fieldnames(m))
+    det = 'stabmarg alanlari';
+    return;
+end
+for i = 1:numel(f)
+    if ~isa(c.(f{i}), 'double') || ~isscalar(c.(f{i}))
+        det = ['stabmarg.' f{i} ': sinif / boyut'];
+        return;
+    end
+end
+if isnan(m.CriticalFrequency) ~= isnan(c.CriticalFrequency)
+    det = sprintf('nominal kararlilik farkli (CriticalFrequency M %g / C %g)', ...
+        m.CriticalFrequency, c.CriticalFrequency);
+    return;
+end
+if c.LowerBound > c.UpperBound * (1 + 1e-9)
+    det = 'C LowerBound > UpperBound';
+    return;
+end
+rl = relside(m.LowerBound, c.LowerBound);
+ru = relside(c.UpperBound, m.UpperBound);
+if rl > 1e-3
+    det = sprintf('C LowerBound MATLAB''dan dusuk (%.10g / %.10g)', c.LowerBound, m.LowerBound);
+    return;
+end
+if ru > 1e-3
+    det = sprintf('C UpperBound MATLAB''dan yuksek (%.10g / %.10g)', c.UpperBound, m.UpperBound);
+    return;
+end
+inf = sprintf('C [%.7g %.7g] M [%.7g %.7g], frekans C %.6g / M %.6g', c.LowerBound, ...
+    c.UpperBound, m.LowerBound, m.UpperBound, c.CriticalFrequency, m.CriticalFrequency);
+if nout >= 2
+    % wcu: ss blocks of size UpperBound*Bound that make usys unstable at
+    % the critical frequency
+    w = C{2};
+    wm = o{2};
+    usys = args{1};
+    if ~isstruct(w) || ~isequal(fieldnames(w), fieldnames(wm))
+        det = 'wcu alanlari';
+        return;
+    end
+    names = fieldnames(wm);
+    for i = 1:numel(names)
+        x = w.(names{i});
+        y = wm.(names{i});
+        if ~isa(x, 'ss') || ~isequal(size(x), size(y)) || x.Ts ~= y.Ts
+            det = sprintf('wcu.%s: sinif / boyut / Ts', names{i});
+            return;
+        end
+        if isfinite(c.UpperBound)
+            tgt = c.UpperBound * usys.Uncertainty.(names{i}).Bound;
+            nx = norm(x, 'inf');
+            if abs(nx - tgt) > 1e-6 * max(tgt, realmin) || (order(x) > 0 && ~isstable(x))
+                det = sprintf('wcu.%s: Hinf %.10g (beklenen UpperBound*Bound %.10g), kararli %d', ...
+                    names{i}, nx, tgt, isstable(x));
+                return;
+            end
+        end
+    end
+    wc = c.CriticalFrequency;
+    if isfinite(wc) && isfinite(c.UpperBound)
+        p = pole(usubs(usys, w));
+        if usys.Ts == 0
+            z0 = 1i * wc;
+        else
+            z0 = exp(1i * wc * abs(usys.Ts));
+        end
+        d = min(abs(p - z0));
+        if isempty(d) || d > 1e-6 * max(1, abs(z0))
+            det = sprintf('wcu ile kapali dongunun kritik noktada kutbu yok (uzaklik %.1e)', d);
+            return;
+        end
+        inf = sprintf('%s, wcu kutup uzakligi %.1e', inf, d);
+    end
+end
+if nout >= 3
+    im = o{3};
+    ic = C{3};
+    if ~isstruct(ic) || ~isequal(fieldnames(ic), fieldnames(im))
+        det = 'info alanlari';
+        return;
+    end
+    if ~isequal(ic.Model, im.Model) || ~isequaln(ic.Frequency, c.CriticalFrequency) || ...
+            ~isequal(ic.Bounds, [c.LowerBound, c.UpperBound])
+        det = 'info.Model / Frequency / Bounds';
+        return;
+    end
+    if ~isstruct(ic.WorstPerturbation) || ~isequal(fieldnames(ic.WorstPerturbation), names) || ...
+            ~isstruct(ic.Sensitivity) || ~isequal(fieldnames(ic.Sensitivity), fieldnames(im.Sensitivity))
+        det = 'info.WorstPerturbation / Sensitivity alanlari';
+        return;
+    end
+end
+st = 'pass';
 end

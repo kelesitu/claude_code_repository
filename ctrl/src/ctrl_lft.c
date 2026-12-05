@@ -9,6 +9,7 @@
  */
 #include <string.h>
 #include "ctrl/ctrl_lft.h"
+#include "ctrl/ctrl_robust.h"
 #include "ctrl_internal.h"
 
 ctrl_int ctrl_lft_nz(const ctrl_lft *g)
@@ -734,4 +735,81 @@ int ctrl_lft_sensitivity(ctrl_lft *out, const ctrl_lft *g, ctrl_int nloc, const 
     ms = sig_list(nloc, locs, comp ? CTRL_SIG_Z : CTRL_SIG_W, 0, NULL, ar);
     if (!in || !ms) return CTRL_E_NOMEM;
     return ctrl_lft_transfer(out, g, nloc, in, nloc, ms, 1.0, nopen, open, nloc, in, ar);
+}
+
+/* ---- loopsens ------------------------------------------------------------
+ * Closed loop of P (ny-by-nu) and C (nu-by-ny), negative feedback, states
+ * [xP; xC] (as MATLAB's loopsens, measured round 12):
+ *   uP = di - yC,  uC = yP + do
+ * T: outputs [uP; yC; uC; -yP] for inputs [di; do]. */
+static int loop_link(ctrl_lft *T, const ctrl_lft *P, const ctrl_lft *C, ctrl_arena *ar)
+{
+    ctrl_lft it[2];
+    ctrl_int nu = P->nu, ny = P->ny, mu, py, nv, nz, i;
+    double *Mx, *Nx, *Qx, *Rx;
+    if (C->nu != ny || C->ny != nu) return CTRL_E_DIM;
+    it[0] = *P;
+    it[1] = *C;
+    mu = nu + ny;
+    py = ny + nu;
+    nv = nu + ny;
+    nz = 2 * nu + 2 * ny;
+    Mx = zeros(ar, mu, py); Nx = zeros(ar, mu, nv);
+    Qx = zeros(ar, nz, py); Rx = zeros(ar, nz, nv);
+    if (!Mx || !Nx || !Qx || !Rx) return CTRL_E_NOMEM;
+    for (i = 0; i < nu; ++i) {
+        Mx[i + (ny + i) * CTRL_LD(mu)] = -1.0;          /* uP = di - yC */
+        Nx[i + i * CTRL_LD(mu)] = 1.0;
+        Qx[i + (ny + i) * CTRL_LD(nz)] = -1.0;          /* z: uP        */
+        Rx[i + i * CTRL_LD(nz)] = 1.0;
+        Qx[(nu + i) + (ny + i) * CTRL_LD(nz)] = 1.0;    /* z: yC        */
+    }
+    for (i = 0; i < ny; ++i) {
+        Mx[(nu + i) + i * CTRL_LD(mu)] = 1.0;           /* uC = yP + do */
+        Nx[(nu + i) + (nu + i) * CTRL_LD(mu)] = 1.0;
+        Qx[(2 * nu + i) + i * CTRL_LD(nz)] = 1.0;       /* z: uC        */
+        Rx[(2 * nu + i) + (nu + i) * CTRL_LD(nz)] = 1.0;
+        Qx[(2 * nu + ny + i) + i * CTRL_LD(nz)] = -1.0; /* z: -yP       */
+    }
+    return lft_link(T, 2, it, nv, nz, Mx, Nx, Qx, Rx, 0, ar);
+}
+
+int ctrl_lft_loopsens(ctrl_lft *out, const ctrl_lft *P, const ctrl_lft *C, ctrl_arena *ar)
+{
+    ctrl_lft T;
+    ctrl_int nu = P->nu, ny = P->ny, i, k;
+    ctrl_int *idx;
+    /* [row offset, row count, col offset, col count] of Si Ti So To PSi CSo */
+    ctrl_int sel[6][4];
+    CTRL_TRY(loop_link(&T, P, C, ar));
+    idx = ctrl_arena_ints(ar, 2 * (nu + ny) + 1);
+    if (!idx) return CTRL_E_NOMEM;
+    sel[0][0] = 0;            sel[0][1] = nu; sel[0][2] = 0;  sel[0][3] = nu;   /* Si  */
+    sel[1][0] = nu;           sel[1][1] = nu; sel[1][2] = 0;  sel[1][3] = nu;   /* Ti  */
+    sel[2][0] = 2 * nu;       sel[2][1] = ny; sel[2][2] = nu; sel[2][3] = ny;   /* So  */
+    sel[3][0] = 2 * nu + ny;  sel[3][1] = ny; sel[3][2] = nu; sel[3][3] = ny;   /* To  */
+    sel[4][0] = 2 * nu;       sel[4][1] = ny; sel[4][2] = 0;  sel[4][3] = nu;   /* PSi */
+    sel[5][0] = nu;           sel[5][1] = nu; sel[5][2] = nu; sel[5][3] = ny;   /* CSo */
+    for (k = 0; k < 6; ++k) {
+        ctrl_int *rows = idx, *cols = idx + sel[k][1];
+        for (i = 0; i < sel[k][1]; ++i) rows[i] = sel[k][0] + i;
+        for (i = 0; i < sel[k][3]; ++i) cols[i] = sel[k][2] + i;
+        CTRL_TRY(ctrl_lft_subsys(&out[k], &T, sel[k][1], rows, sel[k][3], cols, ar));
+    }
+    return CTRL_OK;
+}
+
+int ctrl_lft_loopio(ctrl_lft *out, const ctrl_lft *P, const ctrl_lft *C, ctrl_arena *ar)
+{
+    ctrl_lft T;
+    ctrl_int nu = P->nu, ny = P->ny, i;
+    ctrl_int *rows, *cols;
+    CTRL_TRY(loop_link(&T, P, C, ar));
+    rows = ctrl_arena_ints(ar, nu + ny + 1);
+    cols = ctrl_arena_ints(ar, nu + ny + 1);
+    if (!rows || !cols) return CTRL_E_NOMEM;
+    for (i = 0; i < nu; ++i) rows[i] = i;                  /* uP */
+    for (i = 0; i < ny; ++i) rows[nu + i] = 2 * nu + i;    /* uC */
+    for (i = 0; i < nu + ny; ++i) cols[i] = i;
+    return ctrl_lft_subsys(out, &T, nu + ny, rows, nu + ny, cols, ar);
 }

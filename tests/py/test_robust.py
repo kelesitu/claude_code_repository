@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""
+test_robust.py - check the Robust Control functions (ctrl_mu.c: mussv /
+mussvextract, ctrl_lft.c: loopsens, ctrl_robstab.c: diskmargin / robstab)
+against independent NumPy / SciPy computations on random systems
+(MATLAB comparison is done by N4).
+
+References:
+  mu of a rank-one M = u v^H with scalar complex blocks: sum |u_i| |v_i|;
+  one full block: sigma_max(M); up to three complex blocks (scalar or
+  full): mu = inf_D sigma_max(D M D^-1) (exact), minimized here with SciPy.
+  Disk margins: alpha = 1 / sup_w mu(S - aI), S = (I + L)^-1, on a dense
+  grid refined by bounded scalar optimization.
+
+    python3 tests/py/test_robust.py [--lib build/libctrl.so]
+"""
+import argparse
+import ctypes as ct
+import os
+import sys
+
+import numpy as np
+import scipy.optimize as so
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from ref_check import SS, Arena  # noqa: E402
+from ref_lft import BLOCK, LFT  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
+P = ct.POINTER
+DP = P(ct.c_double)
+IP = P(ct.c_ssize_t)
+
+
+class MuBlk(ct.Structure):
+    _fields_ = [(n, ct.c_ssize_t) for n in ("nblk", "nr", "nc", "nd", "ng", "np", "nreal")] + \
+               [(n, IP) for n in ("kind", "r", "c", "ro", "co", "perm", "poff")]
+
+
+class MuInfo(ct.Structure):
+    _fields_ = [("bnds", ct.c_double * 2), ("dvec", DP), ("gvec", DP), ("pvec", DP), ("sens", DP)]
+
+
+class DiskM(ct.Structure):
+    _fields_ = [("GainMargin", ct.c_double * 2), ("PhaseMargin", ct.c_double * 2),
+                ("DiskMargin", ct.c_double), ("LowerBound", ct.c_double),
+                ("UpperBound", ct.c_double), ("Frequency", ct.c_double)]
+
+
+class StabMarg(ct.Structure):
+    _fields_ = [("LowerBound", ct.c_double), ("UpperBound", ct.c_double),
+                ("CriticalFrequency", ct.c_double)]
+
+
+def fptr(a):
+    return a.ctypes.data_as(DP)
+
+
+class Lib:
+    def __init__(self, path):
+        self.L = ct.CDLL(path)
+        self.buf = ct.create_string_buffer(1 << 26)
+        self.ar = Arena()
+        self.L.ctrl_arena_init(ct.byref(self.ar), self.buf, ct.c_size_t(1 << 26))
+        self.keep = []
+
+    def reset(self):
+        self.L.ctrl_arena_reset(ct.byref(self.ar))
+        self.keep = []
+
+    def mk(self, A, B, C, D, Ts=0.0):
+        s = SS()
+        A, B, C, D = (np.asfortranarray(np.atleast_2d(X), float) for X in (A, B, C, D))
+        s.nx, s.ny, s.nu, s.Ts = A.shape[0], D.shape[0], D.shape[1], Ts
+        for nm, M in (("A", A), ("B", B), ("C", C), ("D", D)):
+            self.keep.append(M)
+            setattr(s, nm, fptr(M))
+        s.E = None
+        return s
+
+
+def ss_np(s):
+    """numpy (A, B, C, D) of a C ctrl_ss (explicit models only)"""
+    nx, ny, nu = s.nx, s.ny, s.nu
+
+    def get(p, r, c):
+        if r * c == 0:
+            return np.zeros((r, c))
+        return np.ctypeslib.as_array(p, shape=(r * c,)).reshape((r, c), order="F").copy()
+    assert not s.E, "descriptor output"
+    return get(s.A, nx, nx), get(s.B, nx, nu), get(s.C, ny, nx), get(s.D, ny, nu)
+
+
+def fr(sys_, s):
+    A, B, C, D = sys_
+    if A.shape[0] == 0:
+        return D.astype(complex)
+    return C @ np.linalg.solve(s * np.eye(A.shape[0]) - A, B) + D
+
+
+def pt(w, Ts):
+    return 1j * w if Ts == 0 else np.exp(1j * w * Ts)
+
+
+def rss(rng, n, p, m, Ts=0.0):
+    A = rng.standard_normal((n, n))
+    if Ts == 0:
+        A -= (max(np.linalg.eigvals(A).real) + 0.3) * np.eye(n)
+    else:
+        A *= 0.9 / max(abs(np.linalg.eigvals(A)))
+    return A, rng.standard_normal((n, m)), rng.standard_normal((p, n)), rng.standard_normal((p, m))
+
+
+def rel(a, b):
+    if a == b:
+        return 0.0
+    return abs(a - b) / max(abs(a), abs(b))
+
+
+class Checker:
+    def __init__(self):
+        self.n = 0
+        self.fails = []
+
+    def __call__(self, name, ok, msg=""):
+        self.n += 1
+        if not ok:
+            self.fails.append(f"{name}: {msg}")
+        return ok
+
+
+# ---- mu references -------------------------------------------------------
+
+def mu_dscale(M, sizes):
+    """inf_D sigma_max(D M D^-1) for square full complex blocks of the
+    given sizes (exact mu for up to three blocks)"""
+    nb = len(sizes)
+    if nb == 1:
+        return np.linalg.norm(M, 2)
+    idx = np.repeat(np.arange(nb), sizes)
+
+    def f(x):
+        d = np.exp(np.concatenate(([0.0], x)))[idx]
+        return np.linalg.norm((d[:, None] * M) / d[None, :], 2)
+    # sigma_max(D M D^-1) is convex in log d: one start suffices
+    r = so.minimize(f, np.zeros(nb - 1), method="Nelder-Mead",
+                    options=dict(xatol=1e-12, fatol=1e-15, maxiter=20000, maxfev=40000))
+    return r.fun
+
+
+def mussv(lib, M, blk, opt=0):
+    """C mussv and mussvextract VDelta of one matrix: ub, lb, VDelta"""
+    L = lib.L
+    lib.reset()
+    blk = np.asfortranarray(np.atleast_2d(np.asarray(blk, float)))
+    lib.keep.append(blk)
+    b = MuBlk()
+    st = L.ctrl_mublk_init(ct.byref(b), fptr(blk), ct.c_ssize_t(blk.shape[0]), ct.byref(lib.ar))
+    assert st == 0, st
+    M = np.asfortranarray(np.asarray(M, complex))
+    Mc = np.zeros(2 * M.size)
+    Mc[0::2], Mc[1::2] = M.real.ravel(order="F"), M.imag.ravel(order="F")
+    d, g = np.zeros(max(b.nd, 1)), np.zeros(max(b.ng, 1))
+    p, s = np.zeros(2 * max(b.np, 1)), np.zeros(b.nblk)
+    info = MuInfo()
+    info.dvec, info.gvec, info.pvec, info.sens = fptr(d), fptr(g), fptr(p), fptr(s)
+    st = L.ctrl_mussv(ct.byref(info), fptr(Mc), ct.byref(b), ct.c_uint(opt), None, ct.byref(lib.ar))
+    assert st == 0, st
+    ub, lb = info.bnds[0], info.bnds[1]
+    VD = np.zeros(2 * b.nr * b.nc)
+    st = L.ctrl_mussvextract(fptr(VD), *([None] * 9), ct.byref(b), ct.c_double(ub),
+                             fptr(d), fptr(g), fptr(p))
+    assert st == 0, st
+    return ub, lb, (VD[0::2] + 1j * VD[1::2]).reshape((b.nc, b.nr), order="F")
+
+
+def cert(M, VD, lb):
+    """lower-bound certificate error: sigma_min(I - M VD) and | ||VD|| lb - 1 |"""
+    n = M.shape[0]
+    e1 = np.linalg.svd(np.eye(n) - M @ VD, compute_uv=False)[-1] / max(1.0, np.linalg.norm(M, 2) * np.linalg.norm(VD, 2))
+    e2 = abs(np.linalg.norm(VD, 2) * lb - 1)
+    return max(e1, e2)
+
+
+def check_mussv(lib, rng, ck):
+    cplx = lambda *s: rng.standard_normal(s) + 1j * rng.standard_normal(s)  # noqa: E731
+    for t in range(20):
+        n = 2 + t % 4
+        u, v = cplx(n), cplx(n)
+        mu = np.sum(abs(u) * abs(v))
+        ub, lb, VD = mussv(lib, np.outer(u, v.conj()), np.ones((n, 2)))
+        ck(f"mussv rank-one {t}", rel(ub, mu) < 2e-6 and rel(lb, mu) < 2e-6,
+           f"[{ub:.10g} {lb:.10g}] exact {mu:.10g}")
+        ck(f"mussv rank-one cert {t}", cert(np.outer(u, v.conj()), VD, lb) < 1e-8)
+    for t in range(10):
+        n = 1 + t % 4
+        M = cplx(n, n)
+        s = np.linalg.norm(M, 2)
+        ub, lb, VD = mussv(lib, M, [[n, n]])
+        ck(f"mussv full {t}", rel(ub, s) < 2e-6 and rel(lb, s) < 2e-6, f"[{ub} {lb}] {s}")
+    for t in range(30):
+        sizes = [[1, 1, 1], [1, 2], [2, 1, 1], [1, 1], [3, 1]][t % 5]
+        n = sum(sizes)
+        M = cplx(n, n)
+        blk = [[k, 1 if k == 1 and t % 2 else k] for k in sizes]
+        mu = mu_dscale(M, sizes)
+        ub, lb, VD = mussv(lib, M, blk)
+        ck(f"mussv 3blk ub {t}", ub >= mu * (1 - 1e-7) and rel(ub, mu) < 1e-5, f"ub {ub:.10g} mu {mu:.10g}")
+        ck(f"mussv 3blk lb {t}", lb <= mu * (1 + 1e-7) and lb >= mu * (1 - 1e-3), f"lb {lb:.10g} mu {mu:.10g}")
+        ck(f"mussv 3blk cert {t}", cert(M, VD, lb) < 1e-8, f"{cert(M, VD, lb):.1e}")
+    for t in range(10):
+        # [1 0] (repeated complex scalar, k = 1) is the [1 1] block
+        n = 2 + t % 3
+        M = cplx(n, n)
+        r0 = mussv(lib, M, np.tile([1.0, 0.0], (n, 1)))
+        r1 = mussv(lib, M, np.ones((n, 2)))
+        ck(f"mussv [1 0] = [1 1] {t}", r0[0] == r1[0] and r0[1] == r1[1] and np.array_equal(r0[2], r1[2]))
+        # real scalars [-1 0]: real mu <= complex mu, real certificate
+        ub, lb, VD = mussv(lib, M, np.tile([-1.0, 0.0], (n, 1)))
+        ok = lb <= ub * (1 + 1e-12) and ub <= r1[0] * (1 + 1e-6)
+        ck(f"mussv real {t}", ok, f"[{ub} {lb}] complex ub {r1[0]}")
+        if lb > 0:
+            ck(f"mussv real cert {t}", cert(M, VD, lb) < 1e-8 and np.max(abs(VD.imag)) == 0,
+               f"{cert(M, VD, lb):.1e}")
+
+
+# ---- disk margins ---------------------------------------------------------
+
+def dmgp(alpha, sg):
+    """GainMargin / PhaseMargin of disk size alpha, skew sg"""
+    a, b = (1 - sg) / 2, (1 + sg) / 2
+    if alpha == 0:
+        return [1.0, 1.0], [-0.0, 0.0]
+    if np.isinf(alpha):
+        g1 = -a / b if b > 0 else -np.inf
+        g2, gmax = g1, np.inf
+    else:
+        g1 = (1 - a * alpha) / (1 + b * alpha)
+        g2 = (1 + a * alpha) / (1 - b * alpha) if 1 - b * alpha != 0 else np.inf
+        gmax = g2 if b * alpha < 1 else np.inf
+    if g2 == np.inf:
+        c = g1
+    elif g1 == -np.inf or g1 + g2 == 0:
+        c = -1.0
+    else:
+        c = (1 + g1 * g2) / (g1 + g2)
+    p = np.degrees(np.arccos(min(1.0, max(-1.0, c))))
+    return [max(g1, 0.0), gmax], [-p, p]
+
+
+def peak(fun, Ts, wmax=1e3, npts=1500):
+    """sup_w fun(w) over a dense grid (with w = 0 and the Nyquist end),
+    refined by bounded optimization on log w"""
+    wn = np.pi / Ts if Ts else wmax
+    w = np.concatenate(([0.0], np.logspace(-3, np.log10(wn), npts)))
+    v = np.array([fun(x) for x in w])
+    best, wb = v.max(), w[v.argmax()]
+    for k in np.argsort(v)[-3:]:
+        if w[k] == 0:
+            continue
+        lo, hi = np.log(w[max(k - 1, 1)]), np.log(w[min(k + 1, len(w) - 1)])
+        r = so.minimize_scalar(lambda x: -fun(np.exp(x)), bounds=(lo, hi), method="bounded",
+                               options=dict(xatol=1e-12))
+        if -r.fun > best:
+            best, wb = -r.fun, np.exp(r.x)
+    return best, wb
+
+
+def diskm(lib, L_, sg=0.0, Ts=0.0):
+    lib.reset()
+    s = lib.mk(*L_, Ts=Ts)
+    n = L_[3].shape[0]
+    dm = (DiskM * n)()
+    mm = DiskM()
+    st = lib.L.ctrl_diskmargin(dm, ct.byref(mm), ct.byref(s), ct.c_double(sg), ct.byref(lib.ar))
+    assert st == 0, st
+    return list(dm), mm
+
+
+def dm_io(lib, P_, C_, sg=0.0, Ts=0.0):
+    lib.reset()
+    sp, sc = lib.mk(*P_, Ts=Ts), lib.mk(*C_, Ts=Ts)
+    r = DiskM()
+    st = lib.L.ctrl_diskmargin_io(ct.byref(r), ct.byref(sp), ct.byref(sc), ct.c_double(sg),
+                                  ct.byref(lib.ar))
+    assert st == 0, st
+    return r
+
+
+def cl_stable(L_, Ts):
+    A, B, C, D = L_
+    n = D.shape[0]
+    Q = np.linalg.inv(np.eye(n) + D)
+    e = np.linalg.eigvals(A - B @ Q @ C)
+    return np.all(e.real < 0) if Ts == 0 else np.all(abs(e) < 1)
+
+
+def stable_loop(rng, nx, n, Ts):
+    while True:
+        A, B, C, D = rss(rng, nx, n, n, Ts)
+        D *= 0.3
+        for k in (1.0, 0.5, 0.25, 0.1):
+            L_ = (A, k * B, C, k * D)
+            if cl_stable(L_, Ts):
+                return L_
+
+
+def check_dm_fields(ck, name, r, sg):
+    gm, pm = dmgp(r.DiskMargin, sg)
+    ok = r.DiskMargin == r.LowerBound and r.LowerBound <= r.UpperBound * (1 + 1e-9)
+    ok = ok and np.allclose(gm, list(r.GainMargin), rtol=1e-12, atol=0) \
+        and np.allclose(pm, list(r.PhaseMargin), rtol=1e-10, atol=1e-12)
+    ck(name + " fields", ok, f"DM {r.DiskMargin} LB {r.LowerBound} UB {r.UpperBound}")
+
+
+def check_diskmargin(lib, rng, ck):
+    for t in range(16):
+        Ts = 0.0 if t % 2 == 0 else 0.1
+        sg = [0.0, 0.5, -0.3, 0.0][(t // 2) % 4]
+        n = 1 if t < 8 else 2
+        L_ = stable_loop(rng, 2 + t % 3, n, Ts)
+        a = (1 - sg) / 2
+        dm, mm = diskm(lib, L_, sg, Ts)
+        S = lambda w: np.linalg.inv(np.eye(n) + fr(L_, pt(w, Ts)))  # noqa: E731
+        Dinf = None if Ts else np.linalg.inv(np.eye(n) + L_[3])
+        for i in range(n):
+            g, wpk = peak(lambda w: abs(S(w)[i, i] - a), Ts)
+            if Dinf is not None:
+                g = max(g, abs(Dinf[i, i] - a))
+            alpha = 1 / g
+            r = dm[i]
+            ck(f"diskmargin {t} loop {i}", rel(r.DiskMargin, alpha) < 1e-6 and r.LowerBound == r.UpperBound,
+               f"C {r.DiskMargin:.10g} ref {alpha:.10g}")
+            check_dm_fields(ck, f"diskmargin {t} loop {i}", r, sg)
+        if n == 1:
+            ok = all(getattr(mm, f) == getattr(dm[0], f) for f in ("DiskMargin", "LowerBound", "UpperBound"))
+            ck(f"diskmargin {t} MM = DM", ok)
+        else:
+            mu, _ = peak(lambda w: mu_dscale(S(w) - a * np.eye(n), [1] * n), Ts, 1e2, 400)
+            if Dinf is not None:
+                mu = max(mu, mu_dscale(Dinf - a * np.eye(n), [1] * n))
+            ck(f"diskmargin {t} MM", rel(mm.LowerBound, 1 / mu) < 1e-4 and rel(mm.UpperBound, 1 / mu) < 1e-4,
+               f"C [{mm.LowerBound:.8g} {mm.UpperBound:.8g}] ref {1 / mu:.8g}")
+            check_dm_fields(ck, f"diskmargin {t} MM", mm, sg)
+    # unstable closed loop: margins 0, Frequency NaN
+    for t, Ts in enumerate((0.0, 0.1)):
+        L_ = stable_loop(rng, 3, 2, Ts)
+        k = 1.0
+        while cl_stable((L_[0], k * L_[1], L_[2], k * L_[3]), Ts) and k < 1e6:
+            k *= 2
+        dm, mm = diskm(lib, (L_[0], k * L_[1], L_[2], k * L_[3]), 0.0, Ts)
+        ok = all(r.DiskMargin == 0 and r.UpperBound == 0 and np.isnan(r.Frequency)
+                 and list(r.GainMargin) == [1, 1] for r in dm + [mm])
+        ck(f"diskmargin unstable {t}", ok or k >= 1e6)
+    # MMIO of SISO P, C (two scalar blocks) and 1x2 / 2x1 (three)
+    for t in range(6):
+        Ts = 0.0 if t % 2 == 0 else 0.1
+        nu, ny = (1, 1) if t < 4 else (2, 1)
+        sg = 0.0 if t != 2 else 0.4
+        while True:
+            P_ = rss(rng, 2, ny, nu, Ts)
+            C_ = rss(rng, 1, nu, ny, Ts)
+            C_ = (C_[0], 0.3 * C_[1], C_[2], 0.3 * C_[3])
+            # poles of the loop uP = -yC, uC = yP
+            E = np.linalg.inv(np.eye(nu) + C_[3] @ P_[3])
+            Acl = np.block([[P_[0] - P_[1] @ E @ C_[3] @ P_[2], -P_[1] @ E @ C_[2]],
+                            [C_[1] @ (P_[2] - P_[3] @ E @ C_[3] @ P_[2]), C_[0] - C_[1] @ P_[3] @ E @ C_[2]]])
+            ev = np.linalg.eigvals(Acl)
+            if (np.all(ev.real < 0) if Ts == 0 else np.all(abs(ev) < 1)):
+                break
+
+        def Gfun(w, P_=P_, C_=C_, Ts=Ts, nu=nu, ny=ny):
+            # [uP; uC] for the injections [di; do]
+            s = pt(w, Ts)
+            Pw, Cw = fr(P_, s), fr(C_, s)
+            Si = np.linalg.inv(np.eye(nu) + Cw @ Pw)
+            So = np.linalg.inv(np.eye(ny) + Pw @ Cw)
+            return np.block([[Si, -Cw @ So], [Pw @ Si, So]])
+        a = (1 - sg) / 2
+        r = dm_io(lib, P_, C_, sg, Ts)
+        nb = nu + ny
+        mu, _ = peak(lambda w: mu_dscale(Gfun(w) - a * np.eye(nb), [1] * nb), Ts, 1e2, 400)
+        if Ts == 0:
+            mu = max(mu, mu_dscale(Gfun(1e8) - a * np.eye(nb), [1] * nb))
+        ck(f"diskmargin io {t}", rel(r.LowerBound, 1 / mu) < 1e-4 and rel(r.UpperBound, 1 / mu) < 1e-4,
+           f"C [{r.LowerBound:.8g} {r.UpperBound:.8g}] ref {1 / mu:.8g}")
+        check_dm_fields(ck, f"diskmargin io {t}", r, sg)
+
+
+# ---- loopsens -------------------------------------------------------------
+
+def check_loopsens(lib, rng, ck):
+    L = lib.L
+    for t in range(8):
+        Ts = 0.0 if t % 2 == 0 else 0.1
+        ny, nu = [(1, 1), (2, 2), (2, 3), (1, 2)][t // 2]
+        lib.reset()
+        P_ = rss(rng, 3, ny, nu, Ts)
+        C_ = rss(rng, 2, nu, ny, Ts)
+        gp, gc = LFT(), LFT()
+        sp, sc = lib.mk(*P_, Ts=Ts), lib.mk(*C_, Ts=Ts)
+        assert L.ctrl_lft_from_ss(ct.byref(gp), ct.byref(sp), ct.byref(lib.ar)) == 0
+        assert L.ctrl_lft_from_ss(ct.byref(gc), ct.byref(sc), ct.byref(lib.ar)) == 0
+        out = (LFT * 6)()
+        st = L.ctrl_lft_loopsens(out, ct.byref(gp), ct.byref(gc), ct.byref(lib.ar))
+        if not ck(f"loopsens {t} status", st == 0, str(st)):
+            continue
+        err = 0.0
+        for w in (0.0, 0.37, 2.9, 17.0):
+            s = pt(w, Ts)
+            Pw, Cw = fr(P_, s), fr(C_, s)
+            Si = np.linalg.inv(np.eye(nu) + Cw @ Pw)
+            So = np.linalg.inv(np.eye(ny) + Pw @ Cw)
+            ref = [Si, Cw @ Pw @ Si, So, Pw @ Cw @ So, Pw @ Si, Cw @ So]
+            for k in range(6):
+                assert out[k].nblk == 0
+                got = fr(ss_np(out[k].M), s)
+                err = max(err, np.max(abs(got - ref[k])) / max(1.0, np.max(abs(ref[k]))))
+        ck(f"loopsens {t}", err < 1e-9, f"{err:.1e}")
+
+
+# ---- robstab ----------------------------------------------------------------
+
+def robstab(lib, Msys, sizes, bound, Ts):
+    """uss with ultidyn blocks (ny_b, nu_b) = sizes[b] and one external
+    input / output: M inputs [u; w], outputs [y; z]"""
+    lib.reset()
+    g = LFT()
+    g.M = lib.mk(*Msys, Ts=Ts)
+    g.ny, g.nu = 1, 1
+    nb = len(sizes)
+    blks = (BLOCK * nb)()
+    for b, (by, bu) in enumerate(sizes):
+        v = np.zeros((by, bu), order="F")
+        lib.keep.append(v)
+        blks[b].type, blks[b].id, blks[b].ny, blks[b].nu = 3, b + 1, by, bu
+        blks[b].value, blks[b].offset = fptr(v), None
+    occ = np.arange(nb, dtype=np.intp)
+    lib.keep.append(occ)
+    g.nblk, g.blk, g.nocc, g.occ, g.kind = nb, blks, nb, occ.ctypes.data_as(IP), 1
+    bnd = np.asarray(bound, float)
+    sm = StabMarg()
+    wcu = (SS * nb)()
+    st = lib.L.ctrl_robstab(ct.byref(sm), wcu, ct.byref(g), fptr(bnd), ct.byref(lib.ar))
+    assert st == 0, st
+    return sm, [ss_np(w) for w in wcu]
+
+
+def check_robstab(lib, rng, ck):
+    cases = [([(1, 1)], [1.0]), ([(1, 1)], [0.4]), ([(2, 2)], [1.0]), ([(1, 1), (1, 1)], [1.0, 2.5]),
+             ([(1, 2), (1, 1)], [1.0, 1.0])]
+    for t in range(2 * len(cases)):
+        Ts = 0.0 if t < len(cases) else 0.1
+        sizes, bound = cases[t % len(cases)]
+        nw = sum(s[0] for s in sizes)
+        nz = sum(s[1] for s in sizes)
+        Msys = rss(rng, 4, 1 + nz, 1 + nw, Ts)
+        sm, wcu = robstab(lib, Msys, sizes, bound, Ts)
+        A, B, C, D = Msys
+        Bw, Cz, Dzw = B[:, 1:], C[1:, :], D[1:, 1:]
+        scale = np.concatenate([np.full(s[0], bd) for s, bd in zip(sizes, bound)])
+        Gs = lambda w: (fr((A, Bw, Cz, Dzw), pt(w, Ts))) * scale[None, :]  # noqa: E731
+        # square full blocks for the D-scaling reference: pad (z rows / w cols)
+        if all(s[0] == s[1] for s in sizes):
+            mu, _ = peak(lambda w: mu_dscale(Gs(w), [s[0] for s in sizes]), Ts, 1e2, 400)
+            if Ts == 0:
+                mu = max(mu, mu_dscale(Dzw * scale[None, :], [s[0] for s in sizes]))
+            ck(f"robstab {t}", rel(sm.LowerBound, 1 / mu) < 1e-4 and rel(sm.UpperBound, 1 / mu) < 1e-4,
+               f"C [{sm.LowerBound:.8g} {sm.UpperBound:.8g}] ref {1 / mu:.8g}")
+        ck(f"robstab {t} bounds", 0 < sm.LowerBound <= sm.UpperBound * (1 + 1e-12)
+           and np.isfinite(sm.CriticalFrequency))
+        # wcu: stable, peak gain UpperBound*Bound, loop singular at the
+        # critical frequency
+        Ad, Bd, Cd, Dd = [], [], [], []
+        for b, (w_, (by, bu)) in enumerate(zip(wcu, sizes)):
+            Aw, Bw_, Cw, Dw = w_
+            nx = Aw.shape[0]
+            stab = nx == 0 or (np.all(np.linalg.eigvals(Aw).real < 0) if Ts == 0
+                               else np.all(abs(np.linalg.eigvals(Aw)) < 1))
+            gpk, _ = peak(lambda w: np.linalg.norm(fr(w_, pt(w, Ts)), 2), Ts)
+            ck(f"robstab {t} wcu {b}", stab and Dw.shape == (by, bu) and nx <= by + bu
+               and rel(gpk, sm.UpperBound * bound[b]) < 1e-6,
+               f"order {nx} peak {gpk:.10g} UB*Bound {sm.UpperBound * bound[b]:.10g}")
+            Ad.append(Aw); Bd.append(Bw_); Cd.append(Cw); Dd.append(Dw)
+        # closed loop with Delta = blkdiag(wcu): w = Delta z
+        from scipy.linalg import block_diag
+        Ad, Bd, Cd, Dd = (block_diag(*X) for X in (Ad, Bd, Cd, Dd))
+        Q = np.linalg.inv(np.eye(nw) - Dd @ Dzw)
+        Acl = np.block([[A + Bw @ Q @ Dd @ Cz, Bw @ Q @ Cd],
+                        [Bd @ (Cz + Dzw @ Q @ Dd @ Cz), Ad + Bd @ Dzw @ Q @ Cd]])
+        z0 = pt(sm.CriticalFrequency, Ts)
+        d = np.min(abs(np.linalg.eigvals(Acl) - z0))
+        ck(f"robstab {t} wcu loop", d < 1e-6 * max(1, abs(z0)), f"pole distance {d:.1e}")
+    # nominally unstable: 0, 0, NaN
+    A, B, C, D = rss(rng, 3, 2, 2)
+    A = A + 2 * np.eye(3) - (min(np.linalg.eigvals(A).real)) * np.eye(3)
+    sm, wcu = robstab(lib, (A, B, C, D), [(1, 1)], [1.0], 0.0)
+    ck("robstab unstable", sm.LowerBound == 0 and sm.UpperBound == 0 and np.isnan(sm.CriticalFrequency)
+       and wcu[0][0].shape[0] == 0 and np.all(wcu[0][3] == 0))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--lib", default=os.path.join(ROOT, "build", "libctrl.so"))
+    lib = Lib(ap.parse_args().lib)
+    rng = np.random.default_rng(66)
+    ck = Checker()
+    check_mussv(lib, rng, ck)
+    check_loopsens(lib, rng, ck)
+    check_diskmargin(lib, rng, ck)
+    check_robstab(lib, rng, ck)
+    for f in ck.fails:
+        print("FAIL", f)
+    print(f"test_robust: {ck.n} checks, {len(ck.fails)} failures")
+    return 1 if ck.fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

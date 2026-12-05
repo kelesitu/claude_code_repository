@@ -113,6 +113,10 @@ python3 tests/py/ref_check.py matlab/ref/out/ref_*.mat
 python3 tests/py/test_analysis.py
 ```
 
+```bash
+python3 tests/py/test_robust.py
+```
+
 Gerekenler: gcc, cmake, ILP64 OpenBLAS (`libopenblas64`), Python 3 + numpy + scipy.
 
 ## Klasörler

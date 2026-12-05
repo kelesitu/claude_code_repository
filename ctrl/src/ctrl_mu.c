@@ -15,11 +15,14 @@
  *   AB13MD needs square blocks and non-repeated real scalars: full r-by-c
  *   blocks are padded to max(r,c) (mu is unchanged by zero padding).
  *
- *   For structures without real blocks the bound is then polished: the
- *   convex function log sigma(e^X Z e^-X) (Sezginer-Overton) is minimized
- *   from the AB13MD scaling by a damped Newton method on the block log-
- *   scalings while the largest singular value stays simple; this takes the
- *   bound to machine precision where mu equals the D-scaled bound.
+ *   Structures without real blocks (complex scalars and full blocks) take
+ *   a fast path first: Osborne's scaling, then BFGS on the convex function
+ *   sigma(e^Y Z e^-Y) of the block log-scalings (Sezginer-Overton). The
+ *   gradient from a top singular pair is a subgradient, so a (relative)
+ *   gradient <= 1e-6 certifies the minimum; otherwise (a kink: repeated
+ *   sigma_max at the optimum) AB13MD runs and its scaling is polished the
+ *   same way, the smaller bound winning. One complex block: sigma_max.
+ *   The fast path is ~5x faster on 4 scalar blocks (frequency sweeps).
  *
  *   MATLAB reports the upper bound multiplied by (1 + 5e-7) (measured on
  *   every complex structure of round 12: ub = (1+5e-7)*sigma(D M D^-1) with
@@ -29,7 +32,10 @@
  * and max sigma(Delta_i) = 1/lower)
  *   complex blocks: power iteration of Packard and Doyle; for any vector a
  *     with b = M*a, Delta_i = a_i*b_i'/|b_i|^2 gives M*Delta*b = b, so
- *     lower = min_i |b_i|/|a_i| is valid at every iterate.
+ *     lower = min_i |b_i|/|a_i| is valid at every iterate. It has local
+ *     maxima: while a gap to the upper bound remains it is restarted from
+ *     the next singular vectors of the scaled matrix, the eigenvectors of M
+ *     and fixed pseudo-random vectors (lb_restarts; round-12 c1x8 case).
  *   real scalar blocks: for sign patterns S of the real scalars, the largest
  *     s for which the complex part of the LFT F(t) = M_cc + M_cr*t*S*
  *     (I - M_rr*t*S)^-1*M_rc, t = 1/s, has a power-iteration lower bound >= s
@@ -136,6 +142,16 @@ static int zsvd(double *s, cx *u, cx *v, ctrl_int r, ctrl_int c, const cx *A,
     cx *T, *U = NULL, *VT = NULL, *work, dummy;
     double *rwork;
     if (k == 0) return CTRL_OK;
+    /* a non-finite matrix (overflowed scaling) has "infinite" singular
+     * values; LAPACK may not return on NaN input */
+    for (j = 0; j < c; ++j)
+        for (i = 0; i < r; ++i)
+            if (!isfinite(A[i + j * lda].re) || !isfinite(A[i + j * lda].im)) {
+                for (i = 0; i < k; ++i) s[i] = HUGE_VAL;
+                if (u) for (i = 0; i < r; ++i) { u[i].re = i == 0 ? 1.0 : 0.0; u[i].im = 0.0; }
+                if (v) for (i = 0; i < c; ++i) { v[i].re = i == 0 ? 1.0 : 0.0; v[i].im = 0.0; }
+                return CTRL_OK;
+            }
     lwork = 2 * k + (r > c ? r : c) + 32 * (r + c);
     T = ctrl_arena_cplx(ar, r * c);
     work = ctrl_arena_cplx(ar, (ctrl_int)lwork);
@@ -156,6 +172,38 @@ static int zsvd(double *s, cx *u, cx *v, ctrl_int r, ctrl_int c, const cx *A,
     if (info != 0) FAIL(CTRL_E_LAPACK);
     if (u) for (i = 0; i < r; ++i) u[i] = U[i];
     if (v) for (j = 0; j < c; ++j) { v[j].re = VT[j * k].re; v[j].im = -VT[j * k].im; }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* singular values (descending) and the first nv right singular vectors
+ * (columns of V, c-by-nv, nv <= min(r,c)) of the r-by-c matrix A */
+static int zsvd_v(double *s, cx *V, ctrl_int nv, ctrl_int r, ctrl_int c, const cx *A,
+                  ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int k = r < c ? r : c, i, j;
+    ctrl_lint lr = r, lc = c, lk = k, one = 1, lwork, info = 0;
+    cx *T, *VT, *work, dummy;
+    double *rwork;
+    if (k == 0) return CTRL_OK;
+    for (j = 0; j < r * c; ++j)
+        if (!isfinite(A[j].re) || !isfinite(A[j].im)) return CTRL_E_ARG;
+    lwork = 2 * k + (r > c ? r : c) + 32 * (r + c);
+    T = ctrl_arena_cplx(ar, r * c);
+    VT = ctrl_arena_cplx(ar, k * c);
+    work = ctrl_arena_cplx(ar, (ctrl_int)lwork);
+    rwork = ctrl_arena_doubles(ar, 5 * k + 5);
+    if (!T || !VT || !work || !rwork) FAIL(CTRL_E_NOMEM);
+    memcpy(T, A, (size_t)(r * c) * sizeof(cx));
+    CTRL_F77(zgesvd)("N", "S", &lr, &lc, T, &lr, s, &dummy, &one, VT, &lk, work, &lwork,
+                     rwork, &info CTRL_SL2);
+    if (info != 0) FAIL(CTRL_E_LAPACK);
+    for (i = 0; i < nv && i < k; ++i)
+        for (j = 0; j < c; ++j) {
+            V[j + i * c].re = VT[i + j * k].re;
+            V[j + i * c].im = -VT[i + j * k].im;
+        }
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
 }
@@ -1009,16 +1057,20 @@ static int scaled_smax(double *s, cx *u, cx *v, ctrl_int n, const cx *Z, ctrl_in
  * Polish the complex D-scaling bound: minimize f(y) = sigma(e^Y Z e^-Y),
  * y = block log-scalings (block 0 fixed), by BFGS with the exact gradient
  * df/dy_i = f*(|u_i|^2 - |v_i|^2), Armijo backtracking. f only decreases,
- * so the result is always a valid bound; d (m) in/out.
+ * so the result is always a valid bound; d (m) in/out. grel (optional):
+ * |gradient| / f at the final point. The gradient from any top singular
+ * pair is a subgradient of the convex f, so grel ~ 0 certifies the
+ * minimum (f - min f <= |g| |y - y*|).
  */
 static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_int m,
-                          const ctrl_int *off, ctrl_arena *ar)
+                          const ctrl_int *off, double *grel, ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
-    ctrl_int p = m - 1, i, j, k, it;
+    ctrl_int p = m - 1, i, j, k, it, ls;
     double *y, *yt, *gr, *grt, *Hi, *dir, *dt, *sv2, f, ft, slope, step;
     cx *u, *v, *ut, *vt;
     int st;
+    if (grel) *grel = 0.0;
     if (m < 2 || *ub == 0.0) return CTRL_OK;
     y = ctrl_arena_doubles(ar, p);
     yt = ctrl_arena_doubles(ar, p);
@@ -1058,7 +1110,9 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
     for (it = 0; it < 100; ++it) {
         double gn = 0.0;
         for (i = 0; i < p; ++i) gn += gr[i] * gr[i];
-        if (sqrt(gn) <= 1e-15 * f) break;
+        /* the gradient's rounding floor is ~sqrt(eps) f; at 1e-7 f a
+         * smooth minimum is reached to ~1e-14 f */
+        if (sqrt(gn) <= 1e-7 * f) break;
         for (i = 0; i < p; ++i) {
             double s = 0.0;
             for (j = 0; j < p; ++j) s -= Hi[i + j * p] * gr[j];
@@ -1074,13 +1128,20 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
             for (i = 0; i < p; ++i) Hi[i + i * p] = 1.0 / f;
         }
         step = 1.0;
-        for (k = 0; k < 40; ++k) {
+        {
+            /* at most a factor e^8 per scaling and step */
+            double dm = 0.0;
+            for (i = 0; i < p; ++i) if (fabs(dir[i]) > dm) dm = fabs(dir[i]);
+            if (dm > 8.0) step = 8.0 / dm;
+        }
+        /* (POL_EVAL uses k: the line search counts with ls) */
+        for (ls = 0; ls < 40; ++ls) {
             for (i = 0; i < p; ++i) yt[i] = y[i] + step * dir[i];
             POL_EVAL(yt, ft, ut, vt, grt);
             if (ft <= f + 1e-4 * step * slope) break;
             step *= 0.5;
         }
-        if (k == 40 || !(ft < f)) break;
+        if (ls == 40 || !(ft < f)) break;
         {
             /* BFGS update of the inverse Hessian */
             double sy = 0.0, yHy = 0.0, *s_ = dir, *Hy = yt;
@@ -1106,6 +1167,11 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
         }
     }
 #undef POL_EVAL
+    if (grel) {
+        double gn = 0.0;
+        for (i = 0; i < p; ++i) gn += gr[i] * gr[i];
+        *grel = f > 0.0 ? sqrt(gn) / f : 0.0;
+    }
     if (f < *ub) {
         *ub = f;
         d[0] = 1.0;
@@ -1909,6 +1975,78 @@ static int lb_mixed(double *lb, cx *Dl, const cx *M, const ctrl_mublk *b, double
 /* ======================================================================
  * mussv
  * ==================================================================== */
+/*
+ * Complex lower bound with a gap to the upper bound: the power iteration
+ * has local maxima, so restart it from more vectors while the gap stays:
+ * the next right singular vectors of the scaled Ms (as DR^-1 v), the
+ * eigenvectors of M (square M, largest |lambda| first) and fixed
+ * pseudo-random vectors (a local generator: reproducible, thread safe).
+ * lb, a in/out (a: the best vector).
+ */
+static int lb_restarts(double *lb, cx *a, const cx *M, const cx *Ms, ctrl_int nr, ctrl_int nc,
+                       const bpart *bp, const double *dm, const ctrl_mublk *b, double ub,
+                       int maxit, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int k2 = nr < nc ? nr : nc, nv = k2 < 4 ? k2 : 4, ne = 0, nrand = 8, i, j, q, t;
+    cx *V = ctrl_arena_cplx(ar, nc * (nv > 0 ? nv : 1)), *E = NULL, *v = ctrl_arena_cplx(ar, nc);
+    double *s2 = ctrl_arena_doubles(ar, k2 + 1), goal = ub * (1.0 - 1e-6), lw;
+    ctrl_int *eo = NULL;
+    unsigned long seed = 12345UL;
+    int st;
+    if (!V || !v || !s2) FAIL(CTRL_E_NOMEM);
+    st = zsvd_v(s2, V, nv, nr, nc, Ms, ar);
+    if (st) FAIL(st);
+    if (nr == nc) {
+        /* eigenvectors of M */
+        ctrl_lint ln = nr, one = 1, lwork = 4 * nr + 64, info = 0;
+        cx *T = ctrl_arena_cplx(ar, nr * nr), *ev = ctrl_arena_cplx(ar, nr), dummy;
+        cx *work = ctrl_arena_cplx(ar, (ctrl_int)lwork);
+        double *rwork = ctrl_arena_doubles(ar, 2 * nr);
+        E = ctrl_arena_cplx(ar, nr * nr);
+        eo = ctrl_arena_ints(ar, nr);
+        if (!T || !ev || !work || !rwork || !E || !eo) FAIL(CTRL_E_NOMEM);
+        memcpy(T, M, (size_t)(nr * nr) * sizeof(cx));
+        CTRL_F77(zgeev)("N", "V", &ln, T, &ln, ev, &dummy, &one, E, &ln, work, &lwork, rwork,
+                        &info CTRL_SL2);
+        if (info == 0) {
+            ne = nr < 4 ? nr : 4;
+            for (i = 0; i < nr; ++i) eo[i] = i;
+            for (i = 1; i < nr; ++i)
+                for (j = i; j > 0 && hypot(ev[eo[j]].re, ev[eo[j]].im) >
+                                      hypot(ev[eo[j - 1]].re, ev[eo[j - 1]].im); --j) {
+                    ctrl_int x = eo[j]; eo[j] = eo[j - 1]; eo[j - 1] = x;
+                }
+        }
+    }
+    for (t = 1; t < nv + ne + nrand && *lb < goal; ++t) {
+        if (t < nv) {
+            for (j = 0; j < b->nblk; ++j)
+                for (q = 0; q < b->r[j]; ++q) {
+                    v[b->co[j] + q].re = V[b->co[j] + q + t * nc].re / dm[j];
+                    v[b->co[j] + q].im = V[b->co[j] + q + t * nc].im / dm[j];
+                }
+        } else if (t < nv + ne) {
+            for (i = 0; i < nc; ++i) v[i] = E[i + eo[t - nv] * nr];
+        } else {
+            for (i = 0; i < nc; ++i) {
+                seed = (seed * 1103515245UL + 12345UL) & 0xffffffffUL;
+                v[i].re = (double)(seed >> 8) / 8388608.0 - 1.0;
+                seed = (seed * 1103515245UL + 12345UL) & 0xffffffffUL;
+                v[i].im = (double)(seed >> 8) / 8388608.0 - 1.0;
+            }
+        }
+        st = power_lb(&lw, v, M, nr, nc, bp, maxit, ar);
+        if (st) FAIL(st);
+        if (lw > *lb) {
+            *lb = lw;
+            for (i = 0; i < nc; ++i) a[i] = v[i];
+        }
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
 int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt,
                ctrl_muwarm *warm, ctrl_arena *ar)
 {
@@ -1979,9 +2117,46 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
         for (i = 0; i < N; ++i) Gz[i] = 0.0;
         for (i = 0; i < nb; ++i) for (p = po[i]; p < po[i + 1]; ++p) Dz[p] = dab[i];
     } else {
-        st = ab13md(&ub, Dz, Gz, X, 0, N, Z, nb, s, it, 0.0, ar);
-        if (st) FAIL(st);
-        if (b->nreal > 0) {
+        int done = 0;
+        if (b->nreal == 0 && nb == 1) {
+            /* one complex block: mu = sigma_max */
+            dab[0] = 1.0;
+            st = scaled_smax(&ub, NULL, NULL, N, Z, nb, offp, dab, ar);
+            if (st) FAIL(st);
+            done = 1;
+        } else if (b->nreal == 0) {
+            /* complex blocks: Osborne scaling polished by BFGS; a (sub)gradient
+             * ~ 0 certifies the minimum of the convex D-scaled bound, else
+             * AB13MD below (the smaller bound wins) */
+            double grel;
+            st = osborne(dab, N, Z, nb, offp, ar);
+            if (st) FAIL(st);
+            st = scaled_smax(&ub, NULL, NULL, N, Z, nb, offp, dab, ar);
+            if (st) FAIL(st);
+            st = polish_complex(&ub, dab, N, Z, nb, offp, &grel, ar);
+            if (st) FAIL(st);
+            done = grel <= 1e-6;
+        }
+        if (!done) {
+            double ubf = ub, *dabf = ctrl_arena_doubles(ar, nb);
+            int havef = b->nreal == 0 && nb > 1;
+            if (!dabf) FAIL(CTRL_E_NOMEM);
+            if (havef) for (i = 0; i < nb; ++i) dabf[i] = dab[i];
+            st = ab13md(&ub, Dz, Gz, X, 0, N, Z, nb, s, it, 0.0, ar);
+            if (st) FAIL(st);
+            for (i = 0; i < nb; ++i) dab[i] = Dz[po[i]];
+            if (b->nreal == 0) {
+                st = polish_complex(&ub, dab, N, Z, nb, offp, NULL, ar);
+                if (st) FAIL(st);
+                if (havef && ubf < ub) {
+                    ub = ubf;
+                    for (i = 0; i < nb; ++i) dab[i] = dabf[i];
+                }
+            }
+        }
+        if (b->nreal == 0) {
+            for (i = 0; i < N; ++i) Gz[i] = 0.0;
+        } else {
             /* AB13MD keeps the D ratios and G in a box around its starting
              * scaling: restart from the result while the bound improves */
             double *Dz2 = ctrl_arena_doubles(ar, N), *Gz2 = ctrl_arena_doubles(ar, N);
@@ -1997,12 +2172,7 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
                 for (i = 0; i < N; ++i) { Dz[i] = Dz2[i]; Gz[i] = Gz2[i]; }
                 for (i = 0; i < 2 * nb + 1; ++i) X[i] = X2[i];
             }
-        }
-        for (i = 0; i < nb; ++i) dab[i] = Dz[po[i]];
-        if (b->nreal == 0) {
-            st = polish_complex(&ub, dab, N, Z, nb, offp, ar);
-            if (st) FAIL(st);
-            for (i = 0; i < N; ++i) Gz[i] = 0.0;
+            for (i = 0; i < nb; ++i) dab[i] = Dz[po[i]];
         }
     }
     b0 = ub * (1.0 + MU_UB_INFLATE);
@@ -2105,6 +2275,10 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
                     lb = lw;
                     for (i = 0; i < nc; ++i) a[i] = v[i];
                 }
+            }
+            if (maxit > 0 && nb > 1 && lb < ub * (1.0 - 1e-6)) {
+                st = lb_restarts(&lb, a, M, Ms, nr, nc, &bp, dm, b, ub, maxit, ar);
+                if (st) FAIL(st);
             }
         }
         if (warm && warm->a) {

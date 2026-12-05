@@ -17,6 +17,7 @@ function [Rs, reg, info] = ctrl_eval(op, varargin)
 %   append blkdiag, feedback series parallel lft, minreal sminreal, index,
 %   connect (with analysis points), getValue NominalValue setBlockValue,
 %   size length numel ndims isempty order isproper, getprop A/B/C/D/E/Ts.
+%   Robust: mussv, mussvextract, loopsens, diskmargin, robstab.
 %   genss/uss operands: arithmetic, concatenation, feedback(sys1,sys2[,s]),
 %   series/parallel (all channels), index, connect, getValue, setBlockValue.
 %   Anything else errors with identifier 'ctrl:unsupported'.
@@ -38,7 +39,7 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite', 'getPeakGain', ...
     'tzero', 'zero', 'damp', 'setValue', 'getLoopTransfer', 'getIOTransfer', ...
     'getSensitivity', 'getCompSensitivity', 'c2d', 'd2c', 'd2d', 'freqresp', 'step', ...
-    'stepinfo', 'getGainCrossover'};
+    'stepinfo', 'getGainCrossover', 'loopsens', 'robstab'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -835,6 +836,102 @@ switch op
         info.out = {struct('cls', 'fields', 'names', ...
             {{'bnds', 'dvec', 'pvec', 'gvec', 'sens', 'blk'}}, 'vals', {mi})};
 
+    case 'loopsens'
+        % loops = loopsens(P, C): struct with Si Ti Li So To Lo PSi CSo
+        % Poles Stable. The closed-loop outputs are ss (genss/uss when an
+        % operand is); Li = C*P and Lo = P*C keep MATLAB's product class.
+        if numel(a) ~= 2
+            error('ctrl:unsupported', 'loopsens: only loopsens(P, C)');
+        end
+        for i = 1:2
+            if ~(isnumeric(a{i}) || ctrl_ismodel(a{i})) || isa(a{i}, 'frd')
+                error('ctrl:unsupported', 'loopsens: P and C must be numeric, ss, tf, zpk, genss or uss');
+            end
+        end
+        [P, reg] = pack_all(a, reg);
+        c = ctrl_mex('loopsens', P{1}, P{2});
+        Li = ctrl_mex('mtimes', P{2}, P{1});
+        Lo = ctrl_mex('mtimes', P{1}, P{2});
+        Rs = struct('cls', 'fields', 'names', ...
+            {{'Si', 'Ti', 'Li', 'So', 'To', 'Lo', 'PSi', 'CSo', 'Poles', 'Stable'}}, ...
+            'vals', {{c{1}, c{2}, Li, c{3}, c{4}, Lo, c{5}, c{6}, real_if(c{7}), c{8}}});
+
+    case 'diskmargin'
+        % [DM, MM] = diskmargin(L[, sigma]); MMIO = diskmargin(P, C[, sigma])
+        % (R2019b: (P, C) has one output). A numeric scalar second argument
+        % is the skew sigma (MATLAB's E).
+        if isempty(a) || numel(a) > 3
+            error('ctrl:unsupported', 'diskmargin: only (L[, sigma]) or (P, C[, sigma])');
+        end
+        for i = 1:numel(a)
+            if ~(isnumeric(a{i}) || (ctrl_ismodel(a{i}) && ~islftlike(a{i}) && ~isa(a{i}, 'frd')))
+                error('ctrl:unsupported', 'diskmargin: only ss, tf, zpk and numeric arguments');
+            end
+        end
+        io = numel(a) == 3 || (numel(a) == 2 && ~(isnumeric(a{2}) && isscalar(a{2})));
+        if io
+            if nout > 2
+                error('MATLAB:nargoutchk:tooManyOutputs', 'Too many output arguments.');
+            elseif nout == 2
+                error('ctrl:unsupported', 'diskmargin(P, C): one output (MMIO)');
+            end
+            sg = 0;
+            if numel(a) == 3
+                sg = dm_sigma(a{3});
+            end
+            [P, reg] = pack_all(a(1:2), reg);
+            Rs = struct('cls', 'struct', 'val', ctrl_mex('diskmargin_io', P{1}, P{2}, sg));
+        else
+            if nout > 2
+                error('MATLAB:nargoutchk:tooManyOutputs', 'Too many output arguments.');
+            end
+            sg = 0;
+            if numel(a) == 2
+                sg = dm_sigma(a{2});
+            end
+            [p, reg] = ctrl_pack(a{1}, reg);
+            c = ctrl_mex('diskmargin', p, sg);
+            Rs = struct('cls', 'struct', 'val', c{1});
+            info.out = {struct('cls', 'struct', 'val', c{2})};
+        end
+
+    case 'robstab'
+        % [stabmarg, wcu, info] = robstab(usys): uss with ultidyn blocks
+        % (GainBounded), no options
+        if numel(a) ~= 1
+            error('ctrl:unsupported', 'robstab: only robstab(usys) (no options)');
+        end
+        x = a{1};
+        if ~isa(x, 'uss')
+            error('ctrl:unsupported', 'robstab: only uss models');
+        end
+        [p, reg] = ctrl_pack(x, reg);
+        names = cell(1, numel(p.blk));
+        bnd = ones(1, numel(p.blk));
+        for i = 1:numel(p.blk)
+            names{i} = reg.names{p.blk(i).id};
+            ob = reg.objs{p.blk(i).id};
+            if p.blk(i).type ~= 3 || ~isa(ob, 'ultidyn')
+                error('ctrl:unsupported', 'robstab: only ultidyn uncertainty is supported');
+            end
+            if ~strcmpi(ob.Type, 'GainBounded')
+                error('ctrl:unsupported', 'robstab: only GainBounded ultidyn blocks are supported');
+            end
+            bnd(i) = ob.Bound;
+        end
+        if numel(unique(p.occ)) ~= numel(p.occ)
+            error('ctrl:unsupported', 'robstab: repeated uncertain blocks are not supported');
+        end
+        c = ctrl_mex('robstab', p, bnd);
+        Rs = struct('cls', 'fields', 'names', {{'LowerBound', 'UpperBound', 'CriticalFrequency'}}, ...
+            'vals', {{c{1}, c{2}, c{3}}});
+        wcu = struct('cls', 'fields', 'names', {names}, 'vals', {c{4}});
+        sens = struct('cls', 'fields', 'names', {names}, 'vals', {num2cell(NaN(1, numel(names)))});
+        inf2 = struct('cls', 'fields', 'names', ...
+            {{'Model', 'Frequency', 'Bounds', 'WorstPerturbation', 'Sensitivity'}}, ...
+            'vals', {{1, c{3}, [c{1}, c{2}], wcu, sens}});
+        info.out = {wcu, inf2};
+
     case 'mussvextract'
         % [VDelta, VSigma, VLmi] = mussvextract(muinfo), muinfo from mussv
         % (double arrays or frd)
@@ -953,6 +1050,13 @@ elseif ctrl_ismodel(x) && ~islftlike(x)
 else
     error('ctrl:unsupported', 'mussv: the matrix must be double, frd, ss, tf or zpk');
 end
+end
+
+function sg = dm_sigma(v)
+if ~isnumeric(v) || ~isscalar(v) || ~isreal(v) || ~isfinite(v)
+    error('ctrl:unsupported', 'diskmargin: the skew must be a real scalar');
+end
+sg = double(v);
 end
 
 function [nr, nc] = mu_size(blk)

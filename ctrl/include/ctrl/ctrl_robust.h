@@ -18,6 +18,7 @@
 #define CTRL_ROBUST_H
 
 #include "ctrl.h"
+#include "ctrl/ctrl_lft.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,6 +88,63 @@ int ctrl_mussvextract(ctrl_cplx *VDelta, double *DL, double *DR, double *GL,
                       double *GM, double *GR, double *Dr, double *Dc,
                       double *Grc, double *Gcr, const ctrl_mublk *b, double bnd1,
                       const double *dvec, const double *gvec, const ctrl_cplx *pvec);
+
+/* loopsens(P, C) (ctrl_lft.c): out[0..5] = Si, Ti, So, To, PSi, CSo of
+ * the negative-feedback loop of P (ny-by-nu) and C (nu-by-ny):
+ *   Si = (I + CP)^-1, Ti = CP(I + CP)^-1, So = (I + PC)^-1,
+ *   To = PC(I + PC)^-1, PSi = P Si, CSo = C So.
+ * Every output is the full closed loop (states [xP; xC], MATLAB's order
+ * and realization; blocks of P then C); plain inputs give plain outputs.
+ * Li = C*P and Lo = P*C are ordinary products (ctrl_sys_mtimes /
+ * ctrl_lft_mtimes). */
+int ctrl_lft_loopsens(ctrl_lft *out, const ctrl_lft *P, const ctrl_lft *C, ctrl_arena *ar);
+/* the same loop: [uP; uC] (the signals after the injection points) for
+ * the injections [di; do] at the plant input and output,
+ * [[Si, -CSo]; [PSi, So]] (ctrl_lft.c) */
+int ctrl_lft_loopio(ctrl_lft *out, const ctrl_lft *P, const ctrl_lft *C, ctrl_arena *ar);
+
+/* ---- disk margins (ctrl_robstab.c) ---------------------------------------
+ * MATLAB diskmargin, skew sigma (MATLAB's second argument; 0 = balanced).
+ * Fields as MATLAB's struct: GainMargin [gmin gmax], PhaseMargin [-pm pm]
+ * (degrees), DiskMargin (= LowerBound), LowerBound / UpperBound (equal
+ * for one channel; mu bounds for several), Frequency (rad/TimeUnit; NaN
+ * when the closed loop is unstable: margins 0). */
+typedef struct {
+    double GainMargin[2];
+    double PhaseMargin[2];
+    double DiskMargin, LowerBound, UpperBound, Frequency;
+} ctrl_diskm;
+
+/* GainMargin, PhaseMargin and DiskMargin of the disk with size alpha */
+void ctrl_diskm_fill(ctrl_diskm *r, double alpha, double sigma);
+
+/* [DM, MM] = diskmargin(L, sigma): L square (n-by-n), negative feedback
+ * u = -L u. dm: n loop-at-a-time margins (others closed), mm: all
+ * channels at once (= dm[0] for n = 1). Either may be NULL. */
+int ctrl_diskmargin(ctrl_diskm *dm, ctrl_diskm *mm, const ctrl_ss *L, double sigma,
+                    ctrl_arena *ar);
+/* MMIO = diskmargin(P, C, sigma): independent disk perturbations at all
+ * plant inputs and outputs at once */
+int ctrl_diskmargin_io(ctrl_diskm *mmio, const ctrl_ss *P, const ctrl_ss *C, double sigma,
+                       ctrl_arena *ar);
+
+/* ---- robstab (ctrl_robstab.c) ---------------------------------------------
+ * Robust stability margin of an uncertain model g whose blocks are all
+ * ultidyn (each occurring once; others: CTRL_E_NOTIMPL). bound[b]: the
+ * Bound of block b (g->blk order; NULL = 1). The margin is the largest
+ * factor k such that the loop is stable for all ||Delta_b||_inf < k
+ * bound_b: LowerBound = 1/peak mu upper bound, UpperBound = 1/mu lower
+ * bound at CriticalFrequency (0, 0, NaN for an unstable nominal model;
+ * Inf when no perturbation destabilizes). wcu (optional, g->nblk models):
+ * a destabilizing perturbation of size UpperBound*bound_b, stable, with
+ * the value at CriticalFrequency that makes the loop singular (static 0
+ * when there is none). */
+typedef struct {
+    double LowerBound, UpperBound, CriticalFrequency;
+} ctrl_stabmarg;
+
+int ctrl_robstab(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const double *bound,
+                 ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

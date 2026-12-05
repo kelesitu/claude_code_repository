@@ -45,7 +45,13 @@
  *          prescale(band or []) -> {ss, SL, SR, Freqs, RelAcc} | mugrid
  *   Robust: mussv(H, blk, opt) -> {bnds, dvec, gvec, pvec, sens} |
  *           mussvextract(blk, bnds, dvec, gvec, pvec) -> {VDelta, DL, DR,
- *           GL, GM, GR, Dr, Dc, Grc, Gcr} (arrays 1-by-k[-by-N])
+ *           GL, GM, GR, Dr, Dc, Grc, Gcr} (arrays 1-by-k[-by-N]) |
+ *           loopsens(P, C) -> {Si, Ti, So, To, PSi, CSo, Poles, Stable}
+ *           (ss, or genss/uss data when an operand has blocks) |
+ *           diskmargin(L, sigma) -> {DM n-by-1 struct, MM struct} |
+ *           diskmargin_io(P, C, sigma) -> MMIO struct (ss / numeric operands) |
+ *           robstab(uss, bounds) -> {LowerBound, UpperBound,
+ *           CriticalFrequency, {wcu ss per block}} (ultidyn blocks)
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -390,6 +396,15 @@ static mxArray *write_lft(const ctrl_lft *g, ctrl_arena *ar)
     if (st != CTRL_OK) fail(st, "getValue");
     mxSetField(r, 0, "value", write_ss(&v));
     return r;
+}
+
+/* a plain LFT (no blocks) as ss */
+static mxArray *write_lft_value(const ctrl_lft *g, ctrl_arena *ar)
+{
+    ctrl_ss v;
+    int st = ctrl_lft_value(&v, g, ar);
+    if (st != CTRL_OK) fail(st, "getValue");
+    return write_ss(&v);
 }
 
 /* --------------------------------------------------------------- ops ----- */
@@ -1059,6 +1074,34 @@ static ctrl_int pages(const mxArray *a)
  *   mussvextract(blk, bnds, dvec, gvec, pvec) -> {VDelta, DL, DR, GL, GM,
  *       GR, Dr, Dc, Grc, Gcr} (k-by-l[-by-N])
  */
+/* n-by-1 MATLAB struct array of disk margins */
+static mxArray *diskm_struct(const ctrl_diskm *d, ctrl_int n)
+{
+    const char *f[] = {"GainMargin", "PhaseMargin", "DiskMargin", "LowerBound", "UpperBound",
+                       "Frequency"};
+    mxArray *r = mxCreateStructMatrix((mwSize)n, 1, 6, f);
+    ctrl_int i;
+    for (i = 0; i < n; ++i) {
+        mxSetField(r, (mwIndex)i, "GainMargin", dmat(1, 2, d[i].GainMargin));
+        mxSetField(r, (mwIndex)i, "PhaseMargin", dmat(1, 2, d[i].PhaseMargin));
+        mxSetField(r, (mwIndex)i, "DiskMargin", mxCreateDoubleScalar(d[i].DiskMargin));
+        mxSetField(r, (mwIndex)i, "LowerBound", mxCreateDoubleScalar(d[i].LowerBound));
+        mxSetField(r, (mwIndex)i, "UpperBound", mxCreateDoubleScalar(d[i].UpperBound));
+        mxSetField(r, (mwIndex)i, "Frequency", mxCreateDoubleScalar(d[i].Frequency));
+    }
+    return r;
+}
+
+/* explicit ss of a plain operand; a numeric operand gets sample time Ts */
+static int plain_ss(ctrl_ss *out, const mxArray *a, double Ts, ctrl_arena *ar)
+{
+    obj o;
+    TRY(read_obj(a, &o, ar));
+    if (o.kind == 2) mexErrMsgIdAndTxt("ctrl:arg", "a genss/uss model is not supported here");
+    if (o.kind == 0) return ctrl_ss_static(out, o.r, o.c, o.num, Ts, ar);
+    return to_ss_value(out, &o, ar);
+}
+
 static int run_robust(const char *op, int nargs, const mxArray **args, mxArray **res,
                       ctrl_arena *ar)
 {
@@ -1155,6 +1198,109 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
         *res = c;
         return CTRL_OK;
     }
+    if (!strcmp(op, "diskmargin")) {
+        /* diskmargin(L[, sigma]) -> {DM (n-by-1 struct), MM (struct)} */
+        ctrl_ss L;
+        ctrl_diskm *dm, mm;
+        double sg = nargs >= 2 ? scalar(args[1]) : 0.0;
+        mxArray *c;
+        TRY(plain_ss(&L, args[0], 0.0, ar));
+        if (L.ny != L.nu)
+            mexErrMsgIdAndTxt("Robust:analysis:diskmargin1",
+                              "The open-loop response L must be square.");
+        dm = (ctrl_diskm *)ctrl_arena_alloc(ar, (size_t)(L.ny + 1) * sizeof(ctrl_diskm));
+        if (!dm) return CTRL_E_NOMEM;
+        TRY(ctrl_diskmargin(dm, &mm, &L, sg, ar));
+        c = mxCreateCellMatrix(1, 2);
+        mxSetCell(c, 0, diskm_struct(dm, L.ny));
+        mxSetCell(c, 1, diskm_struct(&mm, 1));
+        *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "diskmargin_io")) {
+        /* diskmargin(P, C[, sigma]) -> MMIO (struct) */
+        ctrl_ss P, C;
+        ctrl_diskm mm;
+        double sg = nargs >= 3 ? scalar(args[2]) : 0.0, Ts = 0.0;
+        obj o;
+        int k;
+        if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "diskmargin: missing arguments");
+        for (k = 0; k < 2; ++k) {
+            TRY(read_obj(args[k], &o, ar));
+            if (o.kind == 1) Ts = ctrl_sys_ts(&o.s);
+        }
+        TRY(plain_ss(&P, args[0], Ts, ar));
+        TRY(plain_ss(&C, args[1], Ts, ar));
+        TRY(ctrl_diskmargin_io(&mm, &P, &C, sg, ar));
+        *res = diskm_struct(&mm, 1);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "robstab")) {
+        /* robstab(usys, bounds) -> {LowerBound, UpperBound, CriticalFrequency,
+         * {wcu per block (blk order)}} */
+        obj o;
+        ctrl_stabmarg sm;
+        ctrl_ss *wcu;
+        ctrl_int k;
+        const double *bd = NULL;
+        mxArray *c, *w;
+        TRY(read_obj(args[0], &o, ar));
+        if (o.kind != 2) mexErrMsgIdAndTxt("ctrl:arg", "robstab: an uncertain model is needed");
+        if (nargs >= 2 && mxGetNumberOfElements(args[1]) > 0) {
+            if ((ctrl_int)mxGetNumberOfElements(args[1]) != o.l.nblk) return CTRL_E_DIM;
+            bd = dvals(args[1], "bounds");
+        }
+        wcu = (ctrl_ss *)ctrl_arena_alloc(ar, (size_t)(o.l.nblk + 1) * sizeof(ctrl_ss));
+        if (!wcu) return CTRL_E_NOMEM;
+        TRY(ctrl_robstab(&sm, wcu, &o.l, bd, ar));
+        c = mxCreateCellMatrix(1, 4);
+        mxSetCell(c, 0, mxCreateDoubleScalar(sm.LowerBound));
+        mxSetCell(c, 1, mxCreateDoubleScalar(sm.UpperBound));
+        mxSetCell(c, 2, mxCreateDoubleScalar(sm.CriticalFrequency));
+        w = mxCreateCellMatrix(1, (mwSize)o.l.nblk);
+        for (k = 0; k < o.l.nblk; ++k) mxSetCell(w, (mwIndex)k, write_ss(&wcu[k]));
+        mxSetCell(c, 3, w);
+        *res = c;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "loopsens")) {
+        /* loopsens(P, C) -> {Si, Ti, So, To, PSi, CSo, Poles, Stable} */
+        obj o[2];
+        ctrl_lft L[2], out[6];
+        ctrl_ss v;
+        ctrl_cplx *p;
+        ctrl_int np;
+        int k, stable;
+        double Ts = 0.0;
+        mxArray *c;
+        if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "loopsens: missing arguments");
+        for (k = 0; k < 2; ++k) TRY(read_obj(args[k], &o[k], ar));
+        for (k = 0; k < 2; ++k)
+            if (o[k].kind == 1) Ts = ctrl_sys_ts(&o[k].s);
+            else if (o[k].kind == 2) Ts = o[k].l.M.Ts;
+        for (k = 0; k < 2; ++k) {
+            if (o[k].kind == 0) {       /* static gain: the loop's sample time */
+                TRY(ctrl_ss_static(&v, o[k].r, o[k].c, o[k].num, Ts, ar));
+                TRY(ctrl_lft_from_ss(&L[k], &v, ar));
+            } else {
+                TRY(to_lft(&L[k], &o[k], ar));
+            }
+        }
+        TRY(ctrl_lft_loopsens(out, &L[0], &L[1], ar));
+        TRY(ctrl_lft_value(&v, &out[0], ar));
+        p = ctrl_arena_cplx(ar, v.nx > 0 ? v.nx : 1);
+        if (!p) return CTRL_E_NOMEM;
+        TRY(ctrl_ss_pole(p, &np, &v, ar));
+        TRY(ctrl_ss_isstable(&stable, &v, ar));
+        c = mxCreateCellMatrix(1, 8);
+        for (k = 0; k < 6; ++k)
+            mxSetCell(c, k, ctrl_lft_class(&out[k]) == 0 ? write_lft_value(&out[k], ar)
+                                                         : write_lft(&out[k], ar));
+        mxSetCell(c, 6, cmat(np, p));
+        mxSetCell(c, 7, mxCreateDoubleScalar(stable ? 1.0 : 0.0));
+        *res = c;
+        return CTRL_OK;
+    }
     return -1000;
 }
 
@@ -1197,7 +1343,8 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         if (nargs < 6) mexErrMsgIdAndTxt("ctrl:arg", "stepinfo_data: missing arguments");
         return run_analysis(op, nargs, args, NULL, res, ar);
     }
-    if (!strcmp(op, "mussv") || !strcmp(op, "mussvextract"))
+    if (!strcmp(op, "mussv") || !strcmp(op, "mussvextract") || !strcmp(op, "loopsens") ||
+        !strcmp(op, "diskmargin") || !strcmp(op, "diskmargin_io") || !strcmp(op, "robstab"))
         return run_robust(op, nargs, args, res, ar);
     if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "logm") || !strcmp(op, "pade")) {
         if (nargs < (!strcmp(op, "lqr") ? 6 : (op[0] == 'p' ? 2 : 1)))
