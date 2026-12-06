@@ -50,6 +50,7 @@
  *           (ss, or genss/uss data when an operand has blocks) |
  *           diskmargin(L, sigma) -> {DM n-by-1 struct, MM struct} |
  *           diskmargin_io(P, C, sigma) -> MMIO struct (ss / numeric operands) |
+ *           mupeak(sys, blk) -> {[ub lb], Frequency, cert} (ctrl ext.) |
  *           robstab(uss, bounds) -> {LowerBound, UpperBound,
  *           CriticalFrequency, {wcu ss per block}} (ultidyn blocks)
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
@@ -1076,6 +1077,16 @@ static ctrl_int pages(const mxArray *a)
  *       GR, Dr, Dc, Grc, Gcr} (k-by-l[-by-N])
  */
 /* n-by-1 MATLAB struct array of disk margins */
+/* the margin's LowerBound could not be certified over every frequency
+ * (ctrl extension: MATLAB has no such check; the value then holds at the
+ * computed frequency points only, as in MATLAB) */
+static void warn_uncert(const char *fn)
+{
+    mexWarnMsgIdAndTxt("ctrl:robust:notCertified",
+                       "%s: LowerBound is not certified over all frequencies; "
+                       "it holds at the computed frequency points only.", fn);
+}
+
 static mxArray *diskm_struct(const ctrl_diskm *d, ctrl_int n)
 {
     const char *f[] = {"GainMargin", "PhaseMargin", "DiskMargin", "LowerBound", "UpperBound",
@@ -1146,6 +1157,26 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
         *res = c;
         return CTRL_OK;
     }
+    if (!strcmp(op, "mupeak")) {
+        /* mupeak(sys, blk) -> {[ub lb], Frequency, cert}: peak over all
+         * frequencies of mu(sys(jw)) (ctrl extension of mussv) */
+        ctrl_ss G;
+        ctrl_mupeak pk;
+        mxArray *c;
+        if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "mupeak: missing arguments");
+        TRY(read_blk(&b, args[1], ar));
+        TRY(plain_ss(&G, args[0], 0.0, ar));
+        if (G.ny != b.nr || G.nu != b.nc)
+            mexErrMsgIdAndTxt("Robust:analysis:Mussvcalc2IncomBlk",
+                              "The dimensions of matrix are incompatible with the BLK dimensions.");
+        TRY(ctrl_mussv_peak(&pk, NULL, &G, &b, ar));
+        c = mxCreateCellMatrix(1, 3);
+        mxSetCell(c, 0, dmat(1, 2, pk.bnds));
+        mxSetCell(c, 1, mxCreateDoubleScalar(pk.Frequency));
+        mxSetCell(c, 2, mxCreateLogicalScalar(pk.cert != 0));
+        *res = c;
+        return CTRL_OK;
+    }
     if (!strcmp(op, "mussvextract")) {
         const mxArray *Bn, *Dv, *Gv, *Pv;
         ctrl_int nr, nc, k;
@@ -1212,6 +1243,12 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
         dm = (ctrl_diskm *)ctrl_arena_alloc(ar, (size_t)(L.ny + 1) * sizeof(ctrl_diskm));
         if (!dm) return CTRL_E_NOMEM;
         TRY(ctrl_diskmargin(dm, &mm, &L, sg, ar));
+        {
+            int allc = mm.cert;
+            ctrl_int k;
+            for (k = 0; k < L.ny; ++k) allc = allc && dm[k].cert;
+            if (!allc) warn_uncert("diskmargin");
+        }
         c = mxCreateCellMatrix(1, 2);
         mxSetCell(c, 0, diskm_struct(dm, L.ny));
         mxSetCell(c, 1, diskm_struct(&mm, 1));
@@ -1233,6 +1270,7 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
         TRY(plain_ss(&P, args[0], Ts, ar));
         TRY(plain_ss(&C, args[1], Ts, ar));
         TRY(ctrl_diskmargin_io(&mm, &P, &C, sg, ar));
+        if (!mm.cert) warn_uncert("diskmargin");
         *res = diskm_struct(&mm, 1);
         return CTRL_OK;
     }
@@ -1254,6 +1292,7 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
         wcu = (ctrl_ss *)ctrl_arena_alloc(ar, (size_t)(o.l.nblk + 1) * sizeof(ctrl_ss));
         if (!wcu) return CTRL_E_NOMEM;
         TRY(ctrl_robstab(&sm, wcu, &o.l, bd, ar));
+        if (!sm.cert) warn_uncert("robstab");
         c = mxCreateCellMatrix(1, 4);
         mxSetCell(c, 0, mxCreateDoubleScalar(sm.LowerBound));
         mxSetCell(c, 1, mxCreateDoubleScalar(sm.UpperBound));
@@ -1345,6 +1384,7 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         return run_analysis(op, nargs, args, NULL, res, ar);
     }
     if (!strcmp(op, "mussv") || !strcmp(op, "mussvextract") || !strcmp(op, "loopsens") ||
+        !strcmp(op, "mupeak") ||
         !strcmp(op, "diskmargin") || !strcmp(op, "diskmargin_io") || !strcmp(op, "robstab"))
         return run_robust(op, nargs, args, res, ar);
     if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "logm") || !strcmp(op, "pade")) {

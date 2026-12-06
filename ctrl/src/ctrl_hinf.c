@@ -61,8 +61,10 @@ static int smax_at(double *g, const ctrl_ss *s, double w, ctrl_arena *ar)
     return CTRL_OK;
 }
 
-/* frequencies w >= 0 where jw is an eigenvalue of H(g) (sorted ascending) */
-static int ham_imag(double *wl, ctrl_int *nw, const ctrl_ss *s, double g, ctrl_arena *ar)
+/* frequencies w >= 0 where jw is an eigenvalue of H(g) (sorted ascending);
+ * s continuous and explicit, wl: room for 2 nx. CTRL_E_SINGULAR when g is
+ * a singular value of D (ctrl_internal.h) */
+int ctrl__ham_imag(double *wl, ctrl_int *nw, const ctrl_ss *s, double g, ctrl_arena *ar)
 {
     ctrl_int n = s->nx, m = s->nu, p = s->ny, N = 2 * n, i, j;
     double *R, *Sm, *RB, *RDC, *SC, *H, g2 = g * g, hn = 0.0;
@@ -430,10 +432,10 @@ int ctrl_ss_peakgain(double *gpk, double *fpk, const ctrl_ss *s, double tol,
         for (it = 0; it < 60; ++it) {
             double gam = (1.0 + 2.0 * tol) * glb, prev;
             int improved = 0;
-            st = ham_imag(wl, &nw, &c, gam, ar);
+            st = ctrl__ham_imag(wl, &nw, &c, gam, ar);
             if (st == CTRL_E_SINGULAR) {
                 /* gamma is a singular value of D: nudge it */
-                st = ham_imag(wl, &nw, &c, gam * (1.0 + 1e-9), ar);
+                st = ctrl__ham_imag(wl, &nw, &c, gam * (1.0 + 1e-9), ar);
             }
             if (st) FAIL(st);
             /* interval boundaries: crossings inside the band plus the edges */

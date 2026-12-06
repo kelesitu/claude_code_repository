@@ -94,6 +94,30 @@ int ctrl_mussvextract(ctrl_cplx *VDelta, double *DL, double *DR, double *GL,
                       double *Grc, double *Gcr, const ctrl_mublk *b, double bnd1,
                       const double *dvec, const double *gvec, const ctrl_cplx *pvec);
 
+/* ---- mussv of a model (ctrl_robstab.c; ctrl extension) -------------------
+ * Peak over all frequencies of mu(G(jw)) for the block structure b
+ * (G: ny = b->nr, nu = b->nc; continuous or discrete; stable or not; a
+ * descriptor model must be proper). MATLAB's mussv(sys, blk) gives the
+ * bounds at the points of its frequency grid only; this function is the
+ * guaranteed version of their maximum:
+ *   bnds[0]: mu(G(jw)) <= bnds[0] at every frequency, w = Inf included,
+ *            when cert = 1 (complex blocks; Hamiltonian level sets of a
+ *            constant D-scaled gain cover the whole axis, at a cost of at
+ *            most 1e-4 against the bound at Frequency). With real blocks,
+ *            poles on the axis or when the cover fails: cert = 0 and
+ *            bnds[0] is the peak of the sweep (grid + local refinement).
+ *   bnds[1]: lower bound of mu at Frequency (so bnds[1] <= sup mu).
+ * VDelta (optional, nc-by-nr): the destabilizing perturbation at
+ * Frequency, sigma_max(VDelta) = 1/bnds[1]. */
+typedef struct {
+    double bnds[2];
+    double Frequency;   /* rad/TimeUnit; Inf: the infinite frequency; NaN when mu = 0 */
+    int cert;
+} ctrl_mupeak;
+
+int ctrl_mussv_peak(ctrl_mupeak *r, ctrl_cplx *VDelta, const ctrl_ss *G, const ctrl_mublk *b,
+                    ctrl_arena *ar);
+
 /* loopsens(P, C) (ctrl_lft.c): out[0..5] = Si, Ti, So, To, PSi, CSo of
  * the negative-feedback loop of P (ny-by-nu) and C (nu-by-ny):
  *   Si = (I + CP)^-1, Ti = CP(I + CP)^-1, So = (I + PC)^-1,
@@ -118,6 +142,10 @@ typedef struct {
     double GainMargin[2];
     double PhaseMargin[2];
     double DiskMargin, LowerBound, UpperBound, Frequency;
+    int cert;   /* ctrl extension: 1 when LowerBound holds at every
+                   frequency (frequency-interval certificate; one channel:
+                   Hamiltonian check of the peak gain to 1e-9), 0 when it
+                   only holds on the frequencies examined */
 } ctrl_diskm;
 
 /* GainMargin, PhaseMargin and DiskMargin of the disk with size alpha */
@@ -140,12 +168,18 @@ int ctrl_diskmargin_io(ctrl_diskm *mmio, const ctrl_ss *P, const ctrl_ss *C, dou
  * factor k such that the loop is stable for all ||Delta_b||_inf < k
  * bound_b: LowerBound = 1/peak mu upper bound, UpperBound = 1/mu lower
  * bound at CriticalFrequency (0, 0, NaN for an unstable nominal model;
- * Inf when no perturbation destabilizes). wcu (optional, g->nblk models):
+ * Inf when no perturbation destabilizes). LowerBound is certified over all
+ * frequencies (cert = 1): the whole axis is covered by intervals on which
+ * a constant D-scaled gain stays below 1/LowerBound (Hamiltonian level
+ * sets); it costs at most 1e-4 against the bound at the critical
+ * frequency. wcu (optional, g->nblk models):
  * a destabilizing perturbation of size UpperBound*bound_b, stable, with
  * the value at CriticalFrequency that makes the loop singular (static 0
  * when there is none). */
 typedef struct {
     double LowerBound, UpperBound, CriticalFrequency;
+    int cert;   /* ctrl extension: 1 when LowerBound holds at every
+                   frequency (see ctrl_diskm) */
 } ctrl_stabmarg;
 
 int ctrl_robstab(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const double *bound,

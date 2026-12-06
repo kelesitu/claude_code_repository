@@ -45,12 +45,16 @@ class MuInfo(ct.Structure):
 class DiskM(ct.Structure):
     _fields_ = [("GainMargin", ct.c_double * 2), ("PhaseMargin", ct.c_double * 2),
                 ("DiskMargin", ct.c_double), ("LowerBound", ct.c_double),
-                ("UpperBound", ct.c_double), ("Frequency", ct.c_double)]
+                ("UpperBound", ct.c_double), ("Frequency", ct.c_double), ("cert", ct.c_int)]
 
 
 class StabMarg(ct.Structure):
     _fields_ = [("LowerBound", ct.c_double), ("UpperBound", ct.c_double),
-                ("CriticalFrequency", ct.c_double)]
+                ("CriticalFrequency", ct.c_double), ("cert", ct.c_int)]
+
+
+class MuPeak(ct.Structure):
+    _fields_ = [("bnds", ct.c_double * 2), ("Frequency", ct.c_double), ("cert", ct.c_int)]
 
 
 def fptr(a):
@@ -402,6 +406,14 @@ def check_dm_fields(ck, name, r, sg):
     ck(name + " fields", ok, f"DM {r.DiskMargin} LB {r.LowerBound} UB {r.UpperBound}")
 
 
+def cert_ok(r, mu):
+    """certified margin of a mu peak: UpperBound = 1/mu (lower bound at
+    the peak), LowerBound = 1/(mu (1 + 1e-4)) from the frequency
+    certificate (never above 1/mu of the dense-grid reference)"""
+    return (r.cert == 1 and rel(r.UpperBound, 1 / mu) < 1e-4
+            and r.LowerBound <= (1 / mu) * (1 + 1e-7) and rel(r.LowerBound, 1 / mu) < 2.5e-4)
+
+
 def check_diskmargin(lib, rng, ck):
     for t in range(16):
         Ts = 0.0 if t % 2 == 0 else 0.1
@@ -418,8 +430,8 @@ def check_diskmargin(lib, rng, ck):
                 g = max(g, abs(Dinf[i, i] - a))
             alpha = 1 / g
             r = dm[i]
-            ck(f"diskmargin {t} loop {i}", rel(r.DiskMargin, alpha) < 1e-6 and r.LowerBound == r.UpperBound,
-               f"C {r.DiskMargin:.10g} ref {alpha:.10g}")
+            ck(f"diskmargin {t} loop {i}", rel(r.DiskMargin, alpha) < 1e-6 and r.LowerBound == r.UpperBound
+               and r.cert == 1, f"C {r.DiskMargin:.10g} ref {alpha:.10g} cert {r.cert}")
             check_dm_fields(ck, f"diskmargin {t} loop {i}", r, sg)
         if n == 1:
             ok = all(getattr(mm, f) == getattr(dm[0], f) for f in ("DiskMargin", "LowerBound", "UpperBound"))
@@ -428,8 +440,8 @@ def check_diskmargin(lib, rng, ck):
             mu, _ = peak(lambda w: mu_dscale(S(w) - a * np.eye(n), [1] * n), Ts, 1e2, 400)
             if Dinf is not None:
                 mu = max(mu, mu_dscale(Dinf - a * np.eye(n), [1] * n))
-            ck(f"diskmargin {t} MM", rel(mm.LowerBound, 1 / mu) < 1e-4 and rel(mm.UpperBound, 1 / mu) < 1e-4,
-               f"C [{mm.LowerBound:.8g} {mm.UpperBound:.8g}] ref {1 / mu:.8g}")
+            ck(f"diskmargin {t} MM", cert_ok(mm, mu), f"C [{mm.LowerBound:.8g} {mm.UpperBound:.8g}] "
+               f"cert {mm.cert} ref {1 / mu:.8g}")
             check_dm_fields(ck, f"diskmargin {t} MM", mm, sg)
     # unstable closed loop: margins 0, Frequency NaN
     for t, Ts in enumerate((0.0, 0.1)):
@@ -471,8 +483,8 @@ def check_diskmargin(lib, rng, ck):
         mu, _ = peak(lambda w: mu_dscale(Gfun(w) - a * np.eye(nb), [1] * nb), Ts, 1e2, 400)
         if Ts == 0:
             mu = max(mu, mu_dscale(Gfun(1e8) - a * np.eye(nb), [1] * nb))
-        ck(f"diskmargin io {t}", rel(r.LowerBound, 1 / mu) < 1e-4 and rel(r.UpperBound, 1 / mu) < 1e-4,
-           f"C [{r.LowerBound:.8g} {r.UpperBound:.8g}] ref {1 / mu:.8g}")
+        ck(f"diskmargin io {t}", cert_ok(r, mu), f"C [{r.LowerBound:.8g} {r.UpperBound:.8g}] "
+           f"cert {r.cert} ref {1 / mu:.8g}")
         check_dm_fields(ck, f"diskmargin io {t}", r, sg)
 
 
@@ -535,6 +547,121 @@ def robstab(lib, Msys, sizes, bound, Ts):
     return sm, [ss_np(w) for w in wcu]
 
 
+def check_mu_cert(lib, rng, ck):
+    """the frequency certificate against an independent dense grid of
+    pointwise mussv upper bounds: no grid value above 1/LowerBound
+    (random loops, robstab blocks, narrow resonances; continuous and
+    discrete)"""
+    def gmax(Mf, blk, Ts, wc, extra=()):
+        hi = np.log10(np.pi / Ts) if Ts else 5
+        w = np.concatenate(([0.0], np.logspace(-3, hi, 700), list(extra)))
+        if np.isfinite(wc) and wc > 0:
+            w = np.concatenate((w, wc * (1 + np.linspace(-0.01, 0.01, 41))))
+        w = w[w <= np.pi / Ts] if Ts else np.concatenate((w, [1e9]))
+        return max(mussv(lib, Mf(x), blk)[0] for x in w)
+
+    for t in range(8):
+        Ts = 0.0 if t % 2 == 0 else 0.05
+        n = 2 + t % 3
+        L_ = stable_loop(rng, 3 + t % 4, n, Ts)
+        _, mm = diskm(lib, L_, 0.0, Ts)
+        Sf = lambda w: np.linalg.inv(np.eye(n) + fr(L_, pt(w, Ts))) - 0.5 * np.eye(n)  # noqa: E731
+        m = gmax(Sf, np.ones((n, 2)), Ts, mm.Frequency)
+        ck(f"mu cert dm {t}", mm.cert == 1 and m <= (1 / mm.LowerBound) * (1 + 1e-9),
+           f"cert {mm.cert} grid {m:.10g} 1/LB {1 / mm.LowerBound:.10g}")
+    for t in range(8):
+        Ts = 0.0 if t % 2 == 0 else 0.01
+        zeta = 1e-3 if t < 4 else 1e-6
+        sizes = [[(1, 1), (1, 1)], [(1, 1), (2, 2)]][(t // 2) % 2]
+        nz = sum(s[0] for s in sizes)
+        A0, B0, C0, D0 = rss(rng, 3, 1 + nz, 1 + nz, 0.0)
+        w0 = 7.3
+        A = np.zeros((5, 5))
+        A[:3, :3] = A0
+        A[3:, 3:] = [[0, w0], [-w0, -2 * zeta * w0]]
+        Br = np.zeros((2, 1 + nz))
+        Br[1] = rng.standard_normal(1 + nz)
+        Cr = np.zeros((1 + nz, 2))
+        Cr[:, 0] = rng.standard_normal(1 + nz) * 2 * zeta * w0
+        B, C = np.vstack((B0, Br)), np.hstack((C0, Cr))
+        if Ts:
+            from scipy.linalg import expm
+            E = expm(np.block([[A, B], [np.zeros((1 + nz, 6 + nz))]]) * Ts)
+            A, B = E[:5, :5], E[:5, 5:]
+        sm, _ = robstab(lib, (A, B, C, D0), sizes, [1.0] * len(sizes), Ts)
+        G = (A, B[:, 1:], C[1:, :], D0[1:, 1:])
+        blk = np.array([[s[0], s[1]] for s in sizes], float)
+        loc = w0 * np.sqrt(1 - zeta ** 2) * (1 + np.linspace(-10, 10, 401) * zeta)
+        m = gmax(lambda x: fr(G, pt(x, Ts)), blk, Ts, sm.CriticalFrequency, loc)
+        ck(f"mu cert resonance {t}", sm.cert == 1 and m <= (1 / sm.LowerBound) * (1 + 1e-9)
+           and m >= (1 / sm.LowerBound) / (1 + 1e-3),
+           f"cert {sm.cert} grid {m:.10g} 1/LB {1 / sm.LowerBound:.10g}")
+
+
+def mupeak(lib, sys_, blk, Ts):
+    lib.reset()
+    blk = np.asfortranarray(np.atleast_2d(np.asarray(blk, float)))
+    lib.keep.append(blk)
+    b = MuBlk()
+    st = lib.L.ctrl_mublk_init(ct.byref(b), fptr(blk), ct.c_ssize_t(blk.shape[0]), ct.byref(lib.ar))
+    assert st == 0, st
+    s = lib.mk(*sys_, Ts=Ts)
+    r = MuPeak()
+    st = lib.L.ctrl_mussv_peak(ct.byref(r), None, ct.byref(s), ct.byref(b), ct.byref(lib.ar))
+    return st, r
+
+
+def check_mussv_peak(lib, rng, ck):
+    """mussv of a model, peak over all frequencies (ctrl extension):
+    against a dense grid of pointwise mussv, on stable and unstable,
+    continuous and discrete models, scalar / full / rectangular / real
+    blocks"""
+    structs = [[[1, 1], [1, 1]], [[1, 1], [1, 1], [1, 1]], [[2, 2], [1, 1]], [[2, 1], [1, 1]],
+               [[1, 2], [2, 2]], [[-1, 0], [1, 1]], [[-1, 0], [2, 2]]]
+    for t in range(2 * len(structs)):
+        Ts = 0.0 if t % 2 == 0 else 0.05
+        blk = np.array(structs[t // 2], float)
+        r_ = np.abs(blk[:, 0]).astype(int)
+        c_ = blk[:, 1].astype(int)
+        c_[c_ == 0] = r_[c_ == 0]
+        nr, nc = int(c_.sum()), int(r_.sum())
+        A, B, C, D = rss(rng, 4 + t % 3, nr, nc, Ts)
+        if t % 4 >= 2:                       # unstable, no poles on the axis
+            A = A + (1.0 if Ts == 0 else 0.0) * np.eye(A.shape[0]) * 1.3
+            if Ts:
+                A = A * 1.6
+        sys_ = (A, B, C, D)
+        st, r = mupeak(lib, sys_, blk, Ts)
+        hi = np.log10(np.pi / Ts) if Ts else 5
+        w = np.concatenate(([0.0], np.logspace(-3, hi, 900)))
+        if np.isfinite(r.Frequency) and r.Frequency > 0:
+            w = np.concatenate((w, r.Frequency * (1 + np.linspace(-0.01, 0.01, 41))))
+        w = w[w <= np.pi / Ts] if Ts else np.concatenate((w, [1e9]))
+        g = [mussv(lib, fr(sys_, pt(x, Ts)), blk) for x in w]
+        gub, glb = max(x[0] for x in g), max(x[1] for x in g)
+        real = any(blk[:, 0] < 0)
+        ok = st == 0 and r.bnds[1] <= r.bnds[0] and r.bnds[1] <= gub * (1 + 1e-9)
+        if real:
+            # sweep peak only: the grid's lower bound cannot exceed it much
+            ok = ok and r.cert == 0 and glb <= r.bnds[0] * (1 + 1e-3)
+        else:
+            ok = ok and r.cert == 1 and gub <= r.bnds[0] * (1 + 1e-9) and r.bnds[0] <= gub * (1 + 2e-4)
+        ck(f"mussv peak {t} blk {structs[t // 2]} Ts {Ts}", ok,
+           f"st {st} C [{r.bnds[0]:.8g} {r.bnds[1]:.8g}] cert {r.cert} @ {r.Frequency:.5g}; "
+           f"grid ub {gub:.8g} lb {glb:.8g}")
+    # robstab is 1/peak of the scaled model
+    sizes = [(1, 1), (2, 2)]
+    Msys = rss(rng, 5, 1 + 3, 1 + 3, 0.0)
+    sm, _ = robstab(lib, Msys, sizes, [1.0, 1.0], 0.0)
+    A, B, C, D = Msys
+    st, r = mupeak(lib, (A, B[:, 1:], C[1:, :], D[1:, 1:]), [[1, 1], [2, 2]], 0.0)
+    ck("mussv peak = 1/robstab", st == 0 and rel(r.bnds[0], 1 / sm.LowerBound) < 1e-12
+       and rel(r.bnds[1], 1 / sm.UpperBound) < 1e-12, f"{r.bnds[0]} {1 / sm.LowerBound}")
+    # wrong dimensions
+    st, _ = mupeak(lib, rss(rng, 2, 2, 3, 0.0), [[1, 1], [1, 1]], 0.0)
+    ck("mussv peak dims", st == -2, f"st {st}")
+
+
 def check_robstab(lib, rng, ck):
     cases = [([(1, 1)], [1.0]), ([(1, 1)], [0.4]), ([(2, 2)], [1.0]), ([(1, 1), (1, 1)], [1.0, 2.5]),
              ([(1, 2), (1, 1)], [1.0, 1.0])]
@@ -554,8 +681,8 @@ def check_robstab(lib, rng, ck):
             mu, _ = peak(lambda w: mu_dscale(Gs(w), [s[0] for s in sizes]), Ts, 1e2, 400)
             if Ts == 0:
                 mu = max(mu, mu_dscale(Dzw * scale[None, :], [s[0] for s in sizes]))
-            ck(f"robstab {t}", rel(sm.LowerBound, 1 / mu) < 1e-4 and rel(sm.UpperBound, 1 / mu) < 1e-4,
-               f"C [{sm.LowerBound:.8g} {sm.UpperBound:.8g}] ref {1 / mu:.8g}")
+            ck(f"robstab {t}", cert_ok(sm, mu), f"C [{sm.LowerBound:.8g} {sm.UpperBound:.8g}] "
+               f"cert {sm.cert} ref {1 / mu:.8g}")
         ck(f"robstab {t} bounds", 0 < sm.LowerBound <= sm.UpperBound * (1 + 1e-12)
            and np.isfinite(sm.CriticalFrequency))
         # wcu: stable, peak gain UpperBound*Bound, loop singular at the
@@ -598,6 +725,8 @@ def main():
     check_loopsens(lib, rng, ck)
     check_diskmargin(lib, rng, ck)
     check_robstab(lib, rng, ck)
+    check_mu_cert(lib, np.random.default_rng(20261207), ck)
+    check_mussv_peak(lib, np.random.default_rng(20261208), ck)
     for f in ck.fails:
         print("FAIL", f)
     print(f"test_robust: {ck.n} checks, {len(ck.fails)} failures")

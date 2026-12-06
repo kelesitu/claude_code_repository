@@ -806,10 +806,34 @@ switch op
 
     case 'mussv'
         % [bounds, muinfo] = mussv(M, blk[, opt]); M: double (nr-by-nc or
-        % nr-by-nc-by-N), frd, or ss/tf/zpk (MATLAB's grid; frd results).
+        % nr-by-nc-by-N), frd, or ss/tf/zpk (MATLAB's grid; frd results:
+        % bounds at the grid points only, as MATLAB).
         % opt: 'f' fast upper bound (with real blocks; complex structures
         % use the default path, which is fast there), 'U' cheap lower
         % bound; other option letters are accepted and have no effect.
+        % ctrl extension for a model M (ss/tf/zpk):
+        %   [bnds, wpk, cert] = mussv(M, blk[, opt], 'peak')
+        % bnds = [ub lb] (1-by-2) brackets the peak over ALL frequencies
+        % (w = Inf included): mu(M(jw)) <= ub at every w when cert is true
+        % (complex blocks; frequency-interval certificate, ub at most
+        % 1e-4 above the bound at wpk), lb = lower bound at wpk. With real
+        % blocks cert is false and ub is the refined peak of the sweep.
+        if numel(a) >= 3 && ischar(a{end}) && strcmpi(a{end}, 'peak')
+            a(end) = [];
+            if numel(a) < 2 || numel(a) > 3 || (numel(a) == 3 && ~ischar(a{3}))
+                error('ctrl:unsupported', 'mussv: only mussv(M, blk[, opt], ''peak'')');
+            end
+            if ~ctrl_ismodel(a{1}) || islftlike(a{1}) || isa(a{1}, 'frd')
+                error('ctrl:unsupported', 'mussv(..., ''peak''): M must be ss, tf or zpk');
+            end
+            blk = double(a{2});
+            mu_checkblk(blk, 'mussv');
+            [p, reg] = ctrl_pack(a{1}, reg);
+            c = ctrl_mex('mupeak', p, blk);
+            Rs = c{1};
+            info.out = {c{2}, c{3}};
+            return
+        end
         if numel(a) < 2 || numel(a) > 3 || (numel(a) == 3 && ~ischar(a{3}))
             error('ctrl:unsupported', 'mussv: only mussv(M, blk[, opt])');
         end

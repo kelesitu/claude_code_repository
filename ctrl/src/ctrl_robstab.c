@@ -12,9 +12,20 @@
  * by Brent's method between their grid neighbours (log frequency),
  * and the bounds and the destabilizing perturbation are computed at the
  * refined peak. The upper bound is AB13MD's D-scaling bound (ctrl_mussv),
- * which equals mu for up to three complex blocks; MATLAB's
- * LowerBound (1/mu upper bound) is conservative by a few 0.1 % on the
- * reference cases (frequency intervals), ours is the bound at the peak.
+ * which equals mu for up to three complex blocks.
+ *
+ * Frequency certificate (mu_cert, complex blocks): a sweep can miss a
+ * peak between its points. With gam = peak (1 + CERT_EPS) the whole axis
+ * (discrete models through the bilinear map nu = tan(w Ts / 2), covered
+ * in t = nu / (1 + nu) in [0, 1]) is covered by open intervals on which
+ * a constant D-scaled gain sigma_max(D G D^-1) < gam (so mu < gam): first
+ * D = I, then the mu scaling at points in the gaps; the crossings
+ * sigma_max = gam are the imaginary eigenvalues of the Bruinsma-Steinbuch
+ * Hamiltonian (ctrl__ham_imag). A point whose mu bound exceeds the peak
+ * is a missed peak: refined, gam raised. LowerBound = 1/gam when the
+ * cover closes (cert = 1), else 1/peak (cert = 0). MATLAB's LowerBound is
+ * conservative by 0.1-0.2 % on the reference cases; ours by at most
+ * CERT_EPS = 1e-4.
  *
  * Disk margins (Seiler, Packard, Gahinet, "An introduction to disk
  * margins", 2020): skew sigma, a = (1-sigma)/2, b = (1+sigma)/2. G maps
@@ -54,6 +65,9 @@ static const double PI_ = 3.14159265358979323846;
 typedef struct {
     double ub, lb;      /* mu bounds at the peak                        */
     double w;           /* peak frequency (HUGE_VAL: infinity)          */
+    double ubc;         /* certified: mu(G(jw)) <= ubc at every w       */
+    int cert;           /* 1: ubc certified (mu_cert), 0: ubc = ub only  */
+    ctrl_int npts;      /* points the certificate needed (statistics)   */
 } mupk;
 
 static double nyq(double Ts)
@@ -63,8 +77,21 @@ static double nyq(double Ts)
 
 /* mu bounds of G at w (HUGE_VAL: G(inf) = D). VD (nc-by-nr) optional:
  * the destabilizing perturbation of the lower bound. */
+static int mu_at_d(double *ub, double *lb, cx *VD, double *dl, double *dr, const ctrl_ss *G,
+                   const ctrl_mublk *b, double w, unsigned opt, ctrl_muwarm *warm,
+                   ctrl_arena *ar);
+
 static int mu_at(double *ub, double *lb, cx *VD, const ctrl_ss *G, const ctrl_mublk *b,
                  double w, unsigned opt, ctrl_muwarm *warm, ctrl_arena *ar)
+{
+    return mu_at_d(ub, lb, VD, NULL, NULL, G, b, w, opt, warm, ar);
+}
+
+/* mu_at; dl (nr), dr (nc) optional: the diagonal scalings of the upper
+ * bound (complex structures: sigma(diag(dl) M diag(dr)^-1) = ub/(1+5e-7)) */
+static int mu_at_d(double *ub, double *lb, cx *VD, double *dl, double *dr, const ctrl_ss *G,
+                   const ctrl_mublk *b, double w, unsigned opt, ctrl_muwarm *warm,
+                   ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
     ctrl_int i, n = b->nr * b->nc;
@@ -87,6 +114,8 @@ static int mu_at(double *ub, double *lb, cx *VD, const ctrl_ss *G, const ctrl_mu
             *ub = HUGE_VAL;
             *lb = HUGE_VAL;
             if (VD) for (i = 0; i < n; ++i) { VD[i].re = 0.0; VD[i].im = 0.0; }
+            if (dl) for (i = 0; i < b->nr; ++i) dl[i] = 1.0;
+            if (dr) for (i = 0; i < b->nc; ++i) dr[i] = 1.0;
             ctrl_arena_release(ar, mark);
             return CTRL_OK;
         }
@@ -98,6 +127,16 @@ static int mu_at(double *ub, double *lb, cx *VD, const ctrl_ss *G, const ctrl_mu
         st = ctrl_mussvextract(VD, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, b,
                                mi.bnds[0], mi.dvec, mi.gvec, mi.pvec);
         if (st) FAIL(st);
+    }
+    if (dl && dr) {
+        double *DL = ctrl_arena_doubles(ar, b->nr * b->nr + 1);
+        double *DR = ctrl_arena_doubles(ar, b->nc * b->nc + 1);
+        if (!DL || !DR) FAIL(CTRL_E_NOMEM);
+        st = ctrl_mussvextract(NULL, DL, DR, NULL, NULL, NULL, NULL, NULL, NULL, NULL, b,
+                               mi.bnds[0], mi.dvec, mi.gvec, mi.pvec);
+        if (st) FAIL(st);
+        for (i = 0; i < b->nr; ++i) dl[i] = DL[i + i * b->nr];
+        for (i = 0; i < b->nc; ++i) dr[i] = DR[i + i * b->nc];
     }
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
@@ -227,6 +266,245 @@ static int mu_refine(double *wbest, double *mbest, const ctrl_ss *G, const ctrl_
     return CTRL_OK;
 }
 
+/* ======================================================================
+ * guaranteed peak (frequency-interval certificate)
+ *
+ * sup_w mu(G(jw)) <= gam is certified by covering the whole frequency
+ * axis, [0, Inf] (discrete: [0, pi/Ts] through the bilinear map, nu =
+ * tan(w Ts/2), on the continuous equivalent), with intervals on which
+ * sigma(Dl G Dr^-1) < gam for one constant scaling (Dl, Dr) that commutes
+ * with the structure, so that mu <= sigma(Dl G Dr^-1) < gam there. An
+ * interval is the component, around a point where the scaled gain is below
+ * gam, of the set where no singular value of the scaled model equals gam;
+ * those frequencies are the imaginary-axis eigenvalues of the scaled
+ * model's Hamiltonian (Bruinsma-Steinbuch, as in norm(sys, Inf)). The
+ * unscaled model covers every frequency with sigma(G) < gam in one test;
+ * the remaining gaps get points with the mu upper bound's own scaling (the
+ * peak first, then gap midpoints in log frequency). A point whose bound
+ * exceeds the peak found so far is a missed peak: it is refined and gam
+ * raised (intervals certified for a smaller gam stay valid).
+ * gam = (1 + CERT_EPS) * peak: the certified bound is at most 1e-4 above
+ * the bound at the peak frequency.
+ * ==================================================================== */
+#ifndef CERT_EPS
+#define CERT_EPS 1e-4
+#endif
+#define CERT_MAXPTS 400
+
+typedef struct { double lo, hi; } civ;   /* open interval in t = nu/(1+nu);
+                                            lo < 0 covers nu = 0, hi > 1
+                                            covers nu = Inf */
+
+static double t_nu(double nu) { return nu == HUGE_VAL ? 1.0 : nu / (1.0 + nu); }
+static double nu_t(double t) { return t >= 1.0 ? HUGE_VAL : (t <= 0.0 ? 0.0 : t / (1.0 - t)); }
+
+/* original frequency (rad/TimeUnit) of the continuous-equivalent nu */
+static double w_nu(double nu, double Ts)
+{
+    if (Ts == 0.0) return nu;
+    if (nu == HUGE_VAL) return nyq(Ts);
+    return 2.0 * atan(nu) / (Ts > 0.0 ? Ts : 1.0);
+}
+
+static double nu_w(double w, double Ts)
+{
+    if (Ts == 0.0) return w;
+    if (w == HUGE_VAL || w >= nyq(Ts) * (1.0 - 1e-15)) return HUGE_VAL;
+    return tan(0.5 * w * (Ts > 0.0 ? Ts : 1.0));
+}
+
+/* sigma_max of the continuous explicit model c at nu (HUGE_VAL: D) */
+static int smax_nu(double *s, const ctrl_ss *c, double nu, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int ns = c->ny < c->nu ? c->ny : c->nu;
+    ctrl_ss v = *c;
+    double w = nu, *sv;
+    int st;
+    *s = 0.0;
+    if (ns == 0) return CTRL_OK;
+    sv = ctrl_arena_doubles(ar, ns);
+    if (!sv) return CTRL_E_NOMEM;
+    if (nu == HUGE_VAL) { v.nx = 0; w = 0.0; }
+    st = ctrl_ss_sigma(sv, &v, 1, &w, 0, ar);
+    if (st) FAIL(st);
+    *s = sv[0];
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* the first point of [0, 1] (t) that no interval covers: [*g0, *g1] is the
+ * gap up to the next interval; 0 when everything is covered */
+static int first_gap(double *g0, double *g1, const civ *iv, ctrl_int n)
+{
+    double pos = 0.0;
+    ctrl_int i;
+    int moved = 1;
+    while (moved) {
+        moved = 0;
+        for (i = 0; i < n; ++i)
+            if (iv[i].lo < pos && iv[i].hi > pos) { pos = iv[i].hi; moved = 1; }
+    }
+    if (pos > 1.0) return 0;
+    *g0 = pos;
+    *g1 = 1.0;
+    for (i = 0; i < n; ++i)
+        if (iv[i].lo >= pos && iv[i].lo < *g1) *g1 = iv[i].lo;
+    return 1;
+}
+
+/* the intervals of the scaled model cs (continuous) for gam: around the
+ * point nu_p (at which its gain is below gam) when nu_p >= 0, else (nu_p
+ * < 0, unscaled model) every component whose gain is below gam.
+ * Crossings within 1e-12 of nu_p are not crossings (every singular value
+ * is below gam there). CTRL_E_SINGULAR: gam is a singular value of D. */
+static int add_ivl(civ *iv, ctrl_int *niv, const ctrl_ss *cs, double gam, double nu_p,
+                   double *wl, ctrl_arena *ar)
+{
+    ctrl_int nw = 0, i;
+    double sinf;
+    int st, infok;
+    if (cs->nx > 0) {
+        st = ctrl__ham_imag(wl, &nw, cs, gam, ar);
+        if (st) return st;
+    }
+    CTRL_TRY(smax_nu(&sinf, cs, HUGE_VAL, ar));
+    infok = sinf < gam;
+    if (nu_p >= 0.0) {
+        double lo = -1.0, hi = -1.0;
+        for (i = 0; i < nw; ++i) {
+            double x = wl[i];
+            if (nu_p != HUGE_VAL && fabs(x - nu_p) <= 1e-12 * (nu_p > 1.0 ? nu_p : 1.0)) continue;
+            if (x < nu_p) { if (x > lo) lo = x; }
+            else if (hi < 0.0 || x < hi) hi = x;
+        }
+        iv[*niv].lo = lo < 0.0 ? -1.0 : t_nu(lo);
+        iv[*niv].hi = nu_p == HUGE_VAL ? 2.0 : (hi < 0.0 ? (infok ? 2.0 : 1.0) : t_nu(hi));
+        ++*niv;
+        return CTRL_OK;
+    }
+    /* components between consecutive crossings (and 0, Inf) */
+    for (i = 0; i <= nw; ++i) {
+        double a = i == 0 ? 0.0 : wl[i - 1], b = i == nw ? HUGE_VAL : wl[i], rep, g;
+        if (!(b > a)) continue;
+        if (b == HUGE_VAL) rep = a > 0.0 ? 2.0 * a : 1.0;
+        else if (a == 0.0) rep = 0.5 * b;
+        else rep = sqrt(a * b);
+        CTRL_TRY(smax_nu(&g, cs, rep, ar));
+        if (!(g < gam)) continue;
+        iv[*niv].lo = i == 0 ? -1.0 : t_nu(a);
+        iv[*niv].hi = b == HUGE_VAL ? (infok ? 2.0 : 1.0) : t_nu(b);
+        ++*niv;
+    }
+    return CTRL_OK;
+}
+
+/* certify the peak pk (from the sweep) of mu(G(jw)), complex blocks only;
+ * may move the peak (pk->ub, pk->w) when the sweep missed one */
+static int mu_cert(mupk *pk, const ctrl_ss *G, const ctrl_mublk *b, ctrl_muwarm *warm,
+                   ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_ss c, cs;
+    ctrl_int nx, ny = G->ny, nu = G->nu, niv = 0, npt = 0, i, j;
+    double wax, gam, *wl, *dl, *dr, *pts;
+    civ *iv;
+    int onaxis, st, peak_tried = 0;
+    pk->cert = 0;
+    pk->ubc = pk->ub;
+    pk->npts = 0;
+    if (b->nreal > 0 || !(pk->ub > 0.0) || pk->ub == HUGE_VAL) return CTRL_OK;
+    st = ctrl__to_continuous(&c, &onaxis, &wax, G, ar);
+    if (st == CTRL_E_IMPROPER || (!st && (onaxis || c.Ts != 0.0))) {
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    if (st) FAIL(st);
+    nx = c.nx;
+    cs = c;
+    cs.B = ctrl_arena_doubles(ar, nx * nu + 1);
+    cs.C = ctrl_arena_doubles(ar, ny * nx + 1);
+    cs.D = ctrl_arena_doubles(ar, ny * nu + 1);
+    wl = ctrl_arena_doubles(ar, 2 * nx + 2);
+    dl = ctrl_arena_doubles(ar, ny + 1);
+    dr = ctrl_arena_doubles(ar, nu + 1);
+    pts = ctrl_arena_doubles(ar, CERT_MAXPTS + 1);
+    iv = (civ *)ctrl_arena_alloc(ar, (size_t)(CERT_MAXPTS + 2 * nx + 4) * sizeof(civ));
+    if (!cs.B || !cs.C || !cs.D || !wl || !dl || !dr || !pts || !iv) FAIL(CTRL_E_NOMEM);
+    gam = pk->ub * (1.0 + CERT_EPS);
+    /* 1. the unscaled model */
+    for (;;) {
+        st = add_ivl(iv, &niv, &c, gam, -1.0, wl, ar);
+        if (st != CTRL_E_SINGULAR) break;
+        gam *= 1.0 + 1e-9;
+    }
+    if (st) FAIL(st);
+    /* 2. points with their own scaling in the gaps */
+    while (npt < CERT_MAXPTS) {
+        double g0, g1, nup, wp, ubp, lbp, sp, nupk = nu_w(pk->w, G->Ts);
+        if (!first_gap(&g0, &g1, iv, niv)) { pk->cert = 1; break; }
+        if (!peak_tried && t_nu(nupk) >= g0 && t_nu(nupk) <= g1) {
+            nup = nupk;
+            peak_tried = 1;
+        } else if (g0 <= 0.0) {
+            nup = 0.0;
+        } else if (g1 >= 1.0) {
+            nup = HUGE_VAL;
+            for (i = 0; i < npt; ++i) if (pts[i] == HUGE_VAL) break;
+            if (i < npt) {                       /* Inf done: inside the gap */
+                double a = nu_t(g0);
+                nup = g0 >= 1.0 ? HUGE_VAL : 4.0 * a;
+            }
+        } else {
+            double a = nu_t(g0), bb = nu_t(g1);
+            nup = bb > a * (1.0 + 1e-12) ? sqrt(a * bb) : a;
+        }
+        for (i = 0; i < npt; ++i)
+            if (pts[i] == nup || (nup != HUGE_VAL && fabs(pts[i] - nup) <= 1e-13 * nup)) break;
+        if (i < npt) break;                      /* no progress: not certified */
+        pts[npt++] = nup;
+        wp = w_nu(nup, G->Ts);
+        if (G->Ts == 0.0 && nup == HUGE_VAL) wp = HUGE_VAL;
+        st = mu_at_d(&ubp, &lbp, NULL, dl, dr, G, b, wp, CTRL_MU_OPT_NOLB, warm, ar);
+        if (st) FAIL(st);
+        if (ubp == HUGE_VAL) break;
+        if (ubp > pk->ub) {
+            /* a peak the sweep missed: refine it between the gap's ends */
+            pk->ub = ubp;
+            pk->w = wp;
+            if (wp != HUGE_VAL) {
+                double lo = w_nu(nu_t(g0), G->Ts), hi = g1 >= 1.0 ? 4.0 * wp + 1.0 : w_nu(nu_t(g1), G->Ts);
+                if (G->Ts != 0.0 && hi > nyq(G->Ts)) hi = nyq(G->Ts);
+                if (hi > lo) {
+                    st = mu_refine(&pk->w, &pk->ub, G, b, lo, hi, warm, ar);
+                    if (st) FAIL(st);
+                }
+            }
+            if (pk->ub * (1.0 + CERT_EPS) > gam) gam = pk->ub * (1.0 + CERT_EPS);
+        }
+        /* the scaled continuous model */
+        for (j = 0; j < nu; ++j)
+            for (i = 0; i < nx; ++i) cs.B[i + j * nx] = c.B[i + j * nx] / dr[j];
+        for (j = 0; j < nx; ++j)
+            for (i = 0; i < ny; ++i) cs.C[i + j * ny] = dl[i] * c.C[i + j * ny];
+        for (j = 0; j < nu; ++j)
+            for (i = 0; i < ny; ++i) cs.D[i + j * ny] = dl[i] * c.D[i + j * ny] / dr[j];
+        st = smax_nu(&sp, &cs, nup, ar);
+        if (st) FAIL(st);
+        if (!(sp < gam)) break;                  /* rounding: not certified */
+        for (;;) {
+            st = add_ivl(iv, &niv, &cs, gam, nup, wl, ar);
+            if (st != CTRL_E_SINGULAR) break;
+            gam *= 1.0 + 1e-9;
+        }
+        if (st) FAIL(st);
+    }
+    pk->npts = npt;
+    if (pk->cert) pk->ubc = gam;
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
 /* peak over frequency of mu(G(jw)) for the block structure b; G stable.
  * VD (nc-by-nr, optional): the destabilizing perturbation at the peak. */
 static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl_arena *ar)
@@ -239,6 +517,9 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
     pk->ub = 0.0;
     pk->lb = 0.0;
     pk->w = NAN;
+    pk->ubc = 0.0;
+    pk->cert = 0;
+    pk->npts = 0;
     st = mu_grid(&w, &nw, G, ar);
     if (st) FAIL(st);
     sv = ctrl_arena_doubles(ar, (ns > 0 ? ns : 1) * nw + 1);
@@ -247,7 +528,7 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
     warm.a = ctrl_arena_cplx(ar, b->nc + 1);
     warm.have = 0;
     if (!sv || !mu || !ord || !warm.a) FAIL(CTRL_E_NOMEM);
-    if (ns == 0) { ctrl_arena_release(ar, mark); return CTRL_OK; }
+    if (ns == 0) { pk->cert = 1; ctrl_arena_release(ar, mark); return CTRL_OK; }
     st = ctrl_ss_sigma(sv, G, nw, w, 0, ar);
     if (st) FAIL(st);
     /* visit order: decreasing sigma_max */
@@ -274,7 +555,8 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
         if (minf > best) { best = minf; wbest = HUGE_VAL; }
     }
     if (best == HUGE_VAL) {
-        pk->ub = pk->lb = HUGE_VAL;
+        pk->ub = pk->lb = pk->ubc = HUGE_VAL;
+        pk->cert = 1;
         pk->w = wbest;
         ctrl_arena_release(ar, mark);
         return CTRL_OK;
@@ -310,6 +592,15 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
                        &warm, ar);
         if (st) FAIL(st);
     }
+    /* the certificate over every frequency (it may find a missed peak) */
+    pk->ub = best;
+    pk->w = wbest;
+#ifndef CTRL_NO_MUCERT
+    st = mu_cert(pk, G, b, &warm, ar);
+    if (st) FAIL(st);
+#endif
+    best = pk->ub;
+    wbest = pk->w;
     {
         double ub, lb;
         warm.have = 0;
@@ -318,7 +609,34 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
         pk->ub = ub > best ? ub : best;
         pk->lb = lb;
         pk->w = wbest;
+        if (!pk->cert || pk->ubc < pk->ub) pk->ubc = pk->ub;
     }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* sup over frequency of mu(G(jw)) (mussv of a model, ctrl extension) */
+int ctrl_mussv_peak(ctrl_mupeak *r, ctrl_cplx *VDelta, const ctrl_ss *G, const ctrl_mublk *b,
+                    ctrl_arena *ar)
+{
+    size_t mark;
+    ctrl_ss x;
+    mupk pk;
+    int st;
+    if (!r || !G || !b || !ar) return CTRL_E_ARG;
+    if (G->ny != b->nr || G->nu != b->nc) return CTRL_E_DIM;
+    mark = ctrl_arena_mark(ar);
+    x = *G;
+    if (G->E) {
+        st = ctrl_ss_explicit(&x, G, ar);
+        if (st) FAIL(st);
+    }
+    st = mu_peak(&pk, VDelta, &x, b, ar);
+    if (st) FAIL(st);
+    r->bnds[0] = pk.ubc;
+    r->bnds[1] = pk.lb;
+    r->Frequency = pk.w;
+    r->cert = pk.cert;
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
 }
@@ -381,6 +699,37 @@ static void dm_unstable(ctrl_diskm *r)
     r->LowerBound = 0.0;
     r->UpperBound = 0.0;
     r->Frequency = NAN;
+    r->cert = 1;
+}
+
+/* *ok = 1 when sigma(G(jw)) < g at every frequency (Hamiltonian level set
+ * of the continuous equivalent: no crossing and below at infinity) */
+static int below_everywhere(int *ok, const ctrl_ss *G, double g, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_ss c;
+    ctrl_int nw = 0;
+    double wax, sinf, *wl;
+    int onaxis, st;
+    *ok = 0;
+    st = ctrl__to_continuous(&c, &onaxis, &wax, G, ar);
+    if (st == CTRL_E_IMPROPER || (!st && (onaxis || c.Ts != 0.0))) {
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    if (st) FAIL(st);
+    wl = ctrl_arena_doubles(ar, 2 * c.nx + 2);
+    if (!wl) FAIL(CTRL_E_NOMEM);
+    if (c.nx > 0) {
+        st = ctrl__ham_imag(wl, &nw, &c, g, ar);
+        if (st == CTRL_E_SINGULAR) { ctrl_arena_release(ar, mark); return CTRL_OK; }
+        if (st) FAIL(st);
+    }
+    st = smax_nu(&sinf, &c, HUGE_VAL, ar);
+    if (st) FAIL(st);
+    *ok = nw == 0 && sinf < g;
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
 }
 
 /* multiloop margin of G (injections -> loop signals), G stable */
@@ -395,7 +744,8 @@ static int dm_multi(ctrl_diskm *r, const ctrl_ss *G, double sigma, ctrl_arena *a
     if (!st) st = scalar_blocks(&b, G->ny, ar);
     if (!st) st = mu_peak(&pk, NULL, &Gs, &b, ar);
     if (st) FAIL(st);
-    r->LowerBound = pk.ub > 0.0 ? 1.0 / pk.ub : HUGE_VAL;
+    r->cert = pk.cert;
+    r->LowerBound = pk.ubc > 0.0 ? 1.0 / pk.ubc : HUGE_VAL;
     r->UpperBound = pk.lb > 0.0 ? 1.0 / pk.lb : HUGE_VAL;
     if (r->UpperBound < r->LowerBound) r->UpperBound = r->LowerBound;
     ctrl_diskm_fill(r, r->LowerBound, sigma);
@@ -426,6 +776,12 @@ static int dm_single(ctrl_diskm *r, const ctrl_ss *G, ctrl_int i, double sigma, 
     if (st) FAIL(st);
     alpha = g > 0.0 ? 1.0 / g : HUGE_VAL;
     ctrl_diskm_fill(r, alpha, sigma);
+    /* the peak is certified to 1e-9: no gain above g (1 + 1e-9) anywhere */
+    r->cert = 1;
+    if (g > 0.0 && g != HUGE_VAL) {
+        st = below_everywhere(&r->cert, &Gi, g * (1.0 + 1e-9), ar);
+        if (st) FAIL(st);
+    }
     r->LowerBound = alpha;
     r->UpperBound = alpha;
     r->Frequency = f;
@@ -661,6 +1017,7 @@ int ctrl_robstab(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const doubl
     int st, stable;
     sm->LowerBound = sm->UpperBound = 0.0;
     sm->CriticalFrequency = NAN;
+    sm->cert = 1;
     for (b = 0; b < g->nblk; ++b)
         if (g->blk[b].type != CTRL_BLK_ULTIDYN) return CTRL_E_NOTIMPL;
     mark = ctrl_arena_mark(ar);
@@ -717,7 +1074,8 @@ int ctrl_robstab(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const doubl
         ctrl_arena_release(ar, mark);
         return CTRL_OK;
     }
-    sm->LowerBound = 1.0 / pk.ub;
+    sm->LowerBound = 1.0 / pk.ubc;
+    sm->cert = pk.cert;
     sm->UpperBound = pk.lb > 0.0 ? 1.0 / pk.lb : HUGE_VAL;
     if (sm->UpperBound < sm->LowerBound) sm->UpperBound = sm->LowerBound;
     sm->CriticalFrequency = pk.w;

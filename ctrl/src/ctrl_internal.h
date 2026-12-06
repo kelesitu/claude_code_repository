@@ -45,6 +45,12 @@ int ctrl__eig_pencil_finite(const double *A, const double *E, ctrl_int n, ctrl_c
  * c = s (c->Ts != 0) with *wax = Inf. */
 int ctrl__to_continuous(ctrl_ss *c, int *onaxis, double *wax, const ctrl_ss *s,
                         ctrl_arena *ar);
+/* Bruinsma-Steinbuch level-set test (ctrl_hinf.c): the frequencies w >= 0
+ * (ascending) where jw is an eigenvalue of the Hamiltonian H(g) of the
+ * continuous explicit model s, i.e. where some singular value of s(jw)
+ * equals g (|Re| <= 1e-8 (|lambda| + 1e-6 |H|_1) counts as imaginary).
+ * wl: room for 2*nx. CTRL_E_SINGULAR when g is a singular value of D. */
+int ctrl__ham_imag(double *wl, ctrl_int *nw, const ctrl_ss *s, double g, ctrl_arena *ar);
 
 
 /* step response helpers (ctrl_time.c): modes of the explicit model e with

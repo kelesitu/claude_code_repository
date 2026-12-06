@@ -28,6 +28,9 @@ function out = ip_n4_check(varargin)
 %   M*VDelta) ~ 0 and norm(VDelta)*lb = 1 at every frequency. muinfo's D
 %   and G scalings may differ from MATLAB's (another optimal scaling).
 %   mussvextract of MATLAB's muinfo must equal MATLAB's result.
+%   mussv of a model: also the ctrl extension mussv(sys, blk, 'peak'),
+%   whose certified upper bound must not be below any grid lower bound
+%   (MATLAB's) or C grid upper bound; certified for complex structures.
 %
 %   diskmargin: struct sizes and fields must agree, and a NaN Frequency
 %   (unstable closed loop) on the same entries. Where MATLAB's margin is
@@ -594,6 +597,12 @@ if max(ru) > 1e-3 && isempty(strfind(opt, 'f')) %#ok<STREMP>
     det = sprintf('C ust siniri MATLAB''dan yuksek (%.1e)', max(ru));
     return;
 end
+if ctrl_ismodel(args{1}) && ~isa(args{1}, 'frd')
+    [st, det, inf] = mupeakchk(args, BM, BC, inf);
+    if ~strcmp(st, 'pass')
+        return;
+    end
+end
 if nout < 2
     return;
 end
@@ -643,6 +652,39 @@ inf = sprintf('%s, sertifika %.1e', inf, worst);
 if worst > 1e-7
     st = 'FAIL';
     det = sprintf('C alt sinir sertifikasi tutmuyor (%.1e)', worst);
+end
+end
+
+function [st, det, inf] = mupeakchk(args, BM, BC, inf)
+% ctrl extension mussv(sys, blk, 'peak'): a certified peak over all
+% frequencies must bound MATLAB's grid lower bounds and C's grid upper
+% bounds; complex structures must be certified (real blocks: no
+% certificate, information only)
+st = 'pass';
+det = '';
+blk = double(args{2});
+try
+    [pb, pw, pc] = ctrl_call('mussv', args{1}, blk, 'peak');
+catch e
+    st = 'FAIL';
+    det = ['peak: ' e.message];
+    return;
+end
+lbM = max(BM(2, :));
+ubM = max(BM(1, :));
+ubC = max(BC(1, :));
+inf = sprintf('%s; peak [%.7g %.7g] w %.4g cert %d, M izgara ust/peak %.6f', inf, pb(1), pb(2), ...
+    pw, pc, ubM / pb(1));
+if pb(2) > pb(1) * (1 + 1e-12)
+    st = 'FAIL';
+    det = 'peak: alt sinir > ust sinir';
+elseif pc && (pb(1) < lbM * (1 - 1e-9) || pb(1) < ubC * (1 - 1e-6))
+    st = 'FAIL';
+    det = sprintf('peak ust siniri izgara sinirlarinin altinda (%.7g; M alt %.7g, C ust %.7g)', ...
+        pb(1), lbM, ubC);
+elseif all(blk(:, 1) > 0) && ~pc
+    st = 'FAIL';
+    det = 'peak: kompleks yapi sertifikalanamadi';
 end
 end
 
