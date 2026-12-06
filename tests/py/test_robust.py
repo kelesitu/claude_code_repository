@@ -244,6 +244,73 @@ def check_mussv(lib, rng, ck):
         if lb > 0:
             ck(f"mussv real cert {t}", cert(M, VD, lb) < 1e-8 and np.max(abs(VD.imag)) == 0,
                f"{cert(M, VD, lb):.1e}")
+    check_mussv_classes(lib, np.random.default_rng(20261206), ck)   # own stream: the later tests keep theirs
+
+
+def check_mussv_classes(lib, rng, ck):
+    """scalar complex blocks: matrix classes with a known mu, and the
+    invariances of mu (a diagonal similarity spread over 1e+-6 made the
+    bound 3.6% high before the Osborne pre-scaling)"""
+    cplx = lambda *s: rng.standard_normal(s) + 1j * rng.standard_normal(s)  # noqa: E731
+    infl = 1 + 5e-7
+    for t in range(6):
+        n = [3, 5, 7][t % 3]
+        one = np.ones((n, 2))
+        A = cplx(n, n)
+        H = A + A.conj().T
+        Q = np.linalg.qr(cplx(n, n))[0]
+        N_ = (Q * cplx(n)) @ Q.conj().T                 # normal
+        T = np.triu(cplx(n, n))                         # mu = max |t_ii| (not attained)
+        Z = np.triu(cplx(n, n), 1)                      # nilpotent: mu = 0
+        R = np.diag(cplx(n))                            # diagonal
+        u, v = cplx(n), cplx(n)
+        for name, M, mu in (("Hermitian", H, max(abs(np.linalg.eigvalsh(H)))),
+                            ("normal", N_, max(abs(np.linalg.eigvals(N_)))),
+                            ("diagonal", R, max(abs(np.diag(R)))),
+                            ("rank-one", np.outer(u, v.conj()), np.sum(abs(u) * abs(v)))):
+            ub, lb, VD = mussv(lib, M, one)
+            ck(f"mussv {name} {n}", rel(ub / infl, mu) < 1e-9 and rel(lb, mu) < 1e-9,
+               f"[{ub:.12g} {lb:.12g}] mu {mu:.12g}")
+        ub, lb, VD = mussv(lib, T, one)
+        mu = max(abs(np.diag(T)))
+        ck(f"mussv triangular {n}", ub / infl >= mu * (1 - 1e-12) and rel(ub / infl, mu) < 1e-7
+           and rel(lb, mu) < 1e-9, f"[{ub:.12g} {lb:.12g}] mu {mu:.12g}")
+        ub, lb, VD = mussv(lib, Z, one)
+        ck(f"mussv nilpotent {n}", ub <= 1e-6 * np.linalg.norm(Z, 2) and lb == 0, f"[{ub:.3g} {lb:.3g}]")
+    for t in range(12):
+        n = [3, 5, 8][t % 3]
+        one = np.ones((n, 2))
+        M = cplx(n, n) if t % 2 else rng.standard_normal((n, n))
+        ub0, lb0, VD0 = mussv(lib, M, one)
+        S = 10.0 ** rng.uniform(-6, 6, n)
+        ph = np.exp(2j * np.pi * rng.uniform(size=n))
+        P = rng.permutation(n)
+        c = 1e8 * cplx(1)[0]
+        for name, Mx, f in (("similarity 1e+-6", (S[:, None] * M) / S[None, :], 1.0),
+                            ("phases", (ph[:, None] * M) / ph[None, :], 1.0),
+                            ("permutation", M[np.ix_(P, P)], 1.0),
+                            ("transpose", M.T, 1.0),
+                            ("conjugate transpose", M.conj().T, 1.0),
+                            ("complex scale", c * M, abs(c))):
+            ub, lb, VD = mussv(lib, Mx, one)
+            ck(f"mussv {name} {n} {t}", rel(ub, f * ub0) < 1e-8 and lb <= ub * (1 + 1e-12)
+               and (lb == 0 or cert(Mx, VD, lb) < 1e-8),
+               f"ub {ub:.12g} expected {f * ub0:.12g} lb {lb:.10g}")
+    for t in range(8):
+        # mixed real / complex / full blocks: the pre-scaling makes both
+        # bounds invariant under the input's diagonal scaling
+        kinds = [[-1, 0], [1, 1], [2, 2], [-1, 0], [1, 2]][: 3 + t % 3]
+        blk = np.array(kinds, float)
+        rs = [abs(k[0]) for k in kinds]
+        cs = [k[1] if k[1] else 1 for k in kinds]
+        M = cplx(sum(cs), sum(rs)) if t % 2 else rng.standard_normal((sum(cs), sum(rs)))
+        sb = 10.0 ** rng.uniform(-6, 6, len(kinds))
+        Ms = (np.repeat(sb, cs)[:, None] * M) / np.repeat(sb, rs)[None, :]
+        ub0, lb0, _ = mussv(lib, M, blk)
+        ub, lb, VD = mussv(lib, Ms, blk)
+        ck(f"mussv mixed similarity {t}", rel(ub, ub0) < 1e-6 and rel(lb, lb0) < 1e-6
+           and lb <= ub and (lb == 0 or cert(Ms, VD, lb) < 1e-8),
+           f"[{ub:.10g} {lb:.10g}] unscaled [{ub0:.10g} {lb0:.10g}]")
 
 
 # ---- disk margins ---------------------------------------------------------

@@ -1070,7 +1070,8 @@ static ctrl_int pages(const mxArray *a)
 /*
  *   mussv(H, blk, opt) -> {bnds, dvec, gvec, pvec, sens}
  *       H nr-by-nc[-by-N] (real or complex); outputs 1-by-k[-by-N]
- *       opt: 'f' fast upper bound, 'U' cheap lower bound (no restarts)
+ *       opt: 'f' fast upper bound (real blocks; complex: default),
+ *       'U' cheap lower bound (no restarts)
  *   mussvextract(blk, bnds, dvec, gvec, pvec) -> {VDelta, DL, DR, GL, GM,
  *       GR, Dr, Dc, Grc, Gcr} (k-by-l[-by-N])
  */

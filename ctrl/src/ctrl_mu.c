@@ -14,6 +14,10 @@
  *   iteration counts are capped (the best bound so far is returned).
  *   AB13MD needs square blocks and non-repeated real scalars: full r-by-c
  *   blocks are padded to max(r,c) (mu is unchanged by zero padding).
+ *   Every structure is first pre-scaled, Z <- S Z S^-1 with a repeated
+ *   Osborne balance (osborne_p), so that the bounds do not depend on the
+ *   input's own diagonal scaling (it misled AB13MD's start and the fast
+ *   path: 1e+-6 similarity, 8 scalar blocks, bounds 3.6% / 1e3 times high).
  *
  *   Structures without real blocks (complex scalars and full blocks) take
  *   a fast path first: Osborne's scaling, then BFGS on the convex function
@@ -983,50 +987,113 @@ static int ab13md(double *bound, double *D, double *G, double *X, int fact, ctrl
 }
 
 /* ======================================================================
- * Osborne scaling (AB13MD's, for the 'f' option)
+ * Osborne scaling (AB13MD's; the 'f' option with real blocks, and the
+ * start of the complex fast path)
  * ==================================================================== */
-static int osborne(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
-                   ctrl_arena *ar)
+/*
+ * The block norms are regularized by tol2 * |Z|_F (AB13MD's; it keeps
+ * reducible matrices balanced). With a badly scaled Z (S M S^-1, S spread
+ * over 1e+-6) that term swamps the small blocks and the balance is far off
+ * (measured: a bound 1e5 times mu). passes > 1 repeats the balance with the
+ * term taken from the balanced matrix's norm until that norm settles: the
+ * result is then (nearly) invariant under diagonal similarity.
+ */
+static int osborne_p(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
+                     int passes, ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
-    double *W, *rat, znorm = cnorm2(n * n, Z, 1), tol2 = AB_C9 * DBL_EPSILON, t;
+    double *W, *Nb, *Fb, *rat, znorm = 0.0, zprev = 0.0, tol2 = AB_C9 * DBL_EPSILON, t;
+    double amax = 0.0;
     ctrl_int i, j, k, guard;
-    int st;
+    int st, pass;
     W = ctrl_arena_doubles(ar, m * m);
+    Nb = ctrl_arena_doubles(ar, m * m);
+    Fb = ctrl_arena_doubles(ar, m * m);
     rat = ctrl_arena_doubles(ar, m);
-    if (!W || !rat) FAIL(CTRL_E_NOMEM);
-    for (i = 0; i < m; ++i) { dsc[i] = 1.0; rat[i] = 0.0; }
-    if (m == 1 || znorm == 0.0) { ctrl_arena_release(ar, mark); return CTRL_OK; }
+    if (!W || !Nb || !Fb || !rat) FAIL(CTRL_E_NOMEM);
+    for (i = 0; i < m; ++i) dsc[i] = 1.0;
+    for (i = 0; i < n * n; ++i) {
+        double a = fabs(Z[i].re) > fabs(Z[i].im) ? fabs(Z[i].re) : fabs(Z[i].im);
+        if (a > amax) amax = a;
+    }
+    if (m == 1 || !(amax > 0.0)) { ctrl_arena_release(ar, mark); return CTRL_OK; }
+    /* block 2-norms and squared Frobenius norms (of Z / amax: only the
+     * ratios count, and the squares cannot overflow) */
     for (j = 0; j < m; ++j)
         for (i = 0; i < m; ++i) {
-            double s = 0.0;
-            if (i != j) {
+            double s = 0.0, fr = 0.0;
+            ctrl_int p, q;
+            for (q = off[j]; q < off[j + 1]; ++q)
+                for (p = off[i]; p < off[i + 1]; ++p) {
+                    double re = Z[p + q * n].re / amax, im = Z[p + q * n].im / amax;
+                    fr += re * re + im * im;
+                }
+            if (i != j && fr > 0.0) {
                 st = zsmax(&s, off[i + 1] - off[i], off[j + 1] - off[j],
                            Z + off[i] + off[j] * n, n, ar);
                 if (st) FAIL(st);
-                s += znorm * tol2;
             }
-            W[i + j * m] = s;
+            Nb[i + j * m] = s / amax;
+            Fb[i + j * m] = fr;
         }
-    for (guard = 0; guard < 10000; ++guard) {
-        double hn = 0.0;
-        for (i = 0; i < m; ++i) hn += (rat[i] - 1.0) * (rat[i] - 1.0);
-        if (sqrt(hn) <= tol2) break;
-        for (k = 0; k < m; ++k) {
-            double cs = 0.0, rs = 0.0, r;
-            for (i = 0; i < m; ++i) cs += W[i + k * m];
-            for (j = 0; j < m; ++j) rs += W[k + j * m];
-            r = sqrt(cs / rs);
-            rat[k] = r;
-            for (i = 0; i < m; ++i) W[i + k * m] /= r;
-            for (j = 0; j < m; ++j) W[k + j * m] *= r;
-            dsc[k] *= r;
+    for (pass = 0; pass < passes; ++pass) {
+        /* |diag(dsc) Z diag(dsc)^-1|_F */
+        double z2 = 0.0;
+        for (j = 0; j < m; ++j)
+            for (i = 0; i < m; ++i) {
+                double f = dsc[i] / dsc[j];
+                z2 += f * f * Fb[i + j * m];
+            }
+        znorm = sqrt(z2);
+        if (znorm == 0.0 || !isfinite(znorm)) break;
+        if (pass > 0 && fabs(log(znorm / zprev)) < 1e-2) break;
+        zprev = znorm;
+        for (j = 0; j < m; ++j)
+            for (i = 0; i < m; ++i)
+                W[i + j * m] = i == j ? 0.0 : Nb[i + j * m] * dsc[i] / dsc[j] + znorm * tol2;
+        for (i = 0; i < m; ++i) rat[i] = 0.0;
+        for (guard = 0; guard < 10000; ++guard) {
+            double hn = 0.0;
+            for (i = 0; i < m; ++i) hn += (rat[i] - 1.0) * (rat[i] - 1.0);
+            if (sqrt(hn) <= tol2) break;
+            for (k = 0; k < m; ++k) {
+                double cs = 0.0, rs = 0.0, r;
+                for (i = 0; i < m; ++i) cs += W[i + k * m];
+                for (j = 0; j < m; ++j) rs += W[k + j * m];
+                r = sqrt(cs / rs);
+                rat[k] = r;
+                for (i = 0; i < m; ++i) W[i + k * m] /= r;
+                for (j = 0; j < m; ++j) W[k + j * m] *= r;
+                dsc[k] *= r;
+            }
         }
+        t = 1.0 / dsc[0];
+        for (i = 0; i < m; ++i) dsc[i] *= t;
     }
-    t = 1.0 / dsc[0];
-    for (i = 0; i < m; ++i) dsc[i] *= t;
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
+}
+
+static int osborne(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
+                   ctrl_arena *ar)
+{
+    return osborne_p(dsc, n, Z, m, off, 1, ar);
+}
+
+/* Zs = diag(d) Z diag(d)^-1, d constant on the blocks (off) */
+static void block_similar(cx *Zs, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
+                          const double *d)
+{
+    ctrl_int i, j, bi, bj;
+    for (bj = 0; bj < m; ++bj)
+        for (bi = 0; bi < m; ++bi) {
+            double f = d[bi] / d[bj];
+            for (j = off[bj]; j < off[bj + 1]; ++j)
+                for (i = off[bi]; i < off[bi + 1]; ++i) {
+                    Zs[i + j * n].re = f * Z[i + j * n].re;
+                    Zs[i + j * n].im = f * Z[i + j * n].im;
+                }
+        }
 }
 
 /* sigma_max(diag(d) Z diag(d)^-1), d constant on the blocks (off) */
@@ -2211,7 +2278,7 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
 {
     size_t mark = ctrl_arena_mark(ar);
     ctrl_int nr, nc, nb, N = 0, i, j, k, p, q, *s, *po, *it, *offp;
-    double ub = 0.0, lb = 0.0, b0, *Dz, *Gz, *dm, *gm, *dab, scale, *X;
+    double ub = 0.0, lb = 0.0, b0, *Dz, *Gz, *dm, *gm, *dab, scale, *X, *dpre;
     cx *Z, *Ms, *Dl, *a, *bv;
     int st, allzero = 1;
 
@@ -2266,9 +2333,28 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
             for (q = 0; q < b->r[j]; ++q)
                 for (p = 0; p < b->c[i]; ++p)
                     Z[po[i] + p + (po[j] + q) * N] = M[b->ro[i] + p + (b->co[j] + q) * nr];
+    /* pre-scaling: the upper bound runs on Z <- S Z S^-1, S = an Osborne
+     * balance repeated until its regularization settles (osborne_p); mu and
+     * every scaled bound are invariant under such a similarity (S is
+     * constant on each block), so this only removes the input's own
+     * diagonal scaling, which otherwise misleads AB13MD's start and the
+     * fast path (measured: 1e+-6 similarity, 8 scalar blocks, bounds 3.6%
+     * and 1e3 times high). The D and G found are mapped back below. */
+    dpre = ctrl_arena_doubles(ar, nb);
+    {
+        cx *Z0 = ctrl_arena_cplx(ar, N * N);
+        if (!dpre || !Z0) FAIL(CTRL_E_NOMEM);
+        st = osborne_p(dpre, N, Z, nb, offp, 8, ar);
+        if (st) FAIL(st);
+        for (i = 0; i < N * N; ++i) Z0[i] = Z[i];
+        block_similar(Z, N, Z0, nb, offp, dpre);
+    }
 
     /* upper bound */
-    if (opt & CTRL_MU_OPT_FAST) {
+    if ((opt & CTRL_MU_OPT_FAST) && b->nreal > 0) {
+        /* 'f' with real blocks: Osborne's scaling only (complex structures
+         * take the default path, which is fast there: user decision,
+         * round 12) */
         st = osborne(dab, N, Z, nb, offp, ar);
         if (st) FAIL(st);
         st = scaled_smax(&ub, NULL, NULL, N, Z, nb, offp, dab, ar);
@@ -2333,6 +2419,12 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
             }
             for (i = 0; i < nb; ++i) dab[i] = Dz[po[i]];
         }
+    }
+    /* back to the input's scaling: d -> d S, G -> G S^2 (MATLAB's g =
+     * G / (b0 d^2) is unchanged) */
+    for (i = 0; i < nb; ++i) {
+        dab[i] *= dpre[i];
+        for (p = po[i]; p < po[i + 1]; ++p) Gz[p] *= dpre[i] * dpre[i];
     }
     b0 = ub * (1.0 + MU_UB_INFLATE);
 
@@ -2452,7 +2544,22 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
         if (lb > 0.0) delta_of(Dl, M, nr, nc, &bp, a, bv);
         else for (i = 0; i < nc * nr; ++i) { Dl[i].re = 0.0; Dl[i].im = 0.0; }
     } else {
-        st = lb_mixed(&lb, Dl, M, b, ub * (1.0 + 1e-9), ar);
+        /* on the pre-scaled M (as the upper bound): Delta is the same for
+         * S M S^-1 (S constant on each block), the search is not; this
+         * makes the lower bound invariant under the input's scaling too */
+        cx *Mp = ctrl_arena_cplx(ar, nr * nc);
+        if (!Mp) FAIL(CTRL_E_NOMEM);
+        for (j = 0; j < nb; ++j)
+            for (i = 0; i < nb; ++i) {
+                double f = dpre[i] / dpre[j];
+                for (q = 0; q < b->r[j]; ++q)
+                    for (p = 0; p < b->c[i]; ++p) {
+                        const cx m_ = M[b->ro[i] + p + (b->co[j] + q) * nr];
+                        Mp[b->ro[i] + p + (b->co[j] + q) * nr].re = f * m_.re;
+                        Mp[b->ro[i] + p + (b->co[j] + q) * nr].im = f * m_.im;
+                    }
+            }
+        st = lb_mixed(&lb, Dl, Mp, b, ub * (1.0 + 1e-9), ar);
         if (st) FAIL(st);
     }
     if (lb > ub) ub = lb;   /* cannot happen beyond rounding */

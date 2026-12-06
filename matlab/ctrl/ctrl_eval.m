@@ -807,8 +807,9 @@ switch op
     case 'mussv'
         % [bounds, muinfo] = mussv(M, blk[, opt]); M: double (nr-by-nc or
         % nr-by-nc-by-N), frd, or ss/tf/zpk (MATLAB's grid; frd results).
-        % opt: 'f' fast upper bound, 'U' cheap lower bound; other option
-        % letters are accepted and have no effect.
+        % opt: 'f' fast upper bound (with real blocks; complex structures
+        % use the default path, which is fast there), 'U' cheap lower
+        % bound; other option letters are accepted and have no effect.
         if numel(a) < 2 || numel(a) > 3 || (numel(a) == 3 && ~ischar(a{3}))
             error('ctrl:unsupported', 'mussv: only mussv(M, blk[, opt])');
         end

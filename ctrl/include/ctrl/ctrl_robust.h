@@ -52,7 +52,9 @@ typedef struct {
 } ctrl_muinfo;
 
 /* options (MATLAB option letters) */
-#define CTRL_MU_OPT_FAST   1u   /* 'f': Osborne scaling only, no optimization */
+#define CTRL_MU_OPT_FAST   1u   /* 'f': with real blocks Osborne scaling only,
+                                       no optimization; complex structures
+                                       use the default (fast) path        */
 #define CTRL_MU_OPT_UPPER  2u   /* 'U': power-iteration lower bound without
                                        restarts (MATLAB: cheap lower bound)   */
 #define CTRL_MU_OPT_NOLB   4u   /* internal (frequency sweeps): no lower-bound
