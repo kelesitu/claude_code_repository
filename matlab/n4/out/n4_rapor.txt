@@ -1,97 +1,103 @@
-ip_n4 raporu - 2026-12-06 02:02
+ip_n4 raporu - 2026-12-07 01:27
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev16\matlab\ctrl\ctrl_mex.mexw64 (06-Ara-2026 02:02:23)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev17\matlab\ctrl\ctrl_mex.mexw64 (07-Ara-2026 01:27:35)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-robust        186    169      0        5     12      0 |      8.97      2.52
-toplam        186    169      0        5     12      0 |      8.97      2.52
+robust        186    169      0        5     12      0 |     17.11      3.42
+toplam        186    169      0        5     12      0 |     17.11      3.42
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
      148  realizasyon ayni
       38  kok sirasi ayni
        9  en buyuk fark 0.0e+00
        4  tf katsayilari ayni
-       4  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -4.0e-16, sertifika 1.0e-16
-       4  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.8e-14, sertifika 1.1e-16
-       4  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -3.0e-02, sertifika 1.7e-17
-       4  ust C/M-1 [-3.2e-03, -3.2e-03], alt M/C-1 en kotu -1.7e-09, sertifika 7.1e-17
-       4  ust C/M-1 [-4.9e-07, -4.9e-07], alt M/C-1 en kotu -2.3e-05, sertifika 5.7e-18
-       4  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu 0.0e+00, sertifika 5.3e-17
+       4  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -2.0e-16, sertifika 1.1e-16
+       4  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.8e-14, sertifika 5.8e-17
+       4  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -3.0e-02, sertifika 0.0e+00
+       4  ust C/M-1 [-3.2e-03, -3.2e-03], alt M/C-1 en kotu -1.7e-09, sertifika 1.2e-16
+       4  ust C/M-1 [-4.9e-07, -4.9e-07], alt M/C-1 en kotu -2.3e-05, sertifika 2.2e-18
+       4  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu 0.0e+00, sertifika 1.1e-16
        4  ust C/M-1 [-9.2e-05, -9.2e-05], alt M/C-1 en kotu -1.1e-06, sertifika 1.1e-16
        4  ust C/M-1 [-9.8e-05, -9.8e-05], alt M/C-1 en kotu -5.4e-03, sertifika 1.1e-16
        2  1(1) frekans M 10.3548 / C 10.357
        2  C [0 0] M [0 0], frekans C NaN / M NaN
-       2  ust C/M-1 [-1.6e-03, -1.2e-09], alt M/C-1 en kotu 9.9e-16, sertifika 4.4e-16
+       2  ust C/M-1 [-1.6e-03, -1.2e-09], alt M/C-1 en kotu 0.0e+00, sertifika 3.4e-16
        2  ust C/M-1 [-3.9e-03, -7.5e-09], alt M/C-1 en kotu 1.1e-15, sertifika 4.4e-16
        1  1(1) frekans M 14.3461 / C 14.3549
-       1  1(1) mu: C [1.132508 1.132509] M [1.13023 1.132514] frekans M 3.00407 / C 2.99064
+       1  1(1) mu: C [1.132395 1.132509] M [1.13023 1.132514] frekans M 3.00407 / C 2.99064
        1  2(1) frekans M 10.3548 / C 10.357
        1  2(1) frekans M 14.3461 / C 14.3549
-       1  2(1) mu: C [0.0196488 0.01964881] M [0.01962499 0.0196646] frekans M 0.976462 / C 0.976932
-       1  C [0.05431028 0.0543103] M [0.05420416 0.05431256], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 1.0e-15
-       1  C [0.07383954 0.07383957] M [0.07370258 0.07385148], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 5.8e-16
-       1  C [0.1084821 0.1084821] M [0.1082715 0.108488], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 3.3e-15
-       1  C [0.1642266 0.1642267] M [0.1639249 0.1642564], frekans C 3.70893 / M 3.6936, wcu kutup uzakligi 3.1e-15
-       1  C [0.2172411 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001
-       1  C [0.2172411 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.8e-16
-       1  C [0.3620685 0.3620687] M [0.361361 0.3620838], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.2e-16
-       1  C [0.3691977 0.3691979] M [0.3685129 0.3692574], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 4.7e-16
-       1  C [0.4339283 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961
-       1  C [0.4339283 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.1e-15
-       1  C [0.7232138 0.7232142] M [0.7218097 0.7232533], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 1.4e-15
-       1  C [0.8211329 0.8211334] M [0.8196243 0.8212819], frekans C 3.70893 / M 3.69361, wcu kutup uzakligi 4.2e-15
-       1  C [1.086206 1.086206] M [1.084083 1.086251], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 5.1e-16
-       1  C [2.169642 2.169643] M [2.165429 2.16976], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.7e-15
+       1  2(1) mu: C [0.01964683 0.01964881] M [0.01962499 0.0196646] frekans M 0.976462 / C 0.976932
+       1  C [0.05430485 0.0543103] M [0.05420416 0.05431256], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 1.0e-15
+       1  C [0.07383215 0.07383957] M [0.07370258 0.07385148], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 2.4e-15
+       1  C [0.1084712 0.1084821] M [0.1082715 0.108488], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 3.3e-15
+       1  C [0.1642102 0.1642267] M [0.1639249 0.1642564], frekans C 3.70893 / M 3.6936, wcu kutup uzakligi 9.7e-16
+       1  C [0.2172194 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001
+       1  C [0.2172194 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.8e-16
+       1  C [0.3620323 0.3620687] M [0.361361 0.3620838], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.2e-16
+       1  C [0.3691608 0.3691979] M [0.3685129 0.3692574], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 6.8e-16
+       1  C [0.4338849 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961
+       1  C [0.4338849 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.1e-15
+       1  C [0.7231415 0.7232142] M [0.7218097 0.7232533], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 1.4e-15
+       1  C [0.8210508 0.8211334] M [0.8196243 0.8212819], frekans C 3.70893 / M 3.69361, wcu kutup uzakligi 3.1e-15
+       1  C [1.086097 1.086206] M [1.084083 1.086251], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 5.1e-16
+       1  C [2.169425 2.169643] M [2.165429 2.16976], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.7e-15
        1  en buyuk fark 1.1e-19
        1  en buyuk fark 1.4e-17
        1  en buyuk fark 2.3e-16
        1  en buyuk fark 8.7e-19
+       1  peak [8.804431 8.803546] w 31.42 cert 1, M izgara ust/peak 1.001903, sertifika 4.1e-16
+       1  peak [9.857361 9.856371] w 1.277e-08 cert 1, M izgara ust/peak 1.001901, sertifika 1.0e-15
        1  ust C/M-1 [-1.0e+00, -1.0e+00], alt M/C-1 en kotu 0.0e+00
        1  ust C/M-1 [-1.0e+00, -1.0e+00], alt M/C-1 en kotu 0.0e+00, sertifika 0.0e+00
-       1  ust C/M-1 [-1.0e-03, -1.0e-03], alt M/C-1 en kotu -1.1e-06, sertifika 1.6e-17
-       1  ust C/M-1 [-1.0e-03, -1.0e-03], alt M/C-1 en kotu -3.6e-05, sertifika 1.3e-17
-       1  ust C/M-1 [-1.0e-08, -1.0e-08], alt M/C-1 en kotu 0.0e+00
-       1  ust C/M-1 [-1.0e-08, -1.0e-08], alt M/C-1 en kotu 0.0e+00, sertifika 2.2e-16
+       1  ust C/M-1 [-1.0e-08, -1.0e-08], alt M/C-1 en kotu 1.3e-16
+       1  ust C/M-1 [-1.0e-08, -1.0e-08], alt M/C-1 en kotu 1.3e-16, sertifika 2.2e-16
        1  ust C/M-1 [-1.1e-07, -1.1e-07], alt M/C-1 en kotu -1.7e-02
-       1  ust C/M-1 [-1.1e-07, -1.1e-07], alt M/C-1 en kotu -1.7e-02, sertifika 9.1e-16
+       1  ust C/M-1 [-1.1e-07, -1.1e-07], alt M/C-1 en kotu -1.7e-02, sertifika 6.1e-16
        1  ust C/M-1 [-1.1e-07, -1.1e-07], alt M/C-1 en kotu -6.5e-02, sertifika 1.1e-16
-       1  ust C/M-1 [-1.6e-03, -1.2e-09], alt M/C-1 en kotu -2.2e-06, sertifika 4.4e-16
-       1  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -2.0e-03, sertifika 1.0e-16
-       1  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -4.0e-16
+       1  ust C/M-1 [-1.3e-01, -1.3e-01], alt M/C-1 en kotu -1.1e-06, sertifika 1.1e-16
+       1  ust C/M-1 [-1.3e-01, -1.3e-01], alt M/C-1 en kotu -3.6e-05, sertifika 1.1e-16
+       1  ust C/M-1 [-1.6e-03, -1.2e-09], alt M/C-1 en kotu -2.2e-06, sertifika 3.4e-16
+       1  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -2.0e-03, sertifika 1.1e-16
+       1  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -2.0e-16
        1  ust C/M-1 [-1.7e-06, -1.7e-06], alt M/C-1 en kotu -2.1e-14
        1  ust C/M-1 [-1.7e-06, -1.7e-06], alt M/C-1 en kotu -2.1e-14, sertifika 2.2e-16
        1  ust C/M-1 [-1.8e-08, -1.8e-08], alt M/C-1 en kotu -3.4e-16
-       1  ust C/M-1 [-1.8e-08, -1.8e-08], alt M/C-1 en kotu -3.4e-16, sertifika 2.0e-16
-       1  ust C/M-1 [-2.0e-03, -1.5e-11], alt M/C-1 en kotu 1.5e-15, sertifika 4.1e-16
-       1  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.0e-04, sertifika 1.1e-16
+       1  ust C/M-1 [-1.8e-08, -1.8e-08], alt M/C-1 en kotu -3.4e-16, sertifika 1.1e-16
+       1  ust C/M-1 [-2.0e-03, -1.5e-11], alt M/C-1 en kotu 1.5e-15
+       1  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.0e-04, sertifika 5.8e-17
        1  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.8e-14
-       1  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -1.0e+00, sertifika 1.7e-17
+       1  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -1.0e+00, sertifika 0.0e+00
        1  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -3.0e-02
-       1  ust C/M-1 [-2.8e-04, -9.3e-11], alt M/C-1 en kotu -1.6e-11, sertifika 3.4e-16
+       1  ust C/M-1 [-2.8e-04, -9.3e-11], alt M/C-1 en kotu -1.6e-11, sertifika 2.7e-16
        1  ust C/M-1 [-2.8e-06, -2.8e-06], alt M/C-1 en kotu -1.2e-16
-       1  ust C/M-1 [-2.8e-06, -2.8e-06], alt M/C-1 en kotu -1.2e-16, sertifika 2.2e-16
-       1  ust C/M-1 [-3.1e-03, -3.1e-03], alt M/C-1 en kotu -1.5e-04, sertifika 7.1e-17
+       1  ust C/M-1 [-2.8e-06, -2.8e-06], alt M/C-1 en kotu -1.2e-16, sertifika 1.5e-16
+       1  ust C/M-1 [-3.1e-03, -3.1e-03], alt M/C-1 en kotu -1.5e-04, sertifika 1.2e-16
        1  ust C/M-1 [-3.1e-03, -3.1e-03], alt M/C-1 en kotu -2.3e-10
-       1  ust C/M-1 [-3.1e-03, -3.1e-03], alt M/C-1 en kotu -2.3e-10, sertifika 1.8e-16
+       1  ust C/M-1 [-3.1e-03, -3.1e-03], alt M/C-1 en kotu -2.3e-10, sertifika 1.4e-16
        1  ust C/M-1 [-3.2e-03, -3.2e-03], alt M/C-1 en kotu -1.7e-09
-       1  ust C/M-1 [-3.7e-03, -3.7e-03], alt M/C-1 en kotu -2.1e-16, sertifika 2.0e-16
-       1  ust C/M-1 [-3.7e-03, -3.7e-03], alt M/C-1 en kotu -2.2e-06, sertifika 1.7e-16
-       1  ust C/M-1 [-3.8e-03, -3.8e-10], alt M/C-1 en kotu 1.8e-15, sertifika 1.2e-15
+       1  ust C/M-1 [-3.3e-02, -3.3e-02], alt M/C-1 en kotu -2.0e-03, sertifika 1.1e-16
+       1  ust C/M-1 [-3.3e-02, -3.3e-02], alt M/C-1 en kotu -2.0e-16, sertifika 1.1e-16
+       1  ust C/M-1 [-3.8e-03, -3.8e-10], alt M/C-1 en kotu 1.6e-15
        1  ust C/M-1 [-3.9e-03, -7.5e-09], alt M/C-1 en kotu -7.2e-09, sertifika 4.4e-16
        1  ust C/M-1 [-4.0e-04, -4.0e-04], alt M/C-1 en kotu -1.5e-01
        1  ust C/M-1 [-4.0e-04, -4.0e-04], alt M/C-1 en kotu -1.5e-01, sertifika 2.2e-16
-       1  ust C/M-1 [-4.9e-03, -4.9e-03], alt M/C-1 en kotu -5.7e-15
-       1  ust C/M-1 [-4.9e-03, -4.9e-03], alt M/C-1 en kotu -5.7e-15, sertifika 2.2e-16
+       1  ust C/M-1 [-4.9e-03, -4.9e-03], alt M/C-1 en kotu -5.9e-15
+       1  ust C/M-1 [-4.9e-03, -4.9e-03], alt M/C-1 en kotu -5.9e-15, sertifika 1.7e-16
        1  ust C/M-1 [-4.9e-07, -4.9e-07], alt M/C-1 en kotu -2.3e-05
-       1  ust C/M-1 [-4.9e-07, -4.9e-07], alt M/C-1 en kotu -2.5e-01, sertifika 5.7e-18
-       1  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu -2.2e-06, sertifika 5.3e-17
+       1  ust C/M-1 [-4.9e-07, -4.9e-07], alt M/C-1 en kotu -2.5e-01, sertifika 2.2e-18
+       1  ust C/M-1 [-5.0e-03, -5.0e-03], alt M/C-1 en kotu -1.0e-04, sertifika 5.8e-17
+       1  ust C/M-1 [-5.0e-03, -5.0e-03], alt M/C-1 en kotu -1.8e-14, sertifika 5.8e-17
+       1  ust C/M-1 [-5.6e-03, -5.6e-03], alt M/C-1 en kotu -2.2e-06, sertifika 1.1e-16
+       1  ust C/M-1 [-5.6e-03, -5.6e-03], alt M/C-1 en kotu 0.0e+00, sertifika 1.1e-16
+       1  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu -2.2e-06, sertifika 1.1e-16
        1  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu 0.0e+00
-       1  ust C/M-1 [-7.0e-04, 1.8e-04], alt M/C-1 en kotu 1.7e-07, sertifika 7.9e-14
+       1  ust C/M-1 [-7.0e-04, 1.8e-04], alt M/C-1 en kotu 1.7e-07, sertifika 5.9e-14
        1  ust C/M-1 [-8.2e-05, -8.2e-05], alt M/C-1 en kotu 2.0e-08
-       1  ust C/M-1 [-8.2e-05, -8.2e-05], alt M/C-1 en kotu 2.0e-08, sertifika 6.1e-17
+       1  ust C/M-1 [-8.2e-05, -8.2e-05], alt M/C-1 en kotu 2.0e-08, sertifika 4.1e-17
        1  ust C/M-1 [-9.2e-05, -9.2e-05], alt M/C-1 en kotu -1.1e-06
        1  ust C/M-1 [-9.2e-05, -9.2e-05], alt M/C-1 en kotu -3.6e-05, sertifika 1.1e-16
        1  ust C/M-1 [-9.8e-05, -9.8e-05], alt M/C-1 en kotu -5.4e-03
@@ -99,26 +105,22 @@ toplam        186    169      0        5     12      0 |      8.97      2.52
        1  ust C/M-1 [0.0e+00, 0.0e+00], alt M/C-1 en kotu 0.0e+00, sertifika 0.0e+00
        1  ust C/M-1 [0.0e+00, 0.0e+00], alt M/C-1 en kotu 3.8e-16
        1  ust C/M-1 [0.0e+00, 0.0e+00], alt M/C-1 en kotu 3.8e-16, sertifika 2.4e-16
-       1  ust C/M-1 [1.1e-02, 1.1e-02], alt M/C-1 en kotu -5.4e-03, sertifika 6.9e-17
+       1  ust C/M-1 [1.1e-02, 1.1e-02], alt M/C-1 en kotu -5.4e-03, sertifika 1.3e-16
        1  ust C/M-1 [1.2e-16, 1.2e-16], alt M/C-1 en kotu -1.2e-16
        1  ust C/M-1 [1.2e-16, 1.2e-16], alt M/C-1 en kotu -1.2e-16, sertifika 2.2e-16
        1  ust C/M-1 [1.4e-16, 1.4e-16], alt M/C-1 en kotu -1.4e-16
-       1  ust C/M-1 [1.4e-16, 1.4e-16], alt M/C-1 en kotu -1.4e-16, sertifika 2.6e-16
+       1  ust C/M-1 [1.4e-16, 1.4e-16], alt M/C-1 en kotu -1.4e-16, sertifika 2.2e-16
        1  ust C/M-1 [2.1e-16, 2.1e-16], alt M/C-1 en kotu -2.1e-16
        1  ust C/M-1 [2.1e-16, 2.1e-16], alt M/C-1 en kotu -2.1e-16, sertifika 2.2e-16
        1  ust C/M-1 [3.6e-16, 3.6e-16], alt M/C-1 en kotu -1.8e-16
        1  ust C/M-1 [3.6e-16, 3.6e-16], alt M/C-1 en kotu -1.8e-16, sertifika 0.0e+00
-       1  ust C/M-1 [4.0e-01, 4.0e-01], alt M/C-1 en kotu -1.0e+00, sertifika 1.7e-17
-       1  ust C/M-1 [4.0e-01, 4.0e-01], alt M/C-1 en kotu -7.9e-05, sertifika 1.7e-17
-       1  ust C/M-1 [5.4e-03, 5.4e-03], alt M/C-1 en kotu -2.3e-05, sertifika 1.1e-16
-       1  ust C/M-1 [5.4e-03, 5.4e-03], alt M/C-1 en kotu -2.5e-01, sertifika 1.1e-16
-       1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.5e-04, sertifika 2.4e-16
-       1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.7e-09, sertifika 2.4e-16
-       1  ust C/M-1 [5.8e-04, 5.8e-04], alt M/C-1 en kotu -1.0e-04, sertifika 2.2e-16
-       1  ust C/M-1 [5.8e-04, 5.8e-04], alt M/C-1 en kotu -1.8e-14, sertifika 3.3e-17
-       1  ust C/M-1 [6.2e-04, 6.2e-04], alt M/C-1 en kotu -6.5e-02, sertifika 6.9e-17
-       1  ust C/M-1 [6.6e-03, 6.6e-03], alt M/C-1 en kotu -2.0e-03, sertifika 2.2e-16
-       1  ust C/M-1 [6.6e-03, 6.6e-03], alt M/C-1 en kotu -5.9e-16, sertifika 6.7e-16
+       1  ust C/M-1 [4.0e-01, 4.0e-01], alt M/C-1 en kotu -1.0e+00, sertifika 0.0e+00
+       1  ust C/M-1 [4.0e-01, 4.0e-01], alt M/C-1 en kotu -7.9e-05, sertifika 0.0e+00
+       1  ust C/M-1 [5.4e-03, 5.4e-03], alt M/C-1 en kotu -2.3e-05, sertifika 5.3e-18
+       1  ust C/M-1 [5.4e-03, 5.4e-03], alt M/C-1 en kotu -2.5e-01, sertifika 5.3e-18
+       1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.5e-04, sertifika 8.6e-17
+       1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.7e-09, sertifika 8.6e-17
+       1  ust C/M-1 [6.2e-04, 6.2e-04], alt M/C-1 en kotu -6.5e-02, sertifika 1.3e-16
 -- FAIL:
 -- betik hatalari:
 -- atlanan durumlarin nedenleri:
@@ -154,26 +156,26 @@ toplam        186    169      0        5     12      0 |      8.97      2.52
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1999.5         33.7     59.4
-   ss(zpk)                    1038.7         35.5     29.3
-   zpk(ss 6)                  3074.3        164.8     18.7
-   tf(ss 6)                   3997.6        206.2     19.4
-   tf(zpk)                    1032.4         33.2     31.1
-   feedback ss                1330.5         38.1     34.9
-   mtimes tf*ss               3295.1         50.0     65.9
-   plus zpk+zpk               5809.3         44.3    131.1
-   inv ss (disc.)                NaN         31.2      NaN
-   minreal ss                 3070.3         64.0     48.0
-   ss(improper tf)            1065.0         29.1     36.6
-   freqresp 200 pt            2061.9        172.9     11.9
-   freqresp disc.             1708.1         93.9     18.2
-   connect + AP              19090.3         79.0    241.7
-   getValue genss             1594.7         33.4     47.7
-   setBlockValue               931.6         42.2     22.1
-   NominalValue uss           1761.5         37.8     46.5
-   mussv 4x4                 13087.0        226.7     57.7
-   loopsens 2x2              19110.7        116.3    164.3
-   diskmargin SISO            6223.7        196.4     31.7
-   diskmargin 2x2            51405.7        789.5     65.1
-   diskmargin(P,C) 2x2      114588.4       2902.2     39.5
-   robstab uss               67930.7        187.5    362.3
+   ss(tf 2x2)                 2084.1         34.7     60.0
+   ss(zpk)                    1092.1         28.4     38.4
+   zpk(ss 6)                  3371.2        150.5     22.4
+   tf(ss 6)                   3592.8        148.7     24.2
+   tf(zpk)                    1213.6         26.3     46.1
+   feedback ss                1176.1         39.1     30.0
+   mtimes tf*ss               3588.4         40.9     87.6
+   plus zpk+zpk               6838.6         62.0    110.3
+   inv ss (disc.)                NaN         32.0      NaN
+   minreal ss                 2867.1         66.3     43.2
+   ss(improper tf)             901.0         29.4     30.7
+   freqresp 200 pt            1684.5        177.4      9.5
+   freqresp disc.             1654.1         94.1     17.6
+   connect + AP              29081.0         79.3    366.7
+   getValue genss             1196.5         40.2     29.8
+   setBlockValue              1010.5         43.6     23.2
+   NominalValue uss           2163.1         34.2     63.3
+   mussv 4x4                 12335.1        246.7     50.0
+   loopsens 2x2              18605.6         87.0    213.8
+   diskmargin SISO            5831.9        233.0     25.0
+   diskmargin 2x2            62550.6        942.4     66.4
+   diskmargin(P,C) 2x2       81403.4       4435.0     18.4
+   robstab uss               66306.9        228.4    290.3
