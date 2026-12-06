@@ -23,11 +23,15 @@
  *   a fast path first: Osborne's scaling, then BFGS on the convex function
  *   sigma(e^Y Z e^-Y) of the block log-scalings (Sezginer-Overton). The
  *   gradient from a top singular pair is a subgradient, so a (relative)
- *   gradient <= 1e-6 certifies the minimum. At a kink (sigma_1 = sigma_2
- *   to 1e-8, usual at the minimum with many blocks or mu < bound) the
- *   minimum-norm element of the subdifferential (kink_cert) certifies it
- *   the same way. Otherwise (higher multiplicity, stalled BFGS) AB13MD runs
- *   and its scaling is polished, the smaller bound winning. One complex
+ *   gradient <= 1e-6 certifies the minimum. At a kink (sigma_1 = ... =
+ *   sigma_k to 1e-8, k <= 8; usual at the minimum with many blocks or mu <
+ *   bound) the minimum-norm element of the subdifferential (kink_cert;
+ *   k = 2 exactly on the Bloch ball, k >= 3 on the spectraplex) certifies
+ *   it the same way. A stalled line search takes one steepest-descent step
+ *   of the cluster (minus that element) and restarts BFGS; at most 200
+ *   iterations, log scalings within +-300. Otherwise (slow progress along
+ *   a kink, k > 8) AB13MD runs and its scaling is polished, the smaller
+ *   bound winning. One complex
  *   block: sigma_max. On the round-12 reference the fast path gives the
  *   AB13MD bound (or below) 4-6x faster; at kinks about as fast as AB13MD.
  *
@@ -1123,6 +1127,312 @@ static int scaled_smax(double *s, cx *u, cx *v, ctrl_int n, const cx *Z, ctrl_in
     return CTRL_OK;
 }
 
+/* ---- minimum-norm element over the spectraplex ----------------------------
+ * For Hermitian k-by-k A_i (i < p) find X >= 0, tr X = 1, minimizing
+ * sum_i (tr X A_i)^2. Real coordinates: X = sum_l x_l B_l with the basis
+ * B_l orthonormal under Re tr(XY): E_aa, (E_ab + E_ba)/sqrt2 and
+ * i(E_ab - E_ba)/sqrt2 (a < b); tr(X A_i) = (C x)_i. */
+#define SPLX_KMAX 8
+#define SPLX_SQRT2 1.41421356237309504880
+
+static void herm_coef(double *C, ctrl_int p, ctrl_int k, const cx *A)
+{
+    ctrl_int i, a, b, l;
+    for (i = 0; i < p; ++i) {
+        const cx *Ai = A + i * k * k;
+        l = 0;
+        for (a = 0; a < k; ++a) C[i + (l++) * p] = Ai[a + a * k].re;
+        for (b = 1; b < k; ++b)
+            for (a = 0; a < b; ++a) {
+                C[i + (l++) * p] = SPLX_SQRT2 * Ai[a + b * k].re;
+                C[i + (l++) * p] = SPLX_SQRT2 * Ai[a + b * k].im;
+            }
+    }
+}
+
+static void x_to_herm(cx *X, const double *x, ctrl_int k)
+{
+    ctrl_int a, b, l = 0;
+    for (a = 0; a < k; ++a) { X[a + a * k].re = x[l++]; X[a + a * k].im = 0.0; }
+    for (b = 1; b < k; ++b)
+        for (a = 0; a < b; ++a) {
+            double sr = x[l++] / SPLX_SQRT2, si = x[l++] / SPLX_SQRT2;
+            X[a + b * k].re = sr;
+            X[a + b * k].im = si;
+            X[b + a * k].re = sr;
+            X[b + a * k].im = -si;
+        }
+}
+
+static void herm_to_x(double *x, const cx *X, ctrl_int k)
+{
+    ctrl_int a, b, l = 0;
+    for (a = 0; a < k; ++a) x[l++] = X[a + a * k].re;
+    for (b = 1; b < k; ++b)
+        for (a = 0; a < b; ++a) {
+            x[l++] = SPLX_SQRT2 * 0.5 * (X[a + b * k].re + X[b + a * k].re);
+            x[l++] = SPLX_SQRT2 * 0.5 * (X[a + b * k].im - X[b + a * k].im);
+        }
+}
+
+/* Euclidean projection of v (r entries) onto the unit simplex */
+static void simplex_proj(double *v, ctrl_int r)
+{
+    double u[SPLX_KMAX], cs = 0.0, th = 0.0;
+    ctrl_int i, j;
+    for (i = 0; i < r; ++i) u[i] = v[i];
+    for (i = 1; i < r; ++i) {               /* descending */
+        double t = u[i];
+        for (j = i; j > 0 && u[j - 1] < t; --j) u[j] = u[j - 1];
+        u[j] = t;
+    }
+    for (i = 0; i < r; ++i) {
+        cs += u[i];
+        if (u[i] - (cs - 1.0) / (double)(i + 1) > 0.0) th = (cs - 1.0) / (double)(i + 1);
+    }
+    for (i = 0; i < r; ++i) v[i] = v[i] > th ? v[i] - th : 0.0;
+}
+
+/* x <- projection of x onto the spectraplex (k-by-k) */
+static int splx_proj(double *x, ctrl_int k, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    cx *X = ctrl_arena_cplx(ar, k * k), *Y = ctrl_arena_cplx(ar, k * k);
+    double ev[SPLX_KMAX];
+    ctrl_int a, b, j;
+    int st;
+    if (!X || !Y) FAIL(CTRL_E_NOMEM);
+    x_to_herm(X, x, k);
+    st = heig(k, X, ev, 1, ar);
+    if (st) FAIL(st);
+    simplex_proj(ev, k);
+    for (b = 0; b < k; ++b)
+        for (a = 0; a < k; ++a) {
+            double re = 0.0, im = 0.0;
+            for (j = 0; j < k; ++j) {
+                cx qa = X[a + j * k], qb = X[b + j * k];
+                /* ev_j q_a conj(q_b) */
+                re += ev[j] * (qa.re * qb.re + qa.im * qb.im);
+                im += ev[j] * (qa.im * qb.re - qa.re * qb.im);
+            }
+            Y[a + b * k].re = re;
+            Y[a + b * k].im = im;
+        }
+    herm_to_x(x, Y, k);
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+static double cx_norm(const double *C, ctrl_int p, ctrl_int K, const double *x, double *r)
+{
+    double s = 0.0;
+    ctrl_int i, l;
+    for (i = 0; i < p; ++i) {
+        double t = 0.0;
+        for (l = 0; l < K; ++l) t += C[i + l * p] * x[l];
+        if (r) r[i] = t;
+        s += t * t;
+    }
+    return sqrt(s);
+}
+
+/* min |C x| on the affine set tr X = 1 (no X >= 0), closest to I/k:
+ * x = I/k + z, z = -(C P)^+ C x0 with P the projector on tr X = 0 */
+static int splx_affine(double *x, const double *C, ctrl_int p, ctrl_int k, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int K = k * k, i, j, l;
+    ctrl_lint lK = K, lw = 3 * K + 64, info = 0;
+    double *CP = ctrl_arena_doubles(ar, p * K), *G = ctrl_arena_doubles(ar, K * K);
+    double *ev = ctrl_arena_doubles(ar, K), *w = ctrl_arena_doubles(ar, (ctrl_int)lw);
+    double *bq = ctrl_arena_doubles(ar, K), *b = ctrl_arena_doubles(ar, p + 1), emax;
+    if (!CP || !G || !ev || !w || !bq || !b) FAIL(CTRL_E_NOMEM);
+    for (i = 0; i < p; ++i) {
+        double m = 0.0;
+        for (l = 0; l < k; ++l) m += C[i + l * p];
+        m /= (double)k;
+        b[i] = m;                                   /* C x0 */
+        for (l = 0; l < K; ++l) CP[i + l * p] = C[i + l * p] - (l < k ? m : 0.0);
+    }
+    for (j = 0; j < K; ++j)
+        for (l = 0; l < K; ++l) {
+            double t = 0.0;
+            for (i = 0; i < p; ++i) t += CP[i + l * p] * CP[i + j * p];
+            G[l + j * K] = t;
+        }
+    CTRL_F77(dsyev)("V", "U", &lK, G, &lK, ev, w, &lw, &info CTRL_SL2);
+    if (info != 0) FAIL(CTRL_E_LAPACK);
+    emax = ev[K - 1] > 0.0 ? ev[K - 1] : 0.0;
+    /* bq = Q' (CP)' b */
+    for (j = 0; j < K; ++j) {
+        double t = 0.0;
+        for (l = 0; l < K; ++l) {
+            double cb = 0.0;
+            for (i = 0; i < p; ++i) cb += CP[i + l * p] * b[i];
+            t += G[l + j * K] * cb;
+        }
+        bq[j] = ev[j] > 1e-12 * emax && ev[j] > 0.0 ? t / ev[j] : 0.0;
+    }
+    for (l = 0; l < K; ++l) {
+        double t = 0.0;
+        for (j = 0; j < K; ++j) t += G[l + j * K] * bq[j];
+        x[l] = (l < k ? 1.0 / (double)k : 0.0) - t;
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* the smallest eigenvalue of X(x) */
+static int splx_minev(double *emin, const double *x, ctrl_int k, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    cx *X = ctrl_arena_cplx(ar, k * k);
+    double ev[SPLX_KMAX];
+    int st;
+    if (!X) FAIL(CTRL_E_NOMEM);
+    x_to_herm(X, x, k);
+    st = heig(k, X, ev, 1, ar);
+    if (st) FAIL(st);
+    *emin = ev[0];
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/*
+ * min |(tr X A_i)_i| over the spectraplex, k <= SPLX_KMAX: the affine
+ * least-squares solution when it is positive semidefinite (then optimal);
+ * else accelerated projected gradient (FISTA with restarts) and a
+ * least-squares polish on the face of its final point (its range). Any X
+ * returned is feasible, so res bounds the minimum from above. x: k*k.
+ */
+static int splx_minnorm(double *res, double *x, const cx *A, ctrl_int p, ctrl_int k,
+                        ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int K = k * k, i, l, it;
+    double *C = ctrl_arena_doubles(ar, p * K), *xs = ctrl_arena_doubles(ar, K);
+    double *yv = ctrl_arena_doubles(ar, K), *xo = ctrl_arena_doubles(ar, K);
+    double *gr = ctrl_arena_doubles(ar, K), *r = ctrl_arena_doubles(ar, p + 1);
+    double best, emin, Lc = 0.0, t = 1.0, fo;
+    int st;
+    if (!C || !xs || !yv || !xo || !gr || !r) FAIL(CTRL_E_NOMEM);
+    herm_coef(C, p, k, A);
+    st = splx_affine(xs, C, p, k, ar);
+    if (st) FAIL(st);
+    st = splx_minev(&emin, xs, k, ar);
+    if (st) FAIL(st);
+    if (emin >= -1e-14) {
+        memcpy(x, xs, (size_t)K * sizeof(double));
+        *res = cx_norm(C, p, K, x, NULL);
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    /* FISTA from I/k; L = |C|_F^2 >= lambda_max(C'C) */
+    for (i = 0; i < p * K; ++i) Lc += C[i] * C[i];
+    for (l = 0; l < K; ++l) x[l] = yv[l] = l < k ? 1.0 / (double)k : 0.0;
+    best = fo = cx_norm(C, p, K, x, NULL);
+    if (Lc > 0.0) {
+        for (it = 0; it < 400 && best > 1e-9; ++it) {
+            double tn, fn;
+            cx_norm(C, p, K, yv, r);
+            for (l = 0; l < K; ++l) {
+                double s = 0.0;
+                for (i = 0; i < p; ++i) s += C[i + l * p] * r[i];
+                gr[l] = s;
+            }
+            memcpy(xo, x, (size_t)K * sizeof(double));
+            for (l = 0; l < K; ++l) x[l] = yv[l] - gr[l] / Lc;
+            st = splx_proj(x, k, ar);
+            if (st) FAIL(st);
+            fn = cx_norm(C, p, K, x, NULL);
+            if (fn > fo) {                        /* restart */
+                t = 1.0;
+                memcpy(yv, x, (size_t)K * sizeof(double));
+            } else {
+                tn = 0.5 * (1.0 + sqrt(1.0 + 4.0 * t * t));
+                for (l = 0; l < K; ++l) yv[l] = x[l] + (t - 1.0) / tn * (x[l] - xo[l]);
+                t = tn;
+            }
+            fo = fn;
+            if (fn < best) best = fn;
+        }
+    }
+    best = cx_norm(C, p, K, x, NULL);
+    /* polish on the face X = Q Y Q^H of the final point */
+    {
+        cx *Xc = ctrl_arena_cplx(ar, K), *Ar = ctrl_arena_cplx(ar, p * K + 1);
+        cx *Yc = ctrl_arena_cplx(ar, K), *Xn = ctrl_arena_cplx(ar, K);
+        double ev[SPLX_KMAX], *xr = ctrl_arena_doubles(ar, K), *Cr = ctrl_arena_doubles(ar, p * K);
+        double *xn = ctrl_arena_doubles(ar, K);
+        ctrl_int rk = 0, j0, a, b, c, e;
+        if (!Xc || !Ar || !Yc || !Xn || !xr || !Cr || !xn) FAIL(CTRL_E_NOMEM);
+        x_to_herm(Xc, x, k);
+        st = heig(k, Xc, ev, 1, ar);
+        if (st) FAIL(st);
+        for (j0 = 0; j0 < k && ev[j0] <= 1e-10 * ev[k - 1]; ++j0) {}
+        rk = k - j0;                            /* Q = columns j0..k-1 */
+        if (rk >= 1 && rk < k) {
+            /* A'_i = Q^H A_i Q (rk-by-rk) */
+            for (i = 0; i < p; ++i) {
+                const cx *Ai = A + i * K;
+                cx *Bi = Ar + i * rk * rk;
+                for (b = 0; b < rk; ++b)
+                    for (a = 0; a < rk; ++a) {
+                        double re = 0.0, im = 0.0;
+                        const cx *qa = Xc + (j0 + a) * k, *qb = Xc + (j0 + b) * k;
+                        for (e = 0; e < k; ++e) {
+                            double tr = 0.0, ti = 0.0;      /* (A_i q_b)_e */
+                            for (c = 0; c < k; ++c) {
+                                cx av = Ai[e + c * k], qv = qb[c];
+                                tr += av.re * qv.re - av.im * qv.im;
+                                ti += av.re * qv.im + av.im * qv.re;
+                            }
+                            re += qa[e].re * tr + qa[e].im * ti;   /* conj(qa_e) * . */
+                            im += qa[e].re * ti - qa[e].im * tr;
+                        }
+                        Bi[a + b * rk].re = re;
+                        Bi[a + b * rk].im = im;
+                    }
+            }
+            herm_coef(Cr, p, rk, Ar);
+            st = splx_affine(xr, Cr, p, rk, ar);
+            if (st) FAIL(st);
+            st = splx_minev(&emin, xr, rk, ar);
+            if (st) FAIL(st);
+            if (emin >= -1e-14) {
+                double fr = cx_norm(Cr, p, rk * rk, xr, NULL);
+                if (fr < best) {
+                    /* X = Q Y Q^H */
+                    x_to_herm(Yc, xr, rk);
+                    for (b = 0; b < k; ++b)
+                        for (a = 0; a < k; ++a) {
+                            double re = 0.0, im = 0.0;
+                            ctrl_int u, v;
+                            for (v = 0; v < rk; ++v)
+                                for (u = 0; u < rk; ++u) {
+                                    cx qa = Xc[a + (j0 + u) * k], qb = Xc[b + (j0 + v) * k];
+                                    cx y = Yc[u + v * rk];
+                                    /* qa * y * conj(qb) */
+                                    double tr = qa.re * y.re - qa.im * y.im;
+                                    double ti = qa.re * y.im + qa.im * y.re;
+                                    re += tr * qb.re + ti * qb.im;
+                                    im += ti * qb.re - tr * qb.im;
+                                }
+                            Xn[a + b * k].re = re;
+                            Xn[a + b * k].im = im;
+                        }
+                    herm_to_x(xn, Xn, k);
+                    memcpy(x, xn, (size_t)K * sizeof(double));
+                    best = cx_norm(C, p, K, x, NULL);
+                }
+            }
+        }
+    }
+    *res = best;
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
 /*
  * Kink certificate of the complex D-scaled bound at the scalings d. Where
  * sigma_1 = sigma_2 for S = diag(d) Z diag(d)^-1 (the usual case at the
@@ -1135,13 +1445,16 @@ static int scaled_smax(double *s, cx *u, cx *v, ctrl_int n, const cx *Z, ctrl_in
  * w; res = min over the ball of |g0 + G w| / f, a ball-constrained least
  * squares problem (3x3 eigenproblem and a secular equation). res ~ 0
  * certifies the minimum as the smooth test does (with k = 1 it is that
- * test). Higher multiplicities are left to AB13MD.
+ * test). Multiplicity k (sigma_k >= f (1 - tol)) up to SPLX_KMAX: X is
+ * k-by-k (spectraplex) and the minimum-norm element comes from
+ * splx_minnorm. gs (optional, m - 1): that element (the steepest-descent
+ * direction of the cluster is -gs).
  */
-static int kink_cert(double *res, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
-                     const double *d, ctrl_arena *ar)
+static int kink_cert(double *res, double *gs, ctrl_int n, const cx *Z, ctrl_int m,
+                     const ctrl_int *off, const double *d, double tol, ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
-    ctrl_int p = m - 1, i, j, it;
+    ctrl_int p = m - 1, i, j, it, k;
     ctrl_lint ln = n, lwork, info = 0, three = 3, lw3 = 64;
     cx *T, *U, *VT, *work;
     double *sv, *rwork, *g0, *G, H[9], b[3], ev[3], wk[64], c[3], w[3], f, bn, emax;
@@ -1182,7 +1495,66 @@ static int kink_cert(double *res, ctrl_int n, const cx *Z, ctrl_int m, const ctr
         ctrl_arena_release(ar, mark);
         return CTRL_OK;
     }
-    /* g0 + G w; right vectors v_l(j) = conj(VT(l, j)) */
+    for (k = 1; k < n && k < SPLX_KMAX && sv[k] >= f * (1.0 - tol); ++k) {}
+    if (k == 1) {
+        /* smooth: the gradient f (|u_i|^2 - |v_i|^2) */
+        double r2 = 0.0;
+        for (i = 0; i < p; ++i) {
+            double gi = 0.0;
+            for (j = off[i + 1]; j < off[i + 2]; ++j)
+                gi += U[j].re * U[j].re + U[j].im * U[j].im
+                      - VT[j * n].re * VT[j * n].re - VT[j * n].im * VT[j * n].im;
+            gi *= f;
+            if (gs) gs[i] = gi;
+            r2 += gi * gi;
+        }
+        *res = sqrt(r2) / f;
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    if (k >= 3) {
+        /* A_i = U_i^H U_i - V_i^H V_i (k-by-k), spectraplex */
+        cx *A = ctrl_arena_cplx(ar, p * k * k), *X = ctrl_arena_cplx(ar, k * k);
+        double *x = ctrl_arena_doubles(ar, k * k), r;
+        ctrl_int a, bb, st;
+        if (!A || !X || !x) FAIL(CTRL_E_NOMEM);
+        for (i = 0; i < p; ++i) {
+            cx *Ai = A + i * k * k;
+            for (bb = 0; bb < k; ++bb)
+                for (a = 0; a < k; ++a) {
+                    double re = 0.0, im = 0.0;
+                    for (j = off[i + 1]; j < off[i + 2]; ++j) {
+                        cx ua = U[j + a * n], ub = U[j + bb * n];
+                        cx va, vb;
+                        va.re = VT[a + j * n].re;  va.im = -VT[a + j * n].im;
+                        vb.re = VT[bb + j * n].re; vb.im = -VT[bb + j * n].im;
+                        /* conj(ua) ub - conj(va) vb */
+                        re += ua.re * ub.re + ua.im * ub.im - (va.re * vb.re + va.im * vb.im);
+                        im += ua.re * ub.im - ua.im * ub.re - (va.re * vb.im - va.im * vb.re);
+                    }
+                    Ai[a + bb * k].re = re;
+                    Ai[a + bb * k].im = im;
+                }
+        }
+        st = splx_minnorm(&r, x, A, p, k, ar);
+        if (st) FAIL(st);
+        if (gs) {
+            x_to_herm(X, x, k);
+            for (i = 0; i < p; ++i) {
+                const cx *Ai = A + i * k * k;
+                double t = 0.0;
+                for (bb = 0; bb < k; ++bb)
+                    for (a = 0; a < k; ++a)   /* Re X_ab A_ba */
+                        t += X[a + bb * k].re * Ai[bb + a * k].re
+                             - X[a + bb * k].im * Ai[bb + a * k].im;
+                gs[i] = f * t;
+            }
+        }
+        *res = r;
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    /* k = 2: g0 + G w; right vectors v_l(j) = conj(VT(l, j)) */
     for (i = 0; i < p; ++i) {
         double pu = 0.0, ru = 0.0, qre = 0.0, qim = 0.0;
         for (j = off[i + 1]; j < off[i + 2]; ++j) {
@@ -1257,6 +1629,7 @@ static int kink_cert(double *res, ctrl_int n, const cx *Z, ctrl_int m, const ctr
         double r2 = 0.0;
         for (i = 0; i < p; ++i) {
             double gi = g0[i] + G[i] * w[0] + G[i + p] * w[1] + G[i + 2 * p] * w[2];
+            if (gs) gs[i] = gi;
             r2 += gi * gi;
         }
         *res = sqrt(r2) / f;
@@ -1264,6 +1637,16 @@ static int kink_cert(double *res, ctrl_int n, const cx *Z, ctrl_int m, const ctr
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
 }
+
+/* BFGS iterations of polish_complex; cluster of its stall step */
+#ifndef POL_MAXIT
+#define POL_MAXIT 200
+#endif
+#ifndef POL_CLU
+#define POL_CLU 1e-6
+#endif
+/* |log scaling| bound (scaling ratios stay below e^600) */
+#define POL_YMAX 300.0
 
 /*
  * Polish the complex D-scaling bound: minimize f(y) = sigma(e^Y Z e^-Y),
@@ -1279,11 +1662,12 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
 {
     size_t mark = ctrl_arena_mark(ar);
     ctrl_int p = m - 1, i, j, k, it, ls;
-    double *y, *yt, *gr, *grt, *Hi, *dir, *dt, *dk, *sv2, f, ft, slope, step, s2, kres;
+    double *y, *yt, *gr, *grt, *Hi, *dir, *dt, *dk, *sv2, *gk, f, ft, slope, step, s2, kres;
     cx *u, *v, *ut, *vt;
     int st;
     if (grel) *grel = 0.0;
     if (m < 2 || *ub == 0.0) return CTRL_OK;
+    gk = ctrl_arena_doubles(ar, p);
     y = ctrl_arena_doubles(ar, p);
     yt = ctrl_arena_doubles(ar, p);
     gr = ctrl_arena_doubles(ar, p);
@@ -1298,7 +1682,7 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
     ut = ctrl_arena_cplx(ar, n);
     vt = ctrl_arena_cplx(ar, n);
     if (!y || !yt || !gr || !grt || !dir || !Hi || !dt || !dk || !sv2 || !u || !v || !ut ||
-        !vt)
+        !vt || !gk)
         FAIL(CTRL_E_NOMEM);
     for (i = 0; i < p; ++i) y[i] = log(d[i + 1] / d[0]);
 #define POL_EVAL(yy, ff, uu, vv, gg)                                              \
@@ -1323,7 +1707,7 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
     if (f > *ub) f = *ub;   /* the AB13MD point itself is the start */
     for (i = 0; i < p * p; ++i) Hi[i] = 0.0;
     for (i = 0; i < p; ++i) Hi[i + i * p] = 1.0 / (f > 0.0 ? f : 1.0);
-    for (it = 0; it < 100; ++it) {
+    for (it = 0; it < POL_MAXIT; ++it) {
         double gn = 0.0;
         for (i = 0; i < p; ++i) gn += gr[i] * gr[i];
         /* the gradient's rounding floor is ~sqrt(eps) f; at 1e-7 f a
@@ -1333,7 +1717,7 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
         if (s2 >= f * (1.0 - 1e-8)) {
             dk[0] = 1.0;
             for (i = 0; i < p; ++i) dk[i + 1] = exp(y[i]);
-            st = kink_cert(&kres, n, Z, m, off, dk, ar);
+            st = kink_cert(&kres, gk, n, Z, m, off, dk, 1e-8, ar);
             if (st) FAIL(st);
             if (kres <= 1e-6) break;   /* the caller certifies at 1e-6 */
         }
@@ -1360,12 +1744,58 @@ static int polish_complex(double *ub, double *d, ctrl_int n, const cx *Z, ctrl_i
         }
         /* (POL_EVAL uses k: the line search counts with ls) */
         for (ls = 0; ls < 40; ++ls) {
-            for (i = 0; i < p; ++i) yt[i] = y[i] + step * dir[i];
-            POL_EVAL(yt, ft, ut, vt, grt);
-            if (ft <= f + 1e-4 * step * slope) break;
+            int out = 0;
+            for (i = 0; i < p; ++i) {
+                yt[i] = y[i] + step * dir[i];
+                if (fabs(yt[i]) > POL_YMAX) out = 1;
+            }
+            if (!out) {
+                POL_EVAL(yt, ft, ut, vt, grt);
+                if (ft <= f + 1e-4 * step * slope) break;
+            }
             step *= 0.5;
         }
-        if (ls == 40 || !(ft < f)) break;
+        if (ls == 40 || !(ft < f)) {
+            /* stalled, usually at a kink the top-pair gradient does not
+             * see: one steepest-descent step of the cluster sigma_i >=
+             * f (1 - POL_CLU), along -gs (minimum-norm element; its
+             * directional derivative is <= -|gs|^2 for every singular
+             * value of the cluster), then BFGS from scratch */
+            double gn2 = 0.0;
+            dk[0] = 1.0;
+            for (i = 0; i < p; ++i) dk[i + 1] = exp(y[i]);
+            st = kink_cert(&ft, gk, n, Z, m, off, dk, POL_CLU, ar);
+            if (st) FAIL(st);
+            for (i = 0; i < p; ++i) gn2 += gk[i] * gk[i];
+            if (!(gn2 > 0.0) || !(ft < HUGE_VAL)) break;
+            for (i = 0; i < p; ++i) dir[i] = -gk[i] / f;
+            slope = -gn2 / f;
+            step = 1.0;
+            {
+                double dm = 0.0;
+                for (i = 0; i < p; ++i) if (fabs(dir[i]) > dm) dm = fabs(dir[i]);
+                if (dm > 8.0) step = 8.0 / dm;
+            }
+            for (ls = 0; ls < 40; ++ls) {
+                int out = 0;
+                for (i = 0; i < p; ++i) {
+                    yt[i] = y[i] + step * dir[i];
+                    if (fabs(yt[i]) > POL_YMAX) out = 1;
+                }
+                if (!out) {
+                    POL_EVAL(yt, ft, ut, vt, grt);
+                    if (ft <= f + 1e-4 * step * slope) break;
+                }
+                step *= 0.5;
+            }
+            if (ls == 40 || !(ft < f)) break;
+            for (i = 0; i < p; ++i) { y[i] = yt[i]; gr[i] = grt[i]; }
+            f = ft;
+            s2 = sv2[1];
+            for (i = 0; i < p * p; ++i) Hi[i] = 0.0;
+            for (i = 0; i < p; ++i) Hi[i + i * p] = 1.0 / f;
+            continue;
+        }
         {
             /* BFGS update of the inverse Hessian */
             double sy = 0.0, yHy = 0.0, *s_ = dir, *Hy = yt;
