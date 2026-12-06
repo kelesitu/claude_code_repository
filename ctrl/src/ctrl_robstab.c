@@ -776,11 +776,18 @@ static int dm_single(ctrl_diskm *r, const ctrl_ss *G, ctrl_int i, double sigma, 
     if (st) FAIL(st);
     alpha = g > 0.0 ? 1.0 / g : HUGE_VAL;
     ctrl_diskm_fill(r, alpha, sigma);
-    /* the peak is certified to 1e-9: no gain above g (1 + 1e-9) anywhere */
+    /* the peak is certified: no gain above g (1 + eps) anywhere, eps =
+     * 1e-9, else 1e-6, else CERT_EPS (a peak at infinity approached within
+     * rounding, D = I, can leave spurious crossings just above 1e-9) */
     r->cert = 1;
     if (g > 0.0 && g != HUGE_VAL) {
-        st = below_everywhere(&r->cert, &Gi, g * (1.0 + 1e-9), ar);
-        if (st) FAIL(st);
+        static const double lev[3] = {1e-9, 1e-6, CERT_EPS};
+        int q;
+        for (q = 0; q < 3; ++q) {
+            st = below_everywhere(&r->cert, &Gi, g * (1.0 + lev[q]), ar);
+            if (st) FAIL(st);
+            if (r->cert) break;
+        }
     }
     r->LowerBound = alpha;
     r->UpperBound = alpha;

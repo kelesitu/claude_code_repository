@@ -310,6 +310,16 @@ int ctrl_mublk_init(ctrl_mublk *b, const double *blk, ctrl_int nblk, ctrl_arena 
 #define AB_C7 1.0e2
 #define AB_C8 1.0e3
 #define AB_C9 1.0e4
+/* Osborne balance used only as a start (pre-scaling and the BFGS seed of
+ * the complex path): sweeps stop when OSB_STALL of them no longer halve
+ * the residual (squared: 0.25) */
+/* BFGS steps of the phase ascent (lower bound, scalar complex blocks) */
+#ifndef PH_MAXIT
+#define PH_MAXIT 100
+#endif
+#ifndef OSB_STALL
+#define OSB_STALL 50
+#endif
 
 typedef struct {
     ctrl_int n, m, mr, mt, nn;
@@ -1003,7 +1013,7 @@ static int ab13md(double *bound, double *D, double *G, double *X, int fact, ctrl
  * result is then (nearly) invariant under diagonal similarity.
  */
 static int osborne_p(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
-                     int passes, ctrl_arena *ar)
+                     int passes, int stall, ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
     double *W, *Nb, *Fb, *rat, znorm = 0.0, zprev = 0.0, tol2 = AB_C9 * DBL_EPSILON, t;
@@ -1041,6 +1051,7 @@ static int osborne_p(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctr
             Fb[i + j * m] = fr;
         }
     for (pass = 0; pass < passes; ++pass) {
+        double hold = HUGE_VAL;
         /* |diag(dsc) Z diag(dsc)^-1|_F */
         double z2 = 0.0;
         for (j = 0; j < m; ++j)
@@ -1060,6 +1071,13 @@ static int osborne_p(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctr
             double hn = 0.0;
             for (i = 0; i < m; ++i) hn += (rat[i] - 1.0) * (rat[i] - 1.0);
             if (sqrt(hn) <= tol2) break;
+            if (stall && guard % OSB_STALL == 0) {
+                /* a start only: stop once 50 sweeps no longer halve the
+                 * residual (a nearly decoupled block drifts slowly for
+                 * the whole guard; measured 6 scalar blocks, 3 ms of 4) */
+                if (hn > 0.25 * hold) break;
+                hold = hn;
+            }
             for (k = 0; k < m; ++k) {
                 double cs = 0.0, rs = 0.0, r;
                 for (i = 0; i < m; ++i) cs += W[i + k * m];
@@ -1081,7 +1099,7 @@ static int osborne_p(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctr
 static int osborne(double *dsc, ctrl_int n, const cx *Z, ctrl_int m, const ctrl_int *off,
                    ctrl_arena *ar)
 {
-    return osborne_p(dsc, n, Z, m, off, 1, ar);
+    return osborne_p(dsc, n, Z, m, off, 1, 0, ar);
 }
 
 /* Zs = diag(d) Z diag(d)^-1, d constant on the blocks (off) */
@@ -2639,6 +2657,201 @@ static int lb_mixed(double *lb, cx *Dl, const cx *M, const ctrl_mublk *b, double
  * pseudo-random vectors (a local generator: reproducible, thread safe).
  * lb, a in/out (a: the best vector).
  */
+/* ---------------------------------------------------------------------
+ * phase ascent (lower bound, scalar complex blocks only): with
+ * Q(theta) = the structured Delta of unit-modulus entries exp(i theta_k),
+ * rho(M Q) <= mu(M) for every theta (det(I - M Q / lambda) = 0 with
+ * ||Q / lambda|| = 1 / rho). rho is maximized by BFGS on theta with the
+ * eigenvalue derivative d lambda / d theta_k = i exp(i theta_k)
+ * (y^H M)_{co_k} x_{ro_k} / (y^H x) (x, y the right / left eigenvectors).
+ * The power iteration can stall well below mu where sigma_1 and sigma_2 of
+ * the scaled matrix nearly tie (measured on a 6-loop sensitivity: 0.3%
+ * below mu after 16 restarts; the ascent closes it to the upper bound in
+ * about 20 steps). The result is returned as a = Q x, so that b = M a =
+ * lambda x and delta_of / lb_of give Delta = Q / lambda and rho exactly.
+ * ------------------------------------------------------------------- */
+typedef struct {
+    const cx *M;
+    const bpart *p;
+    ctrl_int n;
+    cx *A, *VL, *VR, *ev, *work, *x;
+    double *rwork;
+    ctrl_lint lwork;
+} phc;
+
+static int ph_eval(phc *c, double *f, double *g, const double *th)
+{
+    ctrl_int n = c->n, i, j, k, ke = 0;
+    ctrl_lint ln = n, info = 0;
+    double best = -1.0, den;
+    cx lam, yx = {0.0, 0.0};
+    const cx *y;
+    for (j = 0; j < n * n; ++j) { c->A[j].re = 0.0; c->A[j].im = 0.0; }
+    for (k = 0; k < c->p->nb; ++k) {
+        /* column ro_k of A = M Q is M(:, co_k) exp(i theta_k) */
+        double cs = cos(th[k]), sn = sin(th[k]);
+        const cx *mc = c->M + c->p->co[k] * n;
+        cx *ac = c->A + c->p->ro[k] * n;
+        for (i = 0; i < n; ++i) {
+            ac[i].re = mc[i].re * cs - mc[i].im * sn;
+            ac[i].im = mc[i].re * sn + mc[i].im * cs;
+        }
+    }
+    CTRL_F77(zgeev)("V", "V", &ln, c->A, &ln, c->ev, c->VL, &ln, c->VR, &ln, c->work, &c->lwork,
+                    c->rwork, &info CTRL_SL2);
+    if (info != 0) return CTRL_E_LAPACK;
+    for (j = 0; j < n; ++j) {
+        double a = hypot(c->ev[j].re, c->ev[j].im);
+        if (a > best) { best = a; ke = j; }
+    }
+    lam = c->ev[ke];
+    *f = best;
+    for (i = 0; i < n; ++i) c->x[i] = c->VR[i + ke * n];
+    if (!g) return CTRL_OK;
+    y = c->VL + ke * n;
+    for (i = 0; i < n; ++i) {
+        yx.re += y[i].re * c->x[i].re + y[i].im * c->x[i].im;
+        yx.im += y[i].re * c->x[i].im - y[i].im * c->x[i].re;
+    }
+    for (k = 0; k < c->p->nb; ++k) g[k] = 0.0;
+    den = yx.re * yx.re + yx.im * yx.im;
+    if (best == 0.0 || den < 1e-20) return CTRL_OK;   /* defective: no gradient */
+    for (k = 0; k < c->p->nb; ++k) {
+        const cx *mc = c->M + c->p->co[k] * n, xr = c->x[c->p->ro[k]];
+        double cs = cos(th[k]), sn = sin(th[k]);
+        cx w = {0.0, 0.0}, t, d;
+        for (i = 0; i < n; ++i) {          /* w = (y^H M)_{co_k} */
+            w.re += y[i].re * mc[i].re + y[i].im * mc[i].im;
+            w.im += y[i].re * mc[i].im - y[i].im * mc[i].re;
+        }
+        t.re = w.re * xr.re - w.im * xr.im;          /* t = w x_{ro_k} */
+        t.im = w.re * xr.im + w.im * xr.re;
+        d.re = -(cs * t.im + sn * t.re);            /* d = i e^{i theta} t */
+        d.im = cs * t.re - sn * t.im;
+        t.re = (d.re * yx.re + d.im * yx.im) / den;  /* t = d / (y^H x) */
+        t.im = (d.im * yx.re - d.re * yx.im) / den;
+        g[k] = (lam.re * t.re + lam.im * t.im) / best;   /* Re(conj(lam) t) / |lam| */
+    }
+    return CTRL_OK;
+}
+
+/* raise *lb (and a) by BFGS phase ascent from Delta of the current a;
+ * stops at goal. Scalar complex blocks with nr = nc = nb only. */
+static int phase_lb(double *lb, cx *a, const cx *M, ctrl_int n, const bpart *p, double goal,
+                    ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    phc c;
+    ctrl_int m = p->nb, i, j, it;
+    double *th, *g, *thn, *gn, *H, *dir, *sv, *yv, f, fn, lbn;
+    cx *bv, *an;
+    int st;
+    c.M = M; c.p = p; c.n = n;
+    c.lwork = 4 * n + 64;
+    c.A = ctrl_arena_cplx(ar, n * n);
+    c.VL = ctrl_arena_cplx(ar, n * n);
+    c.VR = ctrl_arena_cplx(ar, n * n);
+    c.ev = ctrl_arena_cplx(ar, n);
+    c.x = ctrl_arena_cplx(ar, n);
+    c.work = ctrl_arena_cplx(ar, (ctrl_int)c.lwork);
+    c.rwork = ctrl_arena_doubles(ar, 2 * n);
+    th = ctrl_arena_doubles(ar, 7 * m + m * m);
+    bv = ctrl_arena_cplx(ar, n);
+    an = ctrl_arena_cplx(ar, n);
+    if (!c.A || !c.VL || !c.VR || !c.ev || !c.x || !c.work || !c.rwork || !th || !bv || !an)
+        FAIL(CTRL_E_NOMEM);
+    g = th + m; thn = g + m; gn = thn + m; dir = gn + m; sv = dir + m; yv = sv + m; H = yv + m;
+    /* start: the phases of Delta = a ./ (M a) (zero where undefined) */
+    zmv(n, n, M, n, a, bv);
+    for (i = 0; i < m; ++i) {
+        const cx ai = a[p->co[i]], bi = bv[p->ro[i]];
+        /* angle of a_i conj(b_i) */
+        double re = ai.re * bi.re + ai.im * bi.im, im = ai.im * bi.re - ai.re * bi.im;
+        th[i] = (re != 0.0 || im != 0.0) ? atan2(im, re) : 0.0;
+    }
+    st = ph_eval(&c, &f, g, th);
+    if (st == CTRL_E_LAPACK) goto give_up;   /* the bound stays as it was */
+    if (st) FAIL(st);
+    for (i = 0; i < m * m; ++i) H[i] = 0.0;
+    for (i = 0; i < m; ++i) H[i + i * m] = 1.0;
+    for (it = 0; it < PH_MAXIT && f < goal; ++it) {
+        double slope = 0.0, step = 1.0, gn2 = 0.0, sy = 0.0;
+        int ok = 0, q;
+        for (i = 0; i < m; ++i) gn2 += g[i] * g[i];
+        if (sqrt(gn2) <= 1e-13 * f) break;
+        /* ascent direction H g */
+        for (i = 0; i < m; ++i) {
+            double t = 0.0;
+            for (j = 0; j < m; ++j) t += H[i + j * m] * g[j];
+            dir[i] = t;
+            slope += t * g[i];
+        }
+        if (!(slope > 0.0)) {                 /* reset to the gradient */
+            for (i = 0; i < m * m; ++i) H[i] = 0.0;
+            for (i = 0; i < m; ++i) { H[i + i * m] = 1.0; dir[i] = g[i]; }
+            slope = gn2;
+        }
+        /* cap the first trial at a phase change of 1 rad */
+        {
+            double dm = 0.0;
+            for (i = 0; i < m; ++i) if (fabs(dir[i]) > dm) dm = fabs(dir[i]);
+            if (dm > 1.0) step = 1.0 / dm;
+        }
+        for (q = 0; q < 40; ++q, step *= 0.5) {
+            for (i = 0; i < m; ++i) thn[i] = th[i] + step * dir[i];
+            st = ph_eval(&c, &fn, gn, thn);
+            if (st == CTRL_E_LAPACK) goto give_up;
+            if (st) FAIL(st);
+            if (fn >= f + 1e-4 * step * slope) { ok = 1; break; }
+        }
+        if (!ok || !(fn > f)) break;
+        for (i = 0; i < m; ++i) {
+            sv[i] = thn[i] - th[i];
+            yv[i] = -(gn[i] - g[i]);            /* minimizing -f */
+            sy += sv[i] * yv[i];
+        }
+        if (sy > 1e-300) {
+            /* BFGS update of the inverse Hessian of -f */
+            double yHy = 0.0;
+            for (i = 0; i < m; ++i) {
+                double t = 0.0;
+                for (j = 0; j < m; ++j) t += H[i + j * m] * yv[j];
+                dir[i] = t;                      /* H y */
+                yHy += yv[i] * t;
+            }
+            for (j = 0; j < m; ++j)
+                for (i = 0; i < m; ++i)
+                    H[i + j * m] += ((sy + yHy) * sv[i] * sv[j]) / (sy * sy)
+                                    - (dir[i] * sv[j] + sv[i] * dir[j]) / sy;
+        }
+        for (i = 0; i < m; ++i) { th[i] = thn[i]; g[i] = gn[i]; }
+        f = fn;
+    }
+    /* a = Q x of the final theta (x: its eigenvector) */
+    st = ph_eval(&c, &f, NULL, th);
+    if (st == CTRL_E_LAPACK) goto give_up;
+    if (st) FAIL(st);
+    for (i = 0; i < n; ++i) { an[i].re = 0.0; an[i].im = 0.0; }
+    for (i = 0; i < m; ++i) {
+        double cs = cos(th[i]), sn = sin(th[i]);
+        const cx xr = c.x[p->ro[i]];
+        an[p->co[i]].re = xr.re * cs - xr.im * sn;
+        an[p->co[i]].im = xr.re * sn + xr.im * cs;
+    }
+    {
+        double s = cnorm2(n, an, 1);
+        if (s > 0.0) for (i = 0; i < n; ++i) { an[i].re /= s; an[i].im /= s; }
+    }
+    lbn = lb_of(M, n, n, p, an, bv);
+    if (lbn > *lb) {
+        *lb = lbn;
+        for (i = 0; i < n; ++i) a[i] = an[i];
+    }
+give_up:
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
 static int lb_restarts(double *lb, cx *a, const cx *M, const cx *Ms, ctrl_int nr, ctrl_int nc,
                        const bpart *bp, const double *dm, const ctrl_mublk *b, double ub,
                        int maxit, ctrl_arena *ar)
@@ -2774,7 +2987,7 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
     {
         cx *Z0 = ctrl_arena_cplx(ar, N * N);
         if (!dpre || !Z0) FAIL(CTRL_E_NOMEM);
-        st = osborne_p(dpre, N, Z, nb, offp, 8, ar);
+        st = osborne_p(dpre, N, Z, nb, offp, 8, 1, ar);
         if (st) FAIL(st);
         for (i = 0; i < N * N; ++i) Z0[i] = Z[i];
         block_similar(Z, N, Z0, nb, offp, dpre);
@@ -2804,7 +3017,7 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
              * ~ 0 certifies the minimum of the convex D-scaled bound, else
              * AB13MD below (the smaller bound wins) */
             double grel;
-            st = osborne(dab, N, Z, nb, offp, ar);
+            st = osborne_p(dab, N, Z, nb, offp, 1, 1, ar);
             if (st) FAIL(st);
             st = scaled_smax(&ub, NULL, NULL, N, Z, nb, offp, dab, ar);
             if (st) FAIL(st);
@@ -2963,8 +3176,23 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
                 }
             }
             if (restart && nb > 1 && lb < ub * (1.0 - 1e-6)) {
-                st = lb_restarts(&lb, a, M, Ms, nr, nc, &bp, dm, b, ub, maxit, ar);
-                if (st) FAIL(st);
+                /* scalar complex blocks: phase ascent first, restarts (and a
+                 * second ascent from their best point) only if still short */
+                int scal = nr == nb && nc == nb;
+                for (i = 0; scal && i < nb; ++i) scal = b->r[i] == 1 && b->c[i] == 1;
+                if (scal) {
+                    st = phase_lb(&lb, a, M, nr, &bp, ub * (1.0 - 1e-6), ar);
+                    if (st) FAIL(st);
+                }
+                if (lb < ub * (1.0 - 1e-6)) {
+                    double lb0 = lb;
+                    st = lb_restarts(&lb, a, M, Ms, nr, nc, &bp, dm, b, ub, maxit, ar);
+                    if (st) FAIL(st);
+                    if (scal && lb > lb0 && lb < ub * (1.0 - 1e-6)) {
+                        st = phase_lb(&lb, a, M, nr, &bp, ub * (1.0 - 1e-6), ar);
+                        if (st) FAIL(st);
+                    }
+                }
             }
         }
         if (warm && warm->a) {

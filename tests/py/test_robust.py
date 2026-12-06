@@ -248,7 +248,37 @@ def check_mussv(lib, rng, ck):
         if lb > 0:
             ck(f"mussv real cert {t}", cert(M, VD, lb) < 1e-8 and np.max(abs(VD.imag)) == 0,
                f"{cert(M, VD, lb):.1e}")
+    check_mussv_phase(lib, np.random.default_rng(20261209), ck)
     check_mussv_classes(lib, np.random.default_rng(20261206), ck)   # own stream: the later tests keep theirs
+
+
+def check_mussv_phase(lib, rng, ck):
+    """scalar complex blocks near a unitary matrix (sigma_1 ~ sigma_2: the
+    power iteration stalls below mu there): the lower bound is a local
+    maximum of rho(M Q) over unit-modulus diagonal Q (an independent BFGS
+    on the phases from C's Delta cannot raise it) and VDelta certifies it"""
+    def rho(M, th):
+        A = M * np.exp(1j * th)[None, :]
+        lam, X = np.linalg.eig(A)
+        k = np.argmax(abs(lam))
+        lL, Y = np.linalg.eig(A.conj().T)
+        y, x, l_ = Y[:, np.argmin(abs(lL - lam[k].conj()))], X[:, k], lam[k]
+        dl = 1j * (y.conj() @ M) * np.exp(1j * th) * x / (y.conj() @ x)
+        return abs(l_), np.real(np.conj(l_) * dl) / abs(l_)
+    for t in range(24):
+        n = [4, 6, 8][t % 3]
+        eps = [1e-1, 1e-2, 1e-3][(t // 3) % 3]
+        U = np.linalg.qr(rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n)))[0] \
+            if t % 2 else np.eye(n)
+        M = U + eps * (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n)))
+        ub, lb, VD = mussv(lib, M, np.ones((n, 2)))
+        r = so.minimize(lambda th: tuple(-v for v in rho(M, th)), np.angle(np.diag(VD)), jac=True,
+                        method="BFGS", options=dict(gtol=1e-13, maxiter=400))
+        # (the ascent stops once lb is within 1e-6 of the raw upper bound)
+        top = -r.fun <= lb * (1 + 1e-7) or lb >= ub / (1 + 5e-7) * (1 - 1e-6)
+        ck(f"mussv phase local max {t}", top and lb <= ub
+           and cert(M, VD, lb) < 1e-8,
+           f"lb {lb:.12g} ascent {-r.fun:.12g} ub {ub:.12g} cert {cert(M, VD, lb):.1e}")
 
 
 def check_mussv_classes(lib, rng, ck):
