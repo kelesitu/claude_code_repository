@@ -1,13 +1,13 @@
-ip_n4 raporu - 2026-12-07 01:27
+ip_n4 raporu - 2026-12-07 09:11
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev17\matlab\ctrl\ctrl_mex.mexw64 (07-Ara-2026 01:27:35)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev18\matlab\ctrl\ctrl_mex.mexw64 (07-Ara-2026 09:10:12)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-robust        186    169      0        5     12      0 |     17.11      3.42
-toplam        186    169      0        5     12      0 |     17.11      3.42
+robust        186    169      0        5     12      0 |     13.03      2.72
+toplam        186    169      0        5     12      0 |     13.03      2.72
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
      148  realizasyon ayni
@@ -156,26 +156,26 @@ toplam        186    169      0        5     12      0 |     17.11      3.42
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 2084.1         34.7     60.0
-   ss(zpk)                    1092.1         28.4     38.4
-   zpk(ss 6)                  3371.2        150.5     22.4
-   tf(ss 6)                   3592.8        148.7     24.2
-   tf(zpk)                    1213.6         26.3     46.1
-   feedback ss                1176.1         39.1     30.0
-   mtimes tf*ss               3588.4         40.9     87.6
-   plus zpk+zpk               6838.6         62.0    110.3
-   inv ss (disc.)                NaN         32.0      NaN
-   minreal ss                 2867.1         66.3     43.2
-   ss(improper tf)             901.0         29.4     30.7
-   freqresp 200 pt            1684.5        177.4      9.5
-   freqresp disc.             1654.1         94.1     17.6
-   connect + AP              29081.0         79.3    366.7
-   getValue genss             1196.5         40.2     29.8
-   setBlockValue              1010.5         43.6     23.2
-   NominalValue uss           2163.1         34.2     63.3
-   mussv 4x4                 12335.1        246.7     50.0
-   loopsens 2x2              18605.6         87.0    213.8
-   diskmargin SISO            5831.9        233.0     25.0
-   diskmargin 2x2            62550.6        942.4     66.4
-   diskmargin(P,C) 2x2       81403.4       4435.0     18.4
-   robstab uss               66306.9        228.4    290.3
+   ss(tf 2x2)                 1824.7         35.8     51.0
+   ss(zpk)                    1083.5         41.5     26.1
+   zpk(ss 6)                  2350.4        146.1     16.1
+   tf(ss 6)                   3642.7        165.7     22.0
+   tf(zpk)                     950.2         28.9     32.8
+   feedback ss                1101.5         41.6     26.5
+   mtimes tf*ss               2951.0         42.9     68.8
+   plus zpk+zpk               6132.7         55.9    109.7
+   inv ss (disc.)                NaN         34.2      NaN
+   minreal ss                 2771.6         67.7     40.9
+   ss(improper tf)             871.4         32.5     26.8
+   freqresp 200 pt            1740.1        178.5      9.7
+   freqresp disc.             1393.7        112.6     12.4
+   connect + AP              18896.4         83.4    226.4
+   getValue genss             1054.2         36.8     28.6
+   setBlockValue               861.0         45.8     18.8
+   NominalValue uss           1733.9         37.2     46.7
+   mussv 4x4                 13071.7        246.2     53.1
+   loopsens 2x2              20060.6         86.8    231.2
+   diskmargin SISO            5527.5        242.2     22.8
+   diskmargin 2x2            57127.5        904.1     63.2
+   diskmargin(P,C) 2x2       96260.3       3998.8     24.1
+   robstab uss               58865.5        256.8    229.2
