@@ -1,19 +1,74 @@
-ip_n4 raporu - 2026-12-07 09:11
+ip_n4 raporu - 2026-12-09 11:39
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev18\matlab\ctrl\ctrl_mex.mexw64 (07-Ara-2026 09:10:12)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev19\matlab\ctrl\ctrl_mex.mexw64 (09-Ara-2026 11:39:12)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-robust        186    169      0        5     12      0 |     13.03      2.72
-toplam        186    169      0        5     12      0 |     13.03      2.72
+construct      77     69      0        4      4      0 |      2.26      0.49
+convert       154    154      0        0      0      0 |      1.47      0.76
+arith         249    242      0        7      0      0 |      2.10      2.05
+intercon      100     98      0        2      0      0 |      1.99      1.60
+gen            99     95      0        0      4      0 |      2.14      2.62
+minreal       102    102      0        0      0      0 |      0.99      0.56
+sizes         117    115      0        1      1      0 |      0.14      1.48
+names          26     19      0        0      7      0 |      0.25      0.30
+descriptor    196    182      0        8      6      0 |      2.04      1.98
+realize       146    146      0        0      0      0 |      0.68      0.64
+extra          92     90      0        2      0      0 |      1.78      1.13
+query        1099    923      0      140     36      0 |      4.53      7.20
+freq          844    792      0       24     28      0 |      6.55      5.49
+time          196    165      0        0     31      0 |      3.40      1.72
+disc          281    229      2       42      8      0 |      3.51      1.87
+loop          108    100      0        8      0      0 |      1.59      2.90
+probe         659    530     12        1    116      0 |      4.57      4.10
+probe2        325    235      0        0     90      0 |      2.53      1.32
+probe3        320    176      0        0    144      0 |      1.10      1.09
+probe4         75     31      0        0     44      0 |      0.26      0.29
+robust        186    171      2        5      8      0 |     13.01      3.25
+classes       611    418    132       24     32      5 |      5.52      4.10
+toplam       6062   5082    148      268    559      5 |     62.41     46.95
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
-     148  realizasyon ayni
-      38  kok sirasi ayni
+    1180  realizasyon ayni
+     583  kok sirasi ayni
+     312  realizasyon farkli
+     278  tf katsayilari ayni
+      93  minreal: yakin iptal, G/C 1e-4 icinde
+      82  kok sirasi farkli
+      62  kesin stepinfo: referans kapsami disi
+      50  tepe kazanci MATLAB toleransi icinde
+      46  durum tabani farkli (tekil E / uygun olmayan model): G/C ayni
+      43  getGainCrossover all: 0 kesisim (k>1: 0), sigma ile tutarli
+      42  durum tabani farkli (tekil E): Co_C = T Co_MATLAB
+      42  durum tabani farkli (tekil E): Ob_C = Ob_MATLAB T
+      39  getGainCrossover all: 1 kesisim (k>1: 0), sigma ile tutarli
+      35  MATLAB marji yaklasik (0.0e+00)
+      15  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 0.0e+00)
+      14  getGainCrossover all: 2 kesisim (k>1: 0), sigma ile tutarli
+      14  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.4e-15)
        9  en buyuk fark 0.0e+00
-       4  tf katsayilari ayni
+       9  sonsuz-esdeger deger (>1e12, yuvarlama duzeyi)
+       8  hata kimligi farkli: MATLAB Control:transformation:gramerror / C ctrl:status
+       7  C [Inf Inf] M [Inf Inf], frekans C NaN / M NaN
+       7  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.4e-14)
+       7  tepe frekansi farkli (kazanc MATLAB toleransi icinde)
+       7  tf katsayilari yakin
+       6  hata kimligi farkli: MATLAB Control:general:NotSupportedImproperSys / C ctrl:status
+       6  hata kimligi farkli: MATLAB Control:ltiobject:ssdata1 / C Control:ltiobject:ssExplicit
+       4  1(1) frekans M 2.58658 / C 2.58658
+       4  RelAcc C/MATLAB orani 1.1..1.4
+       4  getGainCrossover all: 1 kesisim (k>1: 1), sigma ile tutarli
+       4  getGainCrossover all: 2 kesisim (k>1: 1), sigma ile tutarli
+       4  hata kimligi farkli: MATLAB Control:combination:IncompatibleIODims / C ctrl:status
+       4  hata kimligi farkli: MATLAB MATLAB:UndefinedFunction / C ctrl:arg
+       4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.6e-14)
+       4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.7e-14)
+       4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.0e-14)
+       4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.0e-15)
+       4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.2e-16)
+       4  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 4.1e-15)
        4  ust C/M-1 [-1.6e-09, -1.6e-09], alt M/C-1 en kotu -2.0e-16, sertifika 1.1e-16
        4  ust C/M-1 [-2.2e-08, -2.2e-08], alt M/C-1 en kotu -1.8e-14, sertifika 5.8e-17
        4  ust C/M-1 [-2.4e-04, -2.4e-04], alt M/C-1 en kotu -3.0e-02, sertifika 0.0e+00
@@ -22,11 +77,68 @@ toplam        186    169      0        5     12      0 |     13.03      2.72
        4  ust C/M-1 [-6.5e-09, -6.5e-09], alt M/C-1 en kotu 0.0e+00, sertifika 1.1e-16
        4  ust C/M-1 [-9.2e-05, -9.2e-05], alt M/C-1 en kotu -1.1e-06, sertifika 1.1e-16
        4  ust C/M-1 [-9.8e-05, -9.8e-05], alt M/C-1 en kotu -5.4e-03, sertifika 1.1e-16
+       4  w = 0 yakininda kesisim (yuvarlama duzeyi) getGainCrossover all: 1 kesisim (k>1: 0), sigma ile tutarli
+       3  MATLAB marji yaklasik (2.8e-04)
+       3  MATLAB marji yaklasik (5.5e-04)
+       3  hata kimligi farkli: MATLAB Control:combination:SampleTimeMismatch / C ctrl:status
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.2e-13)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.8e-15)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.1e-14)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.3e-15)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.5e-15)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.0e-15)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.3e-15)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 4.6e-15)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.6e-15)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.9e-15)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.4e-16)
+       3  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 9.6e-15)
        2  1(1) frekans M 10.3548 / C 10.357
+       2  1(1) frekans M 3.08426 / C 3.08427
        2  C [0 0] M [0 0], frekans C NaN / M NaN
+       2  C [0.2172194 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.8e-16
+       2  C [0.4338849 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.1e-15
+       2  MATLAB marji yaklasik (1.8e-04)
+       2  MATLAB marji yaklasik (2.2e-05)
+       2  MATLAB marji yaklasik (9.7e-04)
+       2  RelAcc C/MATLAB orani 0.97..1.8
+       2  RelAcc C/MATLAB orani 1..2
+       2  durum tabani farkli (tekil E): x_C = x_MATLAB T
+       2  getGainCrossover all: 2 kesisim (k>1: 2), sigma ile tutarli
+       2  getGainCrossover all: 4 kesisim (k>1: 2), sigma ile tutarli
+       2  hata kimligi farkli: MATLAB Control:combination:connect13 / C ctrl:arg
+       2  hata kimligi farkli: MATLAB Control:combination:connect7 / C ctrl:arg
+       2  hata kimligi farkli: MATLAB Control:design:lqr1 / C ctrl:status
+       2  hata kimligi farkli: MATLAB Control:general:NotSupportedModelsofClass / C MATLAB:TooManyInputs
+       2  hata kimligi farkli: MATLAB MATLAB:TooManyInputs / C ctrl:arg
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.1e-16)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.2e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.2e-16)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.5e-13)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.5e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.7e-16)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.9e-15)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.2e-15)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.3e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.6e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.0e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.2e-15)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.7e-15)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.0e-15)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.3e-13)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.7e-15)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 6.2e-15)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 6.5e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 6.9e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.2e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.8e-14)
+       2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.9e-14)
+       2  minreal: yaklasik indirgeme, C hatasi MATLAB hatasindan buyuk degil
+       2  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 4.2e-08
        2  ust C/M-1 [-1.6e-03, -1.2e-09], alt M/C-1 en kotu 0.0e+00, sertifika 3.4e-16
        2  ust C/M-1 [-3.9e-03, -7.5e-09], alt M/C-1 en kotu 1.1e-15, sertifika 4.4e-16
        1  1(1) frekans M 14.3461 / C 14.3549
+       1  1(1) frekans M 2.47372 / C 2.47373
        1  1(1) mu: C [1.132395 1.132509] M [1.13023 1.132514] frekans M 3.00407 / C 2.99064
        1  2(1) frekans M 10.3548 / C 10.357
        1  2(1) frekans M 14.3461 / C 14.3549
@@ -35,20 +147,108 @@ toplam        186    169      0        5     12      0 |     13.03      2.72
        1  C [0.07383215 0.07383957] M [0.07370258 0.07385148], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 2.4e-15
        1  C [0.1084712 0.1084821] M [0.1082715 0.108488], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 3.3e-15
        1  C [0.1642102 0.1642267] M [0.1639249 0.1642564], frekans C 3.70893 / M 3.6936, wcu kutup uzakligi 9.7e-16
+       1  C [0.2172194 0.2172412] M [0.2168123 0.217246], frekans C 3.30568 / M 3.30157, wcu kutup uzakligi 7.8e-16
        1  C [0.2172194 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001
-       1  C [0.2172194 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.8e-16
        1  C [0.3620323 0.3620687] M [0.361361 0.3620838], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.2e-16
        1  C [0.3691608 0.3691979] M [0.3685129 0.3692574], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 6.8e-16
+       1  C [0.4338849 0.4339285] M [0.4330659 0.433932], frekans C 3.35812 / M 3.35483, wcu kutup uzakligi 2.1e-15
        1  C [0.4338849 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961
-       1  C [0.4338849 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.1e-15
        1  C [0.7231415 0.7232142] M [0.7218097 0.7232533], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 1.4e-15
        1  C [0.8210508 0.8211334] M [0.8196243 0.8212819], frekans C 3.70893 / M 3.69361, wcu kutup uzakligi 3.1e-15
        1  C [1.086097 1.086206] M [1.084083 1.086251], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 5.1e-16
        1  C [2.169425 2.169643] M [2.165429 2.16976], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 2.7e-15
+       1  MATLAB marji yaklasik (1.0e-04)
+       1  MATLAB marji yaklasik (1.2e-04)
+       1  MATLAB marji yaklasik (1.3e-05)
+       1  MATLAB marji yaklasik (1.4e-05)
+       1  MATLAB marji yaklasik (1.6e-05)
+       1  MATLAB marji yaklasik (1.9e-04)
+       1  MATLAB marji yaklasik (2.0e-05)
+       1  MATLAB marji yaklasik (2.0e-06)
+       1  MATLAB marji yaklasik (2.1e-04)
+       1  MATLAB marji yaklasik (2.5e-04)
+       1  MATLAB marji yaklasik (3.1e-04)
+       1  MATLAB marji yaklasik (4.0e-04)
+       1  MATLAB marji yaklasik (4.4e-04)
+       1  MATLAB marji yaklasik (4.6e-05)
+       1  MATLAB marji yaklasik (4.8e-04)
+       1  MATLAB marji yaklasik (5.3e-05)
+       1  MATLAB marji yaklasik (5.6e-04)
+       1  MATLAB marji yaklasik (5.7e-04)
+       1  MATLAB marji yaklasik (8.3e-05)
+       1  MATLAB marji yaklasik (8.6e-04)
+       1  MATLAB marji yaklasik (8.9e-05)
+       1  MATLAB marji yaklasik (9.5e-04)
+       1  MATLAB marji yaklasik (9.7e-05)
+       1  RelAcc C/MATLAB orani 0.5..1.4
+       1  RelAcc C/MATLAB orani 0.53..1.3
+       1  RelAcc C/MATLAB orani 0.54..1.3
+       1  RelAcc C/MATLAB orani 0.69..0.82
+       1  RelAcc C/MATLAB orani 0.76..1.9
+       1  RelAcc C/MATLAB orani 0.77..1.9
+       1  RelAcc C/MATLAB orani 0.78..1.6
+       1  RelAcc C/MATLAB orani 0.78..1.8
+       1  RelAcc C/MATLAB orani 0.79..1.5
+       1  RelAcc C/MATLAB orani 0.8..1.1
+       1  RelAcc C/MATLAB orani 0.81..1.8
+       1  RelAcc C/MATLAB orani 0.81..1.9
+       1  RelAcc C/MATLAB orani 0.9..1.6
+       1  RelAcc C/MATLAB orani 0.92..1.5
+       1  RelAcc C/MATLAB orani 0.93..1.8
+       1  RelAcc C/MATLAB orani 1..1.7
+       1  RelAcc C/MATLAB orani 1.1..1.7
+       1  RelAcc C/MATLAB orani 1.1..1.8
+       1  RelAcc C/MATLAB orani 1.7..1.9
        1  en buyuk fark 1.1e-19
        1  en buyuk fark 1.4e-17
        1  en buyuk fark 2.3e-16
        1  en buyuk fark 8.7e-19
+       1  getGainCrossover all: 3 kesisim (k>1: 0), sigma ile tutarli
+       1  getGainCrossover all: 3 kesisim (k>1: 3), sigma ile tutarli
+       1  getGainCrossover all: 4 kesisim (k>1: 4), sigma ile tutarli
+       1  hata kimligi farkli: MATLAB Control:combination:feedback5 / C ctrl:status
+       1  hata kimligi farkli: MATLAB Control:general:InvalidSyntaxForCommand / C ctrl:arg
+       1  hata kimligi farkli: MATLAB Control:ltiobject:ssProperties1 / C ctrl:arg
+       1  hata kimligi farkli: MATLAB Control:transformation:c2d03 / C ctrl:status
+       1  hata kimligi farkli: MATLAB Robust:analysis:LOOPSENS1 / C ctrl:status
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.0e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.1e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.2e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.3e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.6e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.8e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.9e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.4e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.7e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.9e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.0e-12)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.2e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.3e-16)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.5e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.6e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.6e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.8e-13)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.9e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 3.9e-16)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 4.2e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 4.2e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 4.3e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 4.7e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.0e-12)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.2e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.3e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.6e-17)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 6.1e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 6.8e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 7.0e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 7.2e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 7.3e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 7.6e-15)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.0e-16)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.3e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 8.7e-15)
+       1  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 1.2e-09
+       1  negatif reel kutup eklemesi (logm kosulu): yanit hatasi 1.6e-09
        1  peak [8.804431 8.803546] w 31.42 cert 1, M izgara ust/peak 1.001903, sertifika 4.1e-16
        1  peak [9.857361 9.856371] w 1.277e-08 cert 1, M izgara ust/peak 1.001901, sertifika 1.0e-15
        1  ust C/M-1 [-1.0e+00, -1.0e+00], alt M/C-1 en kotu 0.0e+00
@@ -121,12 +321,321 @@ toplam        186    169      0        5     12      0 |     13.03      2.72
        1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.5e-04, sertifika 8.6e-17
        1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.7e-09, sertifika 8.6e-17
        1  ust C/M-1 [6.2e-04, 6.2e-04], alt M/C-1 en kotu -6.5e-02, sertifika 1.3e-16
+       1  w = 0 yakininda kesisim (yuvarlama duzeyi) getGainCrossover all: 2 kesisim (k>1: 0), sigma ile tutarli
 -- FAIL:
+   disc/pade/tf_inputdelay/default : C hatasi: pade: use pade(sys, N) or pade(sys, Ni, No, Nio)
+   disc/pade/tf_iodelay/perchannel : C hatasi: pade: give one order or one per delay
+   probe/minreal_rule/n2_m1/e-6.5/Ts0 : derece 1 / C 2
+   probe/minreal_rule/n2_m2/e-6.0/Ts0 : derece 1 / C 2
+   probe/minreal_rule/n3_m1/e-6.0/Ts0 : derece 2 / C 3
+   probe/minreal_rule/n3_m2/e-6.0/Ts0 : derece 2 / C 3
+   probe/minreal_rule/unobsv_n5/e-5.5/Ts0 : derece 4 / C 5
+   probe/minreal_rule/n2_m1/e-6.5/Ts0.1 : derece 1 / C 2
+   probe/minreal_rule/n2_m2/e-6.0/Ts0.1 : derece 1 / C 2
+   probe/minreal_rule/n2_m2/e-6.5/Ts0.1 : derece 1 / C 2
+   probe/minreal_rule/n3_m1/e-5.5/Ts0.1 : derece 3 / C 2
+   probe/minreal_rule/n3_m2/e-6.5/Ts0.1 : derece 2 / C 3
+   probe/minreal_rule/n8_m2/e-5.5/Ts0.1 : derece 8 / C 7
+   probe/minreal_rule/unobsv_n5/e-5.5/Ts0.1 : derece 5 / C 4
+   robust/robstab/siso_varyfreq/Ts0 : info.Model / Frequency / Bounds
+   robust/robstab/siso_varyfreq/Ts0.1 : info.Model / Frequency / Bounds
+   classes/pole/double : MATLAB hata verdi, C basarili
+   classes/pole/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/pole/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/zero/double : MATLAB hata verdi, C basarili
+   classes/zero/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/zero/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/tzero/double : MATLAB hata verdi, C basarili
+   classes/tzero/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/tzero/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/damp/double : boyut [1 1] / C [0 1]
+   classes/damp/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/damp/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/dcgain/double : MATLAB hata verdi, C basarili
+   classes/dcgain/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/dcgain/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/evalfr/double : MATLAB hata verdi, C basarili
+   classes/evalfr/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/evalfr/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/isstable/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/isreal/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/isreal/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/isfinite/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/isfinite/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/order/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/order/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/size/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/size/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/ssdata/double : MATLAB hata verdi, C basarili
+   classes/ssdata/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/ssdata/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/tfdata/double : MATLAB hata verdi, C basarili
+   classes/tfdata/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/zpkdata/double : MATLAB hata verdi, C basarili
+   classes/zpkdata/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/ctrb/double : MATLAB hata verdi, C basarili
+   classes/ctrb/ultidyn : MATLAB hata verdi, C basarili
+   classes/ctrb/tunableGain : MATLAB hata verdi, C basarili
+   classes/ctrb/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/obsv/double : MATLAB hata verdi, C basarili
+   classes/obsv/ultidyn : MATLAB hata verdi, C basarili
+   classes/obsv/tunableGain : MATLAB hata verdi, C basarili
+   classes/obsv/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/gram/double : MATLAB hata verdi, C basarili
+   classes/normInf/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/norm2/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/getPeakGain/double : MATLAB hata verdi, C basarili
+   classes/getPeakGain/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/sigma/double : MATLAB hata verdi, C basarili
+   classes/sigma/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/sigma/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/freqresp/double : MATLAB hata verdi, C basarili
+   classes/freqresp/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/freqresp/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/bandwidth/double : deger farki Inf
+   classes/bandwidth/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/bandwidth/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/getGainCrossover/double : MATLAB hata verdi, C basarili
+   classes/getGainCrossover/uss : MATLAB kabul ediyor, C reddediyor: getGainCrossover of uncertain models is not supported
+   classes/getGainCrossover/ultidyn : MATLAB kabul ediyor, C reddediyor: getGainCrossover of uncertain models is not supported
+   classes/getGainCrossover/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/getGainCrossover/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/allmargin/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/allmargin/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/margin/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/margin/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/step/double : MATLAB kabul ediyor, C reddediyor: step: the first argument must be a model
+   classes/step/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/step/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/stepinfo/double : RiseTime(1) NaN / C 0, SettlingTime(1) 0 / C 1
+   classes/stepinfo/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/stepinfo/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/c2d/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/c2d/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/minreal/double : MATLAB hata verdi, C basarili
+   classes/minreal/genss : MATLAB kabul ediyor, C reddediyor: minreal of genss/uss models is not supported
+   classes/minreal/genss_uss : MATLAB kabul ediyor, C reddediyor: minreal of genss/uss models is not supported
+   classes/minreal/uss : MATLAB kabul ediyor, C reddediyor: minreal of genss/uss models is not supported
+   classes/minreal/ultidyn : MATLAB kabul ediyor, C reddediyor: minreal of genss/uss models is not supported
+   classes/minreal/tunableGain : MATLAB kabul ediyor, C reddediyor: minreal of genss/uss models is not supported
+   classes/minreal/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/minreal/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/sminreal/genss : MATLAB kabul ediyor, C reddediyor: sminreal of genss/uss models is not supported
+   classes/sminreal/genss_uss : MATLAB kabul ediyor, C reddediyor: sminreal of genss/uss models is not supported
+   classes/sminreal/uss : MATLAB kabul ediyor, C reddediyor: sminreal of genss/uss models is not supported
+   classes/sminreal/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/prescale/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/loopsens/double : MATLAB hata verdi, C basarili
+   classes/loopsens/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/loopsens/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/diskmargin/double : MATLAB hata verdi, C basarili
+   classes/diskmargin/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/diskmargin/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/robstab/genss_uss : C UpperBound MATLAB'dan yuksek (25 / 7.5)
+   classes/robstab/uss : nominal kararlilik farkli (CriticalFrequency M 0 / C NaN)
+   classes/robstab/ultidyn : nominal kararlilik farkli (CriticalFrequency M 0 / C NaN)
+   classes/robstab/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/robstab/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/feedback/double : MATLAB hata verdi, C basarili
+   classes/feedback/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/feedback/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/series/double : MATLAB hata verdi, C basarili
+   classes/series/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/series/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/parallel/double : MATLAB hata verdi, C basarili
+   classes/parallel/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/parallel/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/inv/ss_2x2 : derece 3 / C 4
+   classes/inv/genss : MATLAB kabul ediyor, C reddediyor: inv of genss/uss models is not supported
+   classes/inv/genss_uss : MATLAB kabul ediyor, C reddediyor: inv of genss/uss models is not supported
+   classes/inv/uss : MATLAB kabul ediyor, C reddediyor: inv of genss/uss models is not supported
+   classes/inv/ultidyn : MATLAB kabul ediyor, C reddediyor: inv of genss/uss models is not supported
+   classes/inv/tunableGain : MATLAB kabul ediyor, C reddediyor: inv of genss/uss models is not supported
+   classes/ss/ultidyn : MATLAB kabul ediyor, C reddediyor: ss of uncertain models is not supported
+   classes/ss/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/ss/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/tf/uss : MATLAB kabul ediyor, C reddediyor: tf of uncertain models is not supported
+   classes/tf/ultidyn : MATLAB kabul ediyor, C reddediyor: tf of uncertain models is not supported
+   classes/tf/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/zpk/uss : MATLAB kabul ediyor, C reddediyor: zpk of uncertain models is not supported
+   classes/zpk/ultidyn : MATLAB kabul ediyor, C reddediyor: zpk of uncertain models is not supported
+   classes/zpk/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/getValue/double : MATLAB hata verdi, C basarili
+   classes/getValue/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/getValue/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/mtimes/double : sinif double / C tf
+   classes/mtimes/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/mtimes/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/plus/double : sinif double / C tf
+   classes/plus/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/plus/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/uminus/tf_delay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+   classes/uminus/ss_intdelay : MATLAB kabul ediyor, C reddediyor: models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
 -- betik hatalari:
+   classes/pade/genss : Reference to non-existent field 'value'. (ip_n4_compare:120)
+   classes/pade/genss_uss : Reference to non-existent field 'value'. (ip_n4_compare:120)
+   classes/pade/uss : Reference to non-existent field 'value'. (ip_n4_compare:120)
+   classes/pade/ultidyn : Reference to non-existent field 'value'. (ip_n4_compare:120)
+   classes/pade/tunableGain : Reference to non-existent field 'value'. (ip_n4_compare:120)
 -- atlanan durumlarin nedenleri:
+      36  cikis 2: prescale: C kendi olcekleme kurali, farkli: Freqs
+      36  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 1), Freqs
+      30  operation eig is not supported
+      28  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMin); diger alanlar ayni
+      23  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax); diger alanlar ayni
+      20  freqresp: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+      20  freqresp: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
+      20  sigma: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+      20  sigma: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
+      13  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 1)
+      12  models with time delays are not supported: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
+      11  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 127 ornek; ortak ornekler ayni)
+      11  cikis 1: step: otomatik ufuk gecici (MATLAB 139, C 127 ornek; ortak ornekler ayni)
+      11  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 2), Freqs
+       9  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMin); diger alanlar ayni
+       9  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (SettlingMax); diger alanlar ayni
+       7  operation setnames is not supported
+       6  freqresp: otomatik frekans izgarasi gecici (MATLAB 6, C 40 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
        6  mussv: repeated scalar blocks [k 0], k > 1, are not supported yet
-       4  robstab: only robstab(usys) (no options)
+       6  operation deal is not supported
+       6  sigma: otomatik frekans izgarasi gecici (MATLAB 6, C 40 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
+       5  prescale of genss/uss models is not supported
+       5  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax, SettlingMin); diger alanlar ayni
+       4  c2d: only c2d(ss/tf/zpk, Ts[, method | options])
+       4  cikis 1: step: otomatik ufuk gecici (MATLAB 104, C 127 ornek; ortak ornekler ayni)
+       4  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 196 ornek; ortak ornekler ayni)
+       4  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 2)
+       4  freqresp: otomatik frekans izgarasi gecici (MATLAB 23, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       4  freqresp: otomatik frekans izgarasi gecici (MATLAB 51, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       4  prescale: only prescale(ss[, {fmin, fmax}])
+       4  sigma: otomatik frekans izgarasi gecici (MATLAB 23, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       4  sigma: otomatik frekans izgarasi gecici (MATLAB 51, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 104 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 139 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 139 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 196 ornek; ortak ornekler ayni)
+       3  cikis 1: step: otomatik ufuk gecici (MATLAB 840, C 794 ornek; ortak ornekler ayni)
+       3  freqresp: otomatik frekans izgarasi gecici (MATLAB 55, C 56 nokta, 55 ortak; MATLAB izgarasinda yanit ayni)
+       3  freqresp: otomatik frekans izgarasi gecici (MATLAB 6, C 43 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       3  getLFTModel of genss/uss models is not supported
+       3  sigma: otomatik frekans izgarasi gecici (MATLAB 42, C 42 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       3  sigma: otomatik frekans izgarasi gecici (MATLAB 55, C 56 nokta, 55 ortak; MATLAB izgarasinda yanit ayni)
+       3  sigma: otomatik frekans izgarasi gecici (MATLAB 6, C 43 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       3  step: onem esiginde esitlik (kalinti orani 0.1, yuvarlamaya bagli zaman adimi)
+       3  zpk: models with complex data are not supported
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 173, C 185 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 207 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 633, C 437 ornek; ortak ornekler ayni)
+       2  cikis 1: step: otomatik ufuk gecici (MATLAB 679, C 955 ornek; ortak ornekler ayni)
+       2  eig of genss/uss models is not supported
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 43, C 41 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 48, C 45 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       2  freqresp: otomatik frekans izgarasi gecici (MATLAB 56, C 53 nokta, 10 ortak; MATLAB izgarasinda yanit ayni)
+       2  models with complex data are not supported
        2  mussvextract: repeated scalar blocks [k 0], k > 1, are not supported yet
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 4, C 41 nokta, 0 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 41 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 45 nokta, 6 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 48, C 45 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 1 ortak; MATLAB izgarasinda yanit ayni)
+       2  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 53 nokta, 10 ortak; MATLAB izgarasinda yanit ayni)
+       2  sminreal is supported for ss models only
+       2  sminreal of genss/uss models is not supported
+       2  ss: models with complex data are not supported
+       1  allmargin: only allmargin(sys[, 'Focus', [fmin fmax]])
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 115, C 104 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1208, C 1001 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1242, C 1251 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1254, C 1251 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 124 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 127, C 576 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 127 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 150, C 162 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 1576, C 1541 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 162, C 127 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 162, C 173 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 185, C 357 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 185, C 449 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 173 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 196, C 230 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 139 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 207, C 162 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 173 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 219, C 920 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 24, C 21 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 242, C 196 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 346, C 748 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 369, C 300 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 403, C 380 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 483, C 380 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 495, C 506 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 518, C 1024 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 541, C 553 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 553, C 668 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 579, C 577 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 599, C 449 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 62, C 59 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 6319, C 6251 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 633, C 610 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 645, C 576 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 656, C 564 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 668, C 599 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 47 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 70, C 58 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 725, C 518 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 759, C 702 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 794, C 587 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 854, C 847 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 886, C 920 ornek; ortak ornekler ayni)
+       1  cikis 1: step: otomatik ufuk gecici (MATLAB 93, C 81 ornek; ortak ornekler ayni)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 10)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 3), Freqs
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 4)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 4), Freqs
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 5)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 7)
+       1  cikis 2: prescale: C kendi olcekleme kurali, farkli: SL/SR (log2 farki en cok 7), Freqs
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 35, C 66 nokta, 35 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 45, C 85 nokta, 45 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 48, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 50, C 56 nokta, 49 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 51, C 41 nokta, 9 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 51, C 48 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 52, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 52, C 63 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  freqresp: otomatik frekans izgarasi gecici (MATLAB 81, C 80 nokta, 81 ortak; MATLAB izgarasinda yanit ayni)
+       1  lftdata of genss/uss models is not supported
+       1  margin: only margin(sys[, 'Focus', [fmin fmax]])
+       1  setgainK of genss/uss models is not supported
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 33, C 64 nokta, 33 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 43 nokta, 3 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 43 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 43, C 44 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 44 nokta, 44 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 45, C 85 nokta, 45 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 47, C 47 nokta, 11 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 48, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 49, C 49 nokta, 47 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 5, C 41 nokta, 2 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 50, C 50 nokta, 18 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 50, C 50 nokta, 19 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 50, C 56 nokta, 49 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 51, C 41 nokta, 9 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 51, C 48 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 50 nokta, 4 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 51 nokta, 16 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 52, C 63 nokta, 5 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 53 nokta, 20 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 53, C 53 nokta, 22 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 56, C 56 nokta, 23 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 65, C 64 nokta, 63 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 67, C 67 nokta, 65 ortak; MATLAB izgarasinda yanit ayni)
+       1  sigma: otomatik frekans izgarasi gecici (MATLAB 68, C 68 nokta, 37 ortak; MATLAB izgarasinda yanit ayni)
+       1  size: 1 cikis destekleniyor
+       1  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (PeakTime); diger alanlar ayni
 
 == 2. parfor testi
    460 cagri: seri sonucla bit duzeyinde ayni 460, ayni iterasyonda tekrar ayni 460, en buyuk bagil fark 0.00e+00, hata 0
@@ -156,26 +665,26 @@ toplam        186    169      0        5     12      0 |     13.03      2.72
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1824.7         35.8     51.0
-   ss(zpk)                    1083.5         41.5     26.1
-   zpk(ss 6)                  2350.4        146.1     16.1
-   tf(ss 6)                   3642.7        165.7     22.0
-   tf(zpk)                     950.2         28.9     32.8
-   feedback ss                1101.5         41.6     26.5
-   mtimes tf*ss               2951.0         42.9     68.8
-   plus zpk+zpk               6132.7         55.9    109.7
-   inv ss (disc.)                NaN         34.2      NaN
-   minreal ss                 2771.6         67.7     40.9
-   ss(improper tf)             871.4         32.5     26.8
-   freqresp 200 pt            1740.1        178.5      9.7
-   freqresp disc.             1393.7        112.6     12.4
-   connect + AP              18896.4         83.4    226.4
-   getValue genss             1054.2         36.8     28.6
-   setBlockValue               861.0         45.8     18.8
-   NominalValue uss           1733.9         37.2     46.7
-   mussv 4x4                 13071.7        246.2     53.1
-   loopsens 2x2              20060.6         86.8    231.2
-   diskmargin SISO            5527.5        242.2     22.8
-   diskmargin 2x2            57127.5        904.1     63.2
-   diskmargin(P,C) 2x2       96260.3       3998.8     24.1
-   robstab uss               58865.5        256.8    229.2
+   ss(tf 2x2)                 1789.3         35.9     49.8
+   ss(zpk)                     947.0         32.3     29.3
+   zpk(ss 6)                  2653.2        219.1     12.1
+   tf(ss 6)                   3870.7        144.2     26.8
+   tf(zpk)                    1018.5         28.4     35.8
+   feedback ss                 966.3         37.7     25.6
+   mtimes tf*ss               3251.8         38.5     84.4
+   plus zpk+zpk               5579.7         58.1     96.0
+   inv ss (disc.)                NaN         30.3      NaN
+   minreal ss                 2776.1         63.7     43.6
+   ss(improper tf)             857.4         27.9     30.7
+   freqresp 200 pt            1389.5        172.7      8.0
+   freqresp disc.             1540.8        118.9     13.0
+   connect + AP              20588.4         63.2    325.9
+   getValue genss             1089.7         36.5     29.9
+   setBlockValue               658.0         44.4     14.8
+   NominalValue uss           1812.8         40.8     44.4
+   mussv 4x4                  8684.3        237.8     36.5
+   loopsens 2x2              16026.4         82.1    195.3
+   diskmargin SISO            4895.0        231.4     21.2
+   diskmargin 2x2            51200.2        878.1     58.3
+   diskmargin(P,C) 2x2       98053.4       3470.6     28.3
+   robstab uss               68886.9        320.3    215.1
