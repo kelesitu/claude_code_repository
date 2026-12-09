@@ -451,6 +451,30 @@ static mxArray *write_dsys(const ctrl_dsys *d)
     return r;
 }
 
+/* the value of an LFT with the delay blocks kept (ctrl_lft_value_delay):
+ * ss data, with the field delay (tau: H = M, delay channels last) when it
+ * has delays */
+static mxArray *write_lft_dvalue(const ctrl_lft *g, ctrl_arena *ar)
+{
+    ctrl_lft v;
+    ctrl_dsys d;
+    ctrl_sys s;
+    ctrl_int q;
+    int st = ctrl_lft_value_delay(&v, g, ar);
+    if (st != CTRL_OK) fail(st, "getValue");
+    ctrl_sys_wrap_ss(&s, &v.M);
+    ctrl_dsys_wrap(&d, &s);
+    if (v.nocc > 0) {
+        d.ny = v.ny;
+        d.nu = v.nu;
+        d.nint = v.nocc;
+        d.tau = ctrl_arena_doubles(ar, v.nocc);
+        if (!d.tau) fail(CTRL_E_NOMEM, "getValue");
+        for (q = 0; q < v.nocc; ++q) d.tau[q] = v.blk[v.occ[q]].value[0];
+    }
+    return write_dsys(&d);
+}
+
 static mxArray *write_lft(const ctrl_lft *g, ctrl_arena *ar)
 {
     const char *f[] = {"cls", "M", "blk", "occ", "kind", "value"};
@@ -459,6 +483,10 @@ static mxArray *write_lft(const ctrl_lft *g, ctrl_arena *ar)
     ctrl_int b, q;
     ctrl_ss v;
     int st, k = ctrl_lft_class(g);
+    if (k == 0 && ctrl_lft_has_delay(g)) {
+        mxDestroyArray(r);
+        return write_lft_dvalue(g, ar);
+    }
     if (k == 0) {                       /* no blocks, no class floor: ss */
         st = ctrl_lft_value(&v, g, ar);
         if (st != CTRL_OK) fail(st, "getValue");
@@ -482,6 +510,10 @@ static mxArray *write_lft(const ctrl_lft *g, ctrl_arena *ar)
     mxSetField(r, 0, "blk", blk);
     mxSetField(r, 0, "occ", occ);
     mxSetField(r, 0, "kind", mxCreateDoubleScalar((double)g->kind));
+    if (ctrl_lft_has_delay(g)) {
+        mxSetField(r, 0, "value", write_lft_dvalue(g, ar));
+        return r;
+    }
     st = ctrl_lft_value(&v, g, ar);
     if (st != CTRL_OK) fail(st, "getValue");
     mxSetField(r, 0, "value", write_ss(&v));
@@ -1363,6 +1395,31 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
         *res = c;
         return CTRL_OK;
     }
+    if (!strcmp(op, "rsinterp")) {
+        /* rsinterp(d, w0, Ts) -> robstab's worst-case ultidyn value (ss
+         * data) with value d (ny-by-nu complex) at w0 */
+        ctrl_int ny, nu, k, n;
+        ctrl_cplx *d;
+        ctrl_ss F;
+        if (nargs < 3 || !mxIsDouble(args[0])) mexErrMsgIdAndTxt("ctrl:arg", "rsinterp: usage rsinterp(d, w0, Ts)");
+        ny = (ctrl_int)mxGetM(args[0]);
+        nu = (ctrl_int)mxGetN(args[0]);
+        n = ny * nu;
+        d = ctrl_arena_cplx(ar, n + 1);
+        if (!d) return CTRL_E_NOMEM;
+        for (k = 0; k < n; ++k) {
+            if (mxIsComplex(args[0])) {
+                d[k].re = mxGetComplexDoubles(args[0])[k].real;
+                d[k].im = mxGetComplexDoubles(args[0])[k].imag;
+            } else {
+                d[k].re = mxGetDoubles(args[0])[k];
+                d[k].im = 0.0;
+            }
+        }
+        TRY(ctrl_robstab_interp(&F, d, ny, nu, scalar(args[1]), scalar(args[2]), ar));
+        *res = write_ss(&F);
+        return CTRL_OK;
+    }
     if (!strcmp(op, "diskmwp")) {
         /* diskmwp(d, w0, sigma, Ts) -> WorstPerturbation (ss data) for
          * the disk perturbations d (complex n-vector) at w0 */
@@ -1892,13 +1949,8 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         st = ctrl_lft_connect(&out, nb, bl, (ctrl_int)scalar(args[1]), in_src, nout, out_src,
                               (int)scalar(args[4]), ar);
         if (st) return st;
-        if (ctrl_lft_class(&out) == 0) {      /* plain result: return ss */
-            ctrl_ss v;
-            TRY(ctrl_lft_value(&v, &out, ar));
-            *res = write_ss(&v);
-        } else {
-            *res = write_lft(&out, ar);
-        }
+        /* plain result: ss (with delays: the delay blocks' channels, H) */
+        *res = write_lft(&out, ar);
         return CTRL_OK;
     }
     if (nargs < 1) mexErrMsgIdAndTxt("ctrl:arg", "missing model argument");
@@ -1914,7 +1966,7 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
     if (!strcmp(op, "mussv") || !strcmp(op, "mussvextract") || !strcmp(op, "loopsens") ||
         !strcmp(op, "mupeak") ||
         !strcmp(op, "diskmargin") || !strcmp(op, "diskmargin_io") || !strcmp(op, "robstab") ||
-        !strcmp(op, "diskmwp"))
+        !strcmp(op, "diskmwp") || !strcmp(op, "rsinterp"))
         return run_robust(op, nargs, args, res, ar);
     if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "logm") || !strcmp(op, "pade")) {
         if (nargs < (!strcmp(op, "lqr") ? 6 : (op[0] == 'p' ? 2 : 1)))
@@ -1952,6 +2004,10 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         ctrl_lft g;
         ctrl_ss v;
         TRY(to_lft(&g, &a, ar));
+        if (ctrl_lft_has_delay(&g)) {
+            *res = write_lft_dvalue(&g, ar);
+            return CTRL_OK;
+        }
         TRY(ctrl_lft_value(&v, &g, ar));
         *res = write_ss(&v);
         return CTRL_OK;

@@ -40,10 +40,17 @@ end
 ins = cell(1, nb);
 outs = cell(1, nb);
 P = cell(1, nb);
+% with generalized blocks or analysis points the result is an LFT: the
+% delays of ss/tf/zpk blocks become delay blocks (ctrl_pack 'lft');
+% otherwise the field delay (dconnect)
+lf = numel(rest) == 3 || any(cellfun(@(x) any(strcmp(class(x), ...
+    {'genss', 'uss', 'tunableGain', 'AnalysisPoint', 'ultidyn'})), blocks));
 for k = 1:nb
     ins{k} = row(blocks{k}.InputName);
     outs{k} = row(blocks{k}.OutputName);
-    if any(strcmp(class(blocks{k}), {'ss', 'tf', 'zpk'}))
+    if lf && any(strcmp(class(blocks{k}), {'ss', 'tf', 'zpk'}))
+        [P{k}, reg] = ctrl_pack(blocks{k}, reg, 'lft');
+    elseif any(strcmp(class(blocks{k}), {'ss', 'tf', 'zpk'}))
         [P{k}, reg] = ctrl_pack(blocks{k}, reg, true);   % delays: field delay
     else
         [P{k}, reg] = ctrl_pack(blocks{k}, reg);

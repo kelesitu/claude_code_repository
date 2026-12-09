@@ -45,6 +45,17 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
+% genss/uss with time delays (delay blocks in the C LFT data, ctrl_pack):
+% the frequency and time functions work on the current value, a delayed ss
+vops = {'freqresp', 'evalfr', 'step', 'stepinfo', 'dcgain', 'sigma', 'norm', 'getPeakGain', ...
+    'bandwidth', 'getGainCrossover', 'margin', 'allmargin', 'pole', 'zero', 'tzero', 'damp', ...
+    'isstable', 'hasInternalDelay', 'totaldelay'};
+if ~isempty(a) && lft_dly(a{1}) && (any(strcmp(op, vops)) || ...
+        (any(strcmp(op, {'ss', 'tf', 'zpk'})) && numel(a) == 1 && ...
+        (isa(a{1}, 'genss') || strcmp(op, 'ss'))))
+    [p, reg] = ctrl_pack(a{1}, reg);
+    a{1} = ctrl_unpack(ctrl_mex('getValue', p), reg);
+end
 % time delays (ss/tf/zpk with InputDelay, OutputDelay, IODelay or
 % internal delays): delay algebra in C (ctrl_dsys_ops.c)
 dops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', ...
@@ -140,7 +151,7 @@ if strcmp(op, 'getDelayModel')
     info.out = {tau};
     return;
 end
-if any(strcmp(op, dops)) && any(cellfun(@has_dly, a))
+if any(strcmp(op, dops)) && any(cellfun(@has_dly, a)) && ~any(cellfun(@islftlike, a))
     [Rs, reg] = delay_op(op, a, reg);
     return;
 end
@@ -471,10 +482,11 @@ switch op
             error('ctrl:unsupported', 'getBlockValue: only getBlockValue(M[, names...])');
         end
         if numel(a) == 1
-            nm = reg.names([p.blk.id]);
-            vals = cell(1, numel(p.blk));
-            for i = 1:numel(p.blk)
-                vals{i} = block_ss(p.blk(i), p.M.Ts);
+            bl = p.blk([p.blk.type] ~= 5);      % not the time delays
+            nm = reg.names([bl.id]);
+            vals = cell(1, numel(bl));
+            for i = 1:numel(bl)
+                vals{i} = block_ss(bl(i), p.M.Ts);
             end
             Rs = struct('cls', 'fields', 'names', {nm}, 'vals', {vals});
         else
@@ -797,8 +809,11 @@ switch op
         if any(strcmp(class(a{1}), {'ss', 'tf', 'zpk'}))
             [p, reg] = ctrl_pack(a{1}, reg, true);
             Rs = ctrl_mex('hasdelay', p);
+        elseif any(strcmp(class(a{1}), {'genss', 'uss'}))
+            % delay blocks in the LFT data (ctrl_pack)
+            [p, reg] = ctrl_pack(a{1}, reg);
+            Rs = isfield(p, 'blk') && ~isempty(p.blk) && any([p.blk.type] == 5);
         else
-            ctrl_delays(a{1});      % delayed genss/uss: unsupported
             Rs = false;
         end
 
@@ -1304,10 +1319,10 @@ switch op
         if isstruct(p) && isfield(p, 'blk')
             bnd = ones(1, numel(p.blk));
             for i = 1:numel(p.blk)
-                ob = reg.objs{p.blk(i).id};
                 if p.blk(i).type ~= 3
-                    continue;             % tunable / analysis point: folded
+                    continue;             % tunable / analysis point: folded; delay
                 end
+                ob = reg.objs{p.blk(i).id};
                 if ~isa(ob, 'ultidyn')
                     error('ctrl:unsupported', 'robstab: only ultidyn uncertainty is supported');
                 end
@@ -1324,7 +1339,16 @@ switch op
         elseif isstruct(p) && isfield(p, 'cls') && any(strcmp(p.cls, {'tunableGain', 'AnalysisPoint', 'ultidyn'}))
             error('ctrl:unsupported', 'robstab: a lone control design block is not supported');
         end
-        c = ctrl_mex('robstab', p, bnd, band, wv, double(vary), sensp);
+        if isstruct(p) && isfield(p, 'blk') && ~isempty(p.blk) && any([p.blk.type] == 5)
+            % time delays: exact frequency response, mussv per frequency
+            if vary || sensp > 0
+                error('ctrl:unsupported', ['robstab: VaryFrequency and Sensitivity are not ' ...
+                    'supported for models with time delays']);
+            end
+            c = drobstab(p, bnd, band, wv);
+        else
+            c = ctrl_mex('robstab', p, bnd, band, wv, double(vary), sensp);
+        end
         Rs = struct('cls', 'fields', 'names', {{'LowerBound', 'UpperBound', 'CriticalFrequency'}}, ...
             'vals', {{c{1}, c{2}, c{3}}});
         wcu = struct('cls', 'fields', 'names', {names}, 'vals', {c{4}(uq)});
@@ -1868,8 +1892,26 @@ end
 
 function [P, reg] = pack_all(a, reg)
 P = cell(1, numel(a));
+lf = any(cellfun(@islftlike, a));
 for i = 1:numel(a)
-    [P{i}, reg] = ctrl_pack(a{i}, reg);
+    if lf && has_dly(a{i})
+        % delays of an ss/tf/zpk operand of an LFT operation: delay blocks
+        [P{i}, reg] = ctrl_pack(a{i}, reg, 'lft');
+    else
+        [P{i}, reg] = ctrl_pack(a{i}, reg);
+    end
+end
+end
+
+function t = lft_dly(x)
+% genss/uss with time delays
+t = false;
+if any(strcmp(class(x), {'genss', 'uss'}))
+    try
+        t = logical(hasdelay(x));
+    catch
+        t = false;
+    end
 end
 end
 
@@ -2850,9 +2892,12 @@ end
 function st = ddmstable(q, w)
 % closed-loop stability of feedback(L, I) with time delays: Nyquist count
 % of det(I + L(jw)) (open-loop poles: those of the zero-delay model;
-% input/output delays). Internal delays: assumed stable (not decided).
+% input/output delays). Internal delays: the closed loop's
+% characteristic roots (dlstable).
 st = true;
 if dint(q)
+    n = numel(q.delay.To);
+    st = dlstable(ctrl_mex('dfeedback', q, eye(n), -1));
     return;
 end
 p0 = ctrl_mex('nodelay', q);
@@ -2876,6 +2921,226 @@ end
 D1 = sum(angle(g(2:end) ./ g(1:end-1)));
 Z = P - (2 * D1 - m * pi) / (2 * pi);
 st = abs(Z) < 0.25;
+end
+
+function c = drobstab(p, bnd, band, wv)
+% robstab of genss/uss data p with delay blocks (continuous): the cell of
+% ctrl_mex('robstab') (bounds, wcu, Frequency, Bounds, worst
+% perturbations, [], nominal stability). The uncertain channels' response
+% M(jw) (tunable and analysis-point blocks at their value, delays exact)
+% scaled by the ultidyn bounds; mu bounds by mussv on dmargins' grid, the
+% largest peaks refined by golden-section search. Margin = 1/peak of the
+% upper bound (LowerBound) and 1/lower bound there (UpperBound). Nominal
+% stability: Nyquist count with the internal delays (dstable).
+if p.M.Ts ~= 0
+    error('ctrl:unsupported', 'robstab: discrete-time models with time delays are not supported');
+end
+nb = numel(p.blk);
+types = [p.blk(p.occ).type];
+U = find(types == 3);
+q = ctrl_mex('getValue', p);
+if ~isfield(q, 'delay')
+    q.delay = struct('Ti', [], 'To', [], 'Tio', [], 'tau', zeros(0, 1));
+end
+[ny0, nu0] = ctrl_dims(q);
+if isempty(q.delay.Ti), q.delay.Ti = zeros(nu0, 1); end
+if isempty(q.delay.To), q.delay.To = zeros(ny0, 1); end
+blk = zeros(numel(U), 2);
+for k = 1:numel(U)
+    b = p.blk(p.occ(U(k)));
+    blk(k, :) = [b.ny, b.nu];
+end
+wz = cell(1, nb);
+for i = 1:nb
+    wz{i} = ctrl_mex('rsinterp', zeros(p.blk(i).ny, p.blk(i).nu), 0, 0);
+end
+Mf = @(w) drsM(p, bnd, w);
+if ~isempty(wv)
+    % frequency by frequency (robstab(usys, w))
+    nf = numel(wv);
+    lbw = Inf(nf, 1);
+    ubw = Inf(nf, 1);
+    W = repmat(wz, nf, 1);
+    for k = 1:nf
+        [lbw(k), ubw(k), W(k, :)] = drspoint(p, bnd, blk, U, Mf, wv(k), wz);
+    end
+    [UB, kc] = min(ubw);
+    LB = min(lbw);
+    cf = NaN;
+    wcu = wz;
+    if isfinite(UB)
+        cf = wv(kc);
+        wcu = W(kc, :);
+    end
+    c = {LB, UB, cf, wcu, wv(:), [lbw, ubw], W, [], dlstable(q)};
+    return;
+end
+if ~dlstable(q)
+    c = {0, 0, NaN, wz, NaN, [0 0], wz, [], false};
+    return;
+end
+w = ddmgrid(q);
+if ~isempty(band)
+    w = unique([band(1), w(w >= band(1) & w <= band(2)), band(2)]);
+end
+mu = @(x) ddmmu(Mf(x), blk);
+f = @(x) mu(min(max(x, w(1)), w(end)));
+[pk, wk] = ddmpeak(f, w, mu(w));
+[LB, UB, wcu] = drspoint(p, bnd, blk, U, Mf, wk, wz);
+if pk > 0 && isfinite(pk)
+    LB = 1 / pk;
+end
+cf = wk;
+if ~isfinite(UB)
+    cf = NaN;
+end
+c = {LB, UB, cf, wcu, cf, [LB, UB], wcu, [], true};
+end
+
+function [lb, ub, wcu] = drspoint(p, bnd, blk, U, Mf, w0, wz)
+% margins at w0 (1/mu upper, 1/mu lower) and the worst-case blocks there
+wcu = wz;
+c1 = ctrl_mex('mussv', Mf(w0), blk);
+mub = c1{1}(1, 1, 1);
+mlb = c1{1}(1, 2, 1);
+lb = 1 / mub;
+ub = 1 / mlb;
+if ~(mlb > 0)
+    lb = Inf;
+    ub = Inf;
+    return;
+end
+v = ctrl_mex('mussvextract', blk, c1{1}, c1{2}, c1{3}, c1{4});
+VD = v{1};
+r = 0;
+cc = 0;
+for k = 1:numel(U)
+    i = p.occ(U(k));
+    b = p.blk(i);
+    d = VD(r + (1:b.ny), cc + (1:b.nu)) * bnd(i);
+    wcu{i} = ctrl_mex('rsinterp', d, w0, 0);
+    r = r + b.ny;
+    cc = cc + b.nu;
+end
+end
+
+function MU = drsM(p, bnd, w)
+% uncertain-channel response (z_U <- w_U) of LFT data p at w: tunable /
+% analysis-point blocks at value - offset, delay blocks e^{-j w tau},
+% ultidyn columns scaled by their bounds
+P = ctrl_mex('freqresp', p.M, w(:).');
+nocc = numel(p.occ);
+[pp, mm] = size(p.M.D);
+NW = 0;
+NZ = 0;
+for q = 1:nocc
+    NW = NW + p.blk(p.occ(q)).ny;
+    NZ = NZ + p.blk(p.occ(q)).nu;
+end
+nu = mm - NW;
+ny = pp - NZ;
+cw = nu;
+cz = ny;
+wU = [];
+zU = [];
+wR = [];
+zR = [];
+sc = [];
+th = {};
+for q = 1:nocc
+    i = p.occ(q);
+    b = p.blk(i);
+    wi = cw + (1:b.ny);
+    zi = cz + (1:b.nu);
+    cw = cw + b.ny;
+    cz = cz + b.nu;
+    if b.type == 3
+        wU = [wU, wi]; %#ok<AGROW>
+        zU = [zU, zi]; %#ok<AGROW>
+        sc = [sc, repmat(bnd(i), 1, b.ny)]; %#ok<AGROW>
+    else
+        wR = [wR, wi]; %#ok<AGROW>
+        zR = [zR, zi]; %#ok<AGROW>
+        th{end + 1} = b; %#ok<AGROW>
+    end
+end
+N = numel(w);
+MU = zeros(numel(zU), numel(wU), N);
+for k = 1:N
+    Pk = P(:, :, k);
+    T = zeros(numel(wR), numel(zR));
+    r = 0;
+    cc = 0;
+    for j = 1:numel(th)
+        b = th{j};
+        if b.type == 5
+            v = exp(-1i * w(k) * b.value);
+        else
+            v = b.value;
+            if ~isempty(b.offset)
+                v = v - b.offset;
+            end
+        end
+        T(r + (1:b.ny), cc + (1:b.nu)) = v;
+        r = r + b.ny;
+        cc = cc + b.nu;
+    end
+    A = Pk(zU, wU);
+    if ~isempty(wR)
+        A = A + Pk(zU, wR) * T * ((eye(numel(zR)) - Pk(zR, wR) * T) \ Pk(zR, wU));
+    end
+    MU(:, :, k) = A * diag(sc);
+end
+end
+
+function st = dlstable(q)
+% stability of a continuous delayed ss q (H and internal delays tau;
+% input/output delays do not matter). The characteristic function
+% chi(s) = det(sI - A) det(I - Theta(s) H22(s)), Theta = diag(e^{-s tau}),
+% has P + W zeros with Re s > e, P the eigenvalues of A there and W the
+% clockwise winding of det(I - Theta H22) along Re s = e (twice that on
+% the upper half, the response being conjugate symmetric). e = 1e-7 of
+% the pole scale (eigenvalues of A on the imaginary axis stay left of
+% the contour; roots in 0 < Re s <= e are taken as stable). Assumes
+% ||D22|| < 1 (retarded type, no neutral chains).
+p0 = rmfield(q, 'delay');        % H (delay channels last)
+nt = numel(q.delay.tau);
+pl = ctrl_mex('pole', p0);
+sc = max([abs(pl(isfinite(pl))); 1]);
+e = 1e-7 * sc;
+if nt == 0
+    st = ~any(real(pl) >= -1e-10 * sc);
+    return;
+end
+[pp, mm] = size(p0.D);
+H22 = p0;
+H22.B = p0.B(:, mm - nt + 1:end);
+H22.C = p0.C(pp - nt + 1:end, :);
+H22.D = p0.D(pp - nt + 1:end, mm - nt + 1:end);
+if norm(H22.D) >= 1
+    error('ctrl:unsupported', 'neutral time-delay systems (||D22|| >= 1) are not supported');
+end
+P = nnz(real(pl) > e);
+% H22 on Re s = e: the model with A - e E
+if isempty(H22.E)
+    H22.A = H22.A - e * eye(size(H22.A));
+else
+    H22.A = H22.A - e * H22.E;
+end
+tau = q.delay.tau(:);
+T = max(sum(tau), eps);
+W = max([1e3, 1e3 * sc, 400 * pi / T]);
+ww = unique([0, logspace(log10(e) - 3, log10(W), 20000), 0:pi / (32 * T):W]);
+H = ctrl_mex('freqresp', H22, ww);
+g = zeros(1, numel(ww));
+for i = 1:numel(ww)
+    g(i) = det(eye(nt) - diag(exp(-(e + 1i * ww(i)) * tau)) * H(:, :, i));
+end
+if ~all(isfinite(g)) || any(abs(g) < 1e-13)
+    error('ctrl:unsupported', 'characteristic roots on the stability boundary');
+end
+Wn = -2 * sum(angle(g(2:end) ./ g(1:end-1))) / (2 * pi);
+st = round(P + Wn) == 0;
 end
 
 function S = ddmfill(alpha, ub, wk, sg, r20, d, io)

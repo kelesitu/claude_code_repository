@@ -1130,6 +1130,7 @@ static int rs_init(rsys *r, const ctrl_lft *g, const double *bound, const double
 {
     ctrl_int q, b, i, j, k, NW, NZ, nu = g->nu, ny = g->ny, wo, *cnt;
     double *blk, *sc;
+    if (ctrl_lft_has_delay(g)) return CTRL_E_DELAY;   /* rational M only */
     CTRL_TRY(ctrl_lft_fold_known(&r->u, g, ar));
     r->orig = ctrl_arena_ints(ar, r->u.nblk + 1);
     cnt = ctrl_arena_ints(ar, r->u.nblk + 1);
@@ -1216,6 +1217,22 @@ static int rs_wcu(ctrl_ss *wcu, const ctrl_lft *u, const ctrl_int *orig, const c
         ofs += n;
     }
     return CTRL_OK;
+}
+
+int ctrl_robstab_interp(ctrl_ss *out, const ctrl_cplx *d, ctrl_int ny, ctrl_int nu, double w0,
+                        double Ts, ctrl_arena *ar)
+{
+    ctrl_lft u;
+    ctrl_block b;
+    ctrl_int occ = 0, orig = 0;
+    double v = 0.0;
+    /* one block through rs_wcu (frequency folding of discrete models) */
+    b.type = CTRL_BLK_ULTIDYN; b.id = 0; b.ny = ny; b.nu = nu; b.value = &v; b.offset = NULL;
+    memset(&u, 0, sizeof u);
+    u.M.Ts = Ts;
+    u.nblk = 1; u.blk = &b;
+    u.nocc = 1; u.occ = &occ;
+    return rs_wcu(out, &u, &orig, d, w0, ar);
 }
 
 /* wcu[b] = static zero of block b's size (no destabilizing value) */

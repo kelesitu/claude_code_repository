@@ -32,7 +32,12 @@ typedef enum {
     CTRL_BLK_GAIN = 1,      /* tunableGain   */
     CTRL_BLK_AP = 2,        /* AnalysisPoint */
     CTRL_BLK_ULTIDYN = 3,   /* ultidyn       */
-    CTRL_BLK_REALP = 4      /* realp         */
+    CTRL_BLK_REALP = 4,     /* realp         */
+    CTRL_BLK_DELAY = 5      /* time delay e^{-s tau} (z^{-tau}): 1x1, value =
+                               tau; a fixed part of the model (genss/uss with
+                               time delays), never tunable or uncertain;
+                               delay blocks are the same block when their
+                               values are equal (the id is not used)        */
 } ctrl_blktype;
 
 typedef struct {
@@ -78,6 +83,13 @@ int ctrl_lft_has_uncertain(const ctrl_lft *g);
 
 /* getValue / NominalValue: close all channels with the block values */
 int ctrl_lft_value(ctrl_ss *out, const ctrl_lft *g, ctrl_arena *ar);
+/* any delay block */
+int ctrl_lft_has_delay(const ctrl_lft *g);
+/* value with the delay blocks kept: every other block folded in at its
+ * value (ultidyn 0); out has only delay blocks, kind 0 (with no delay
+ * blocks out->M is the value). ctrl_lft_value returns CTRL_E_DELAY for a
+ * model with delay blocks. */
+int ctrl_lft_value_delay(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar);
 /* the uncertain part of g: every tunable and analysis-point block closed
  * at its current value (MATLAB robstab and wcgain fold them into the known
  * part); the ultidyn blocks stay, in their order. Without tunable blocks

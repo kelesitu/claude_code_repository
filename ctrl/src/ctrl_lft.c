@@ -30,8 +30,24 @@ int ctrl_lft_has_tunable(const ctrl_lft *g)
 {
     ctrl_int b;
     for (b = 0; b < g->nblk; ++b)
-        if (g->blk[b].type != CTRL_BLK_ULTIDYN) return 1;
+        if (g->blk[b].type != CTRL_BLK_ULTIDYN && g->blk[b].type != CTRL_BLK_DELAY) return 1;
     return 0;
+}
+
+int ctrl_lft_has_delay(const ctrl_lft *g)
+{
+    ctrl_int b;
+    for (b = 0; b < g->nblk; ++b)
+        if (g->blk[b].type == CTRL_BLK_DELAY) return 1;
+    return 0;
+}
+
+/* the same block: equal ids; delay blocks: equal delays */
+static int same_block(const ctrl_block *a, const ctrl_block *b)
+{
+    if (a->type == CTRL_BLK_DELAY || b->type == CTRL_BLK_DELAY)
+        return a->type == b->type && a->value[0] == b->value[0];
+    return a->id == b->id;
 }
 
 int ctrl_lft_has_uncertain(const ctrl_lft *g)
@@ -121,7 +137,7 @@ static int merge_blocks(ctrl_lft *out, ctrl_int n, const ctrl_lft *items, ctrl_a
         for (q = 0; q < items[b].nocc; ++q) {
             const ctrl_block *src = &items[b].blk[items[b].occ[q]];
             for (k = 0; k < out->nblk; ++k)
-                if (out->blk[k].id == src->id) break;
+                if (same_block(&out->blk[k], src)) break;
             if (k == out->nblk) {
                 CTRL_TRY(copy_block(&out->blk[k], src, ar));
                 ++out->nblk;
@@ -267,7 +283,7 @@ int ctrl_lft_from_H(ctrl_lft *out, const ctrl_ss *H, ctrl_int nocc, const ctrl_b
     out->nblk = 0; out->nocc = 0;
     for (q = 0; q < nocc; ++q) {
         const ctrl_block *src = &occ_blocks[q];
-        for (k = 0; k < out->nblk; ++k) if (out->blk[k].id == src->id) break;
+        for (k = 0; k < out->nblk; ++k) if (same_block(&out->blk[k], src)) break;
         if (k == out->nblk) {
             ctrl_block b = *src;
             CTRL_TRY(copy_block(&out->blk[k], &b, ar));
@@ -296,6 +312,7 @@ int ctrl_lft_value(ctrl_ss *out, const ctrl_lft *g, ctrl_arena *ar)
     size_t mark;
     int st;
     if (g->nocc == 0) return ctrl_ss_copy(out, &g->M, ar);
+    if (ctrl_lft_has_delay(g)) return CTRL_E_DELAY;
     /* allocate the result first, then build Delta in scratch */
     CTRL_TRY(ctrl_ss_alloc_e(out, g->M.nx, g->ny, g->nu, g->M.Ts, g->M.E != NULL, ar));
     mark = ctrl_arena_mark(ar);
@@ -327,16 +344,23 @@ int ctrl_lft_value(ctrl_ss *out, const ctrl_lft *g, ctrl_arena *ar)
     return st;
 }
 
-int ctrl_lft_fold_known(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar)
+/* fold the blocks b with folded(b) into M at their values (ultidyn: 0);
+ * the others are kept in their order */
+static int folded(const ctrl_block *b, int all)
+{
+    if (b->type == CTRL_BLK_DELAY) return 0;
+    return all || b->type != CTRL_BLK_ULTIDYN;
+}
+
+static int lft_fold(ctrl_lft *out, const ctrl_lft *g, int all, ctrl_arena *ar)
 {
     ctrl_int NW = ctrl_lft_nw(g), NZ = ctrl_lft_nz(g), q, i, j, nr = 0, nc = 0, nwk = 0, nzk = 0;
     ctrl_int *rows, *cols, *map, nbu = 0, nocu = 0, ro, co, pass;
     ctrl_ss Mp, Dk;
     size_t mark;
     int st;
-    if (!ctrl_lft_has_tunable(g)) { *out = *g; return CTRL_OK; }
     for (q = 0; q < g->nocc; ++q)
-        if (g->blk[g->occ[q]].type != CTRL_BLK_ULTIDYN) {
+        if (folded(&g->blk[g->occ[q]], all)) {
             nwk += g->blk[g->occ[q]].ny;
             nzk += g->blk[g->occ[q]].nu;
         }
@@ -347,7 +371,7 @@ int ctrl_lft_fold_known(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar)
     if (!out->blk || !out->occ || !map) return CTRL_E_NOMEM;
     for (i = 0; i < g->nblk; ++i) {
         map[i] = -1;
-        if (g->blk[i].type == CTRL_BLK_ULTIDYN) {
+        if (!folded(&g->blk[i], all)) {
             CTRL_TRY(copy_block(&out->blk[nbu], &g->blk[i], ar));
             map[i] = nbu++;
         }
@@ -366,7 +390,7 @@ int ctrl_lft_fold_known(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar)
         co = g->nu;
         for (q = 0; q < g->nocc; ++q) {
             const ctrl_block *b = &g->blk[g->occ[q]];
-            int known = b->type != CTRL_BLK_ULTIDYN;
+            int known = folded(b, all);
             if (known == pass) {
                 for (i = 0; i < b->nu; ++i) rows[nr++] = ro + i;
                 for (j = 0; j < b->ny; ++j) cols[nc++] = co + j;
@@ -381,10 +405,10 @@ int ctrl_lft_fold_known(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar)
     ro = co = 0;
     for (q = 0; q < g->nocc; ++q) {
         const ctrl_block *b = &g->blk[g->occ[q]];
-        if (b->type == CTRL_BLK_ULTIDYN) continue;
+        if (!folded(b, all)) continue;
         for (j = 0; j < b->nu; ++j)
             for (i = 0; i < b->ny; ++i) {
-                double v = b->value[i + j * b->ny];
+                double v = b->type == CTRL_BLK_ULTIDYN ? 0.0 : b->value[i + j * b->ny];
                 if (b->offset) v -= b->offset[i + j * b->ny];
                 Dk.D[(ro + i) + (co + j) * nwk] = v;
             }
@@ -398,9 +422,28 @@ int ctrl_lft_fold_known(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar)
     out->nu = g->nu;
     out->nblk = nbu;
     out->nocc = nocu;
-    out->kind = CTRL_LFT_USS;
+    out->kind = all ? 0 : CTRL_LFT_USS;
     return CTRL_OK;
 }
+
+int ctrl_lft_fold_known(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar)
+{
+    if (!ctrl_lft_has_tunable(g)) { *out = *g; return CTRL_OK; }
+    return lft_fold(out, g, 0, ar);
+}
+
+int ctrl_lft_value_delay(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar)
+{
+    if (!ctrl_lft_has_delay(g)) {
+        CTRL_TRY(ctrl_lft_value(&out->M, g, ar));
+        out->ny = g->ny; out->nu = g->nu;
+        out->nblk = 0; out->blk = NULL; out->nocc = 0; out->occ = NULL;
+        out->kind = 0;
+        return CTRL_OK;
+    }
+    return lft_fold(out, g, 1, ar);
+}
+
 
 int ctrl_lft_set_value(ctrl_lft *out, const ctrl_lft *g, ctrl_int id, ctrl_int vny, ctrl_int vnu,
                        const double *value, ctrl_arena *ar)

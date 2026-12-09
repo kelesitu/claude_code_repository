@@ -276,7 +276,11 @@ st = 'pass';
 det = '';
 inf = '';
 sys = args{1};
-internal = isa(sys, 'ss') && ~isempty(sys.InternalDelay);
+v = sys;
+if isa(sys, 'genss') || isa(sys, 'uss')
+    v = ss(getValue(sys));      % genss/uss: the value's delays
+end
+internal = isa(v, 'ss') && ~isempty(v.InternalDelay);
 tol = 1e-8;
 if internal
     tol = 1e-3;
@@ -1197,7 +1201,19 @@ if nout >= 2
         end
     end
     wc = c.CriticalFrequency;
-    if isfinite(wc) && isfinite(c.UpperBound)
+    if isfinite(wc) && isfinite(c.UpperBound) && hasdelay(usys) && usys.Ts == 0
+        % time delays (pole() ignores them): a characteristic root at jwc
+        % makes the response grow like 1/|w - wc| there
+        Hd = usubs(usys, w);
+        dw = max(wc, 1) * [1e-4, 1e-6];
+        g1 = norm(freqresp(Hd, wc + dw(1)));
+        g2 = norm(freqresp(Hd, wc + dw(2)));
+        if ~(g2 > 30 * g1)
+            det = sprintf('wcu ile kritik noktada karakteristik kok yok (|H| %.3g -> %.3g)', g1, g2);
+            return;
+        end
+        inf = sprintf('%s, wcu: |H| %.3g -> %.3g (jw kok)', inf, g1, g2);
+    elseif isfinite(wc) && isfinite(c.UpperBound)
         p = pole(usubs(usys, w));
         if usys.Ts == 0
             z0 = 1i * wc;

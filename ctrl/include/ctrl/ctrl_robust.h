@@ -177,6 +177,11 @@ int ctrl_diskmargin_io_ex(ctrl_diskm *mmio, ctrl_cplx *dio, const ctrl_ss *P, co
  * pole at jw0 (e^(j w0 Ts)). */
 int ctrl_diskm_wp(ctrl_ss *F, const ctrl_cplx *d, ctrl_int n, double w0, double sigma,
                   double Ts, ctrl_arena *ar);
+/* robstab's worst-case value of one ultidyn block: Delta(s) with
+ * Delta(jw0) = d (ny-by-nu complex, column-major; its largest singular
+ * triple) and ||Delta||_inf = ||d||; zero when d = 0 */
+int ctrl_robstab_interp(ctrl_ss *out, const ctrl_cplx *d, ctrl_int ny, ctrl_int nu, double w0,
+                        double Ts, ctrl_arena *ar);
 /* R2020a GainMargin: gmin = (1 - a alpha) / (1 + b alpha), negative when
  * the loop tolerates a sign change (ctrl_diskm_fill keeps R2019b's
  * max(gmin, 0)) */

@@ -24,7 +24,22 @@ function [s, reg] = ctrl_pack(x, reg, dly)
 if nargin < 2 || isempty(reg)
     reg = ctrl_reg();
 end
-if nargin >= 3 && dly && any(strcmp(class(x), {'ss', 'tf', 'zpk'})) && ismatrix(x)
+if nargin >= 3 && ischar(dly) && strcmp(dly, 'lft') && any(strcmp(class(x), {'ss', 'tf', 'zpk'})) && ...
+        ismatrix(x)
+    [p, reg] = ctrl_pack(x, reg, true);
+    if ~isfield(p, 'delay')
+        s = p;
+        return;
+    end
+    % operand of an LFT operation: LFT data without blocks (kind 0) whose
+    % delays are delay blocks (ctrl_lft.h, CTRL_BLK_DELAY); the realization
+    % is that of the C conversion with delays
+    q = ctrl_mex('dconvert', p, 'ss');
+    [M, tau] = delay_channels(q, q.delay);
+    s = struct('cls', 'genss', 'M', M, 'blk', {delay_blocks(tau)}, 'occ', 1:numel(tau), 'kind', 0);
+    return;
+end
+if nargin >= 3 && ~ischar(dly) && dly && any(strcmp(class(x), {'ss', 'tf', 'zpk'})) && ismatrix(x)
     [x0, d] = ctrl_delays(x);
     [s, reg] = ctrl_pack(x0, reg);
     if any(d.Ti) || any(d.To) || any(d.Tio(:)) || ~isempty(d.tau)
@@ -42,7 +57,7 @@ end
 if ~ismatrix(x) || numel(size(x)) > 2
     error('ctrl:unsupported', 'model arrays are not supported');
 end
-if has_delay(x)
+if has_delay(x) && ~any(strcmp(class(x), {'genss', 'uss'}))
     % the C data have no delays: ignoring them would give wrong results
     error('ctrl:unsupported', ['this operation does not yet support models with ' ...
         'time delays: approximate them first with ctrl_call(''pade'', sys, N) ' ...
@@ -120,8 +135,18 @@ function [s, reg] = pack_lft(x, reg)
 if ~isa(H, 'ss')
     H = ss(H);
 end
-M = struct('cls', 'ss', 'A', full(H.A), 'B', full(H.B), 'C', full(H.C), 'D', full(H.D), ...
-    'E', full(H.E), 'Ts', x.Ts);
+tau = zeros(0, 1);
+if has_delay(H)
+    % time delays of H (I/O and internal) become delay blocks after the
+    % blocks of the model
+    [H0, d] = ctrl_delays(H);
+    q = struct('cls', 'ss', 'A', full(H0.A), 'B', full(H0.B), 'C', full(H0.C), 'D', full(H0.D), ...
+        'E', full(H0.E), 'Ts', x.Ts);
+    [M, tau] = delay_channels(q, d);
+else
+    M = struct('cls', 'ss', 'A', full(H.A), 'B', full(H.B), 'C', full(H.C), 'D', full(H.D), ...
+        'E', full(H.E), 'Ts', x.Ts);
+end
 blk = struct('type', {}, 'id', {}, 'ny', {}, 'nu', {}, 'value', {}, 'offset', {});
 occ = zeros(1, numel(B));
 for q = 1:numel(B)
@@ -147,7 +172,66 @@ if isa(x, 'uss')
 else
     kind = 2;
 end
+if ~isempty(tau)
+    nb = numel(blk);
+    if nb == 0
+        blk = delay_blocks(tau);
+    else
+        blk = [blk, delay_blocks(tau)];
+    end
+    occ = [occ, nb + (1:numel(tau))];
+end
 s = struct('cls', class(x), 'M', M, 'blk', {blk}, 'occ', occ, 'kind', kind);
+end
+
+function blk = delay_blocks(tau)
+% one delay block per delay (ctrl_lft.h: type 5, value tau, id unused)
+blk = struct('type', {}, 'id', {}, 'ny', {}, 'nu', {}, 'value', {}, 'offset', {});
+for k = 1:numel(tau)
+    blk(k) = struct('type', 5, 'id', 0, 'ny', 1, 'nu', 1, 'value', tau(k), 'offset', []);
+end
+end
+
+function [M, tau] = delay_channels(q, d)
+% ss data q with delays d (ctrl_delays: q is H with the internal delay
+% channels last when d.tau is not empty) -> M with every delay as a
+% channel pair: inputs [v; w_tau; w_in; w_out], outputs [r; z_tau; z_in;
+% z_out] (v, r: the I/O of q; z_in = the delayed inputs, w_out = the
+% delayed outputs), tau = [d.tau; Ti(in); To(out)]
+nt = numel(d.tau);
+ni = size(q.D, 2) - nt;
+no = size(q.D, 1) - nt;
+Ti = zeros(ni, 1);
+To = zeros(no, 1);
+if ~isempty(d.Ti), Ti = d.Ti(:); end
+if ~isempty(d.To), To = d.To(:); end
+I = find(Ti ~= 0);
+O = find(To ~= 0);
+Kv = diag(double(Ti == 0));
+Mo = diag(double(To == 0));
+Ei = eye(ni);
+PI = Ei(:, I);
+Eo = eye(no);
+PO = Eo(:, O);
+nx = size(q.A, 1);
+Bv = q.B(:, 1:ni);
+Bt = q.B(:, ni + 1:end);
+Cr = q.C(1:no, :);
+Ct = q.C(no + 1:end, :);
+Drv = q.D(1:no, 1:ni);
+Drt = q.D(1:no, ni + 1:end);
+Dtv = q.D(no + 1:end, 1:ni);
+Dtt = q.D(no + 1:end, ni + 1:end);
+nI = numel(I);
+nO = numel(O);
+B = [Bv * Kv, Bt, Bv * PI, zeros(nx, nO)];
+C = [Mo * Cr; Ct; zeros(nI, nx); PO' * Cr];
+D = [Mo * Drv * Kv, Mo * Drt, Mo * Drv * PI, PO; ...
+    Dtv * Kv, Dtt, Dtv * PI, zeros(nt, nO); ...
+    PI', zeros(nI, nt + nI + nO); ...
+    PO' * Drv * Kv, PO' * Drt, PO' * Drv * PI, zeros(nO, nO)];
+M = struct('cls', 'ss', 'A', q.A, 'B', B, 'C', C, 'D', D, 'E', q.E, 'Ts', q.Ts);
+tau = [d.tau(:); Ti(I); To(O)];
 end
 
 function [t, val, folded] = block_info(b)
