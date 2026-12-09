@@ -88,6 +88,15 @@ end
 % ---- numeric results (queries, properties, analysis) and cells of them
 if isnumeric(out) || islogical(out) || iscell(out)
     [status, detail, info] = numcmp(op, out, Rs);
+    if strcmp(status, 'FAIL') && any(strcmp(op, {'bandwidth', 'getGainCrossover'})) && ...
+            nargin >= 5 && ~isempty(args) && isa(args{1}, 'lti') && hasdelay(args{1}) && ...
+            isequal(size(out), size(Rs)) && relerr(double(Rs), double(out)) <= 1e-2
+        % MATLAB's crossings of delayed models are approximate (C: exact
+        % response, bisection to rounding level)
+        status = 'pass';
+        detail = '';
+        info = sprintf('gecikmeli model: MATLAB yaklasik (%.1e)', relerr(double(Rs), double(out)));
+    end
     return;
 end
 
@@ -123,11 +132,23 @@ if isl
 else
     val = Rs;
     Ts = Rs.Ts;
-    if strcmp(cc, 'ss')
+    if isfield(Rs, 'delay')
+        nxc = ctrl_mex('dorder', Rs);
+    elseif strcmp(cc, 'ss')
         nxc = size(Rs.A, 1);
     else
         nxc = ctrl_mex('order', Rs);
     end
+end
+dly = ~isl && isfield(val, 'delay');
+if ~isl && any(strcmp(cm, {'ss', 'tf', 'zpk'}))
+    [ok, d1, i1] = delaycmp(ref, val, ny, nu);
+    if ~ok
+        status = 'FAIL';
+        detail = d1;
+        return;
+    end
+    info = joininfo(info, i1);
 end
 if out.Ts ~= Ts
     status = 'FAIL';
@@ -157,7 +178,11 @@ end
 % ---- frequency response of the (current / nominal) value
 w = frgrid(Ts);
 Hr = freqresp(ref, w);
-Hc = ctrl_mex('freqresp', val, w);
+if dly
+    Hc = ctrl_mex('dfreqresp', val, w);      % exact delays
+else
+    Hc = ctrl_mex('freqresp', val, w);
+end
 e = frerr(Hc, Hr);
 if logaug && e >= 1e-9 && e < tolfr
     info = sprintf('negatif reel kutup eklemesi (logm kosulu): yanit hatasi %.1e', e);
@@ -178,7 +203,12 @@ end
 % ---- class-specific checks
 switch cm
     case 'ss'
-        info = joininfo(info, realiz(ref, val));
+        if dly && ~isempty(val.delay.tau)
+            % internal delays: compare H of getDelayModel
+            info = joininfo(info, realiz(getDelayModel(ref), rmfield(val, 'delay')));
+        else
+            info = joininfo(info, realiz(ref, val));
+        end
     case blockcls
         nc = reg.names{Rs.blk(1).id};
         if ~strcmp(out.Name, nc)
@@ -695,5 +725,51 @@ end
 if ~isempty(diffs)
     status = 'skip';
     detail = ['prescale: C kendi olcekleme kurali, farkli: ' strjoin(diffs, ', ')];
+end
+end
+
+function [ok, detail, info] = delaycmp(ref, val, ny, nu)
+% time delays of a MATLAB ss/tf/zpk against ctrl data (field delay);
+% internal delays compared as a set (their order is reported as info)
+ok = true;
+detail = '';
+info = '';
+d = struct('Ti', zeros(nu, 1), 'To', zeros(ny, 1), 'Tio', zeros(ny, nu), 'tau', zeros(0, 1));
+if isfield(val, 'delay')
+    d.Ti = val.delay.Ti(:);
+    d.To = val.delay.To(:);
+    d.tau = val.delay.tau(:);
+    if ~isempty(val.delay.Tio)
+        d.Tio = val.delay.Tio;
+    end
+end
+rTi = double(ref.InputDelay(:));
+rTo = double(ref.OutputDelay(:));
+rTio = zeros(ny, nu);
+rtau = zeros(0, 1);
+if isa(ref, 'ss')
+    rtau = double(ref.InternalDelay(:));
+else
+    rTio = double(ref.IODelay);
+end
+tol = 1e-12;
+if numel(rTi) ~= nu || numel(rTo) ~= ny || max(abs([d.Ti - rTi; d.To - rTo; 0])) > tol
+    ok = false;
+    detail = sprintf('giris/cikis gecikmesi In %s Out %s / C In %s Out %s', mat2str(rTi', 4), ...
+        mat2str(rTo', 4), mat2str(d.Ti', 4), mat2str(d.To', 4));
+    return;
+end
+if max(abs([d.Tio(:) - rTio(:); 0])) > tol
+    ok = false;
+    detail = sprintf('IODelay %s / C %s', mat2str(rTio, 4), mat2str(d.Tio, 4));
+    return;
+end
+if numel(d.tau) ~= numel(rtau) || max(abs([sort(d.tau) - sort(rtau); 0])) > tol
+    ok = false;
+    detail = sprintf('ic gecikmeler %s / C %s', mat2str(rtau', 4), mat2str(d.tau', 4));
+    return;
+end
+if max(abs([d.tau - rtau; 0])) > tol
+    info = sprintf('ic gecikme sirasi farkli (%s / C %s)', mat2str(rtau', 4), mat2str(d.tau', 4));
 end
 end

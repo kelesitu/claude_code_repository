@@ -45,6 +45,68 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
+% time delays (ss/tf/zpk with InputDelay, OutputDelay, IODelay or
+% internal delays): delay algebra in C (ctrl_dsys_ops.c)
+dops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', ...
+    'series', 'parallel', 'feedback', 'lft', 'uminus', 'index', 'ss', 'tf', 'zpk', ...
+    'order', 'minreal', 'sminreal', 'inv', 'getValue', 'absorbDelay', 'mrdivide', ...
+    'mldivide', 'mpower', 'getDelayModel'};
+% queries on the zero-delay model (MATLAB: pole, zero, ssdata, ... ignore
+% the delays; tfdata/zpkdata absorb discrete internal delays)
+qops = {'pole', 'zero', 'tzero', 'damp', 'dcgain', 'ssdata', 'dssdata', 'ctrb', 'obsv', ...
+    'isproper', 'isreal', 'isfinite', 'isstable', 'tfdata', 'zpkdata', 'size', 'length', ...
+    'numel', 'ndims', 'isempty', 'gram'};
+if any(strcmp(op, qops)) && ~isempty(a) && has_dly(a{1})
+    [p, reg] = ctrl_pack(a{1}, reg, true);
+    if dint(p)
+        if strcmp(op, 'isstable')
+            error('Control:analysis:isstable1', ['The "isstable" command cannot assess the ' ...
+                'stability of models with internal delays. Use the "step" or "impulse" ' ...
+                'command to assess stability.']);
+        end
+        if any(strcmp(op, {'tfdata', 'zpkdata'}))
+            if p.Ts == 0
+                if strcmp(op, 'tfdata')
+                    error('Control:transformation:tf3', ['State-space models with internal ' ...
+                        'delays cannot be converted to transfer function form.']);
+                end
+                error('Control:transformation:zpk3', ['State-space models with internal ' ...
+                    'delays cannot be converted to zero-pole-gain form.']);
+            end
+            p = ctrl_mex('dabsorb', p, 1);
+        end
+    end
+    a{1} = ctrl_unpack(ctrl_mex('nodelay', p));
+end
+% frequency functions: discrete delays are absorbed; continuous I/O delays
+% leave the gains unchanged; internal delays: exact (bandwidth, crossovers,
+% sigma) or not supported (norm, getPeakGain, as in MATLAB)
+fops = {'norm', 'getPeakGain', 'bandwidth', 'getGainCrossover', 'sigma'};
+if any(strcmp(op, fops)) && ~isempty(a) && has_dly(a{1})
+    [p, reg] = ctrl_pack(a{1}, reg, true);
+    if p.Ts ~= 0
+        a{1} = ctrl_unpack(ctrl_mex('dabsorb', p));
+    elseif strcmp(op, 'sigma')
+        [Rs, info] = dsigma(p, a, info);
+        return;
+    else
+        q = ctrl_mex('dconvert', p, 'ss');
+        if dint(q)
+            if any(strcmp(op, {'norm', 'getPeakGain'}))
+                error('Control:general:NotSupportedInternalDelaysC', ['The "%s" command cannot ' ...
+                    'be used for continuous-time models with internal delays. Use the "pade" ' ...
+                    'command to approximate such delays.'], op);
+            end
+            [Rs, info] = dcross(op, q, a, info);
+            return;
+        end
+        a{1} = ctrl_unpack(ctrl_mex('nodelay', q));
+    end
+end
+if any(strcmp(op, dops)) && any(cellfun(@has_dly, a))
+    [Rs, reg] = delay_op(op, a, reg);
+    return;
+end
 
 switch op
     case 'connect'
@@ -79,6 +141,7 @@ switch op
         else
             [c, info] = ctor(op, a);
             Rs = ctrl_mex(op, c);
+            [Rs, info] = ctor_delays(Rs, info, op);
         end
 
     case 'tunableGain'
@@ -208,7 +271,8 @@ switch op
         end
         [p, reg] = ctrl_pack(a{1}, reg);
         if strcmp(op, 'sminreal') && ~(isstruct(p) && strcmp(p.cls, 'ss'))
-            error('ctrl:unsupported', 'sminreal is supported for ss models only');
+            error('Control:general:NotSupportedModelsofClass', ...
+                'The "sminreal" command cannot be used for models of class "%s".', dclass(p));
         end
         Rs = ctrl_mex(op, p);
 
@@ -663,6 +727,15 @@ switch op
             end
         end
 
+    case 'exp'
+        % exp(-T*s): a pure delay (tf with OutputDelay T, MATLAB)
+        one(a, 'exp');
+        Rs = exp_delay(a{1}, reg);
+
+    case 'absorbDelay'
+        one(a, 'absorbDelay');
+        [Rs, reg] = ctrl_pack(a{1}, reg);     % no delays: the same model
+
     case 'hasdelay'
         one(a, 'hasdelay');
         if ~ctrl_ismodel(a{1})
@@ -678,10 +751,14 @@ switch op
 
     case 'hasInternalDelay'
         one(a, 'hasInternalDelay');
-        if ~isa(a{1}, 'ss') && ~islftlike(a{1})
-            error('ctrl:unsupported', 'hasInternalDelay: only ss, genss and uss models');
+        if ~ctrl_ismodel(a{1})
+            error('ctrl:unsupported', 'hasInternalDelay: the argument must be a model');
         end
-        if isa(a{1}, 'ss')
+        if isa(a{1}, 'tf') || isa(a{1}, 'zpk')
+            % MATLAB (ref_delay): true when an IODelay is nonzero
+            [p, reg] = ctrl_pack(a{1}, reg, true);
+            Rs = isfield(p, 'delay') && any(p.delay.Tio(:));
+        elseif isa(a{1}, 'ss')
             [p, reg] = ctrl_pack(a{1}, reg, true);
             Rs = isfield(p, 'delay') && ~isempty(p.delay.tau);
         else
@@ -698,7 +775,8 @@ switch op
         end
         [p, reg] = ctrl_pack(a{1}, reg, true);
         if isfield(p, 'delay') && ~isempty(p.delay.tau)
-            error('ctrl:unsupported', 'totaldelay of models with internal delays is not supported');
+            error('Control:general:NotSupportedInternalDelays', ...
+                'The "totaldelay" command cannot be used for models with internal delays.');
         end
         Rs = ctrl_mex('totaldelay', p);
 
@@ -1657,8 +1735,9 @@ if ~isfield(p, 'delay')
 end
 d = p.delay;
 if sys.Ts ~= 0
-    error('Control:transformation:pade1', ...
-        'pade: delays of discrete-time models are not approximated (use absorbDelay)');
+    % discrete: MATLAB returns the model with its delays absorbed
+    Rs = ctrl_mex('dabsorb', p);
+    return;
 end
 if numel(a) == 1
     N = {1, 1, 1};
@@ -1760,6 +1839,12 @@ if ~isempty(k)
                     v = {v};
                 end
                 info.(nv{i}) = reshape(v, [], 1);
+            case {'InputDelay', 'OutputDelay', 'IODelay'}
+                v = nv{i + 1};
+                if ~isnumeric(v) || ~isreal(v) || any(~isfinite(v(:))) || any(v(:) < 0)
+                    error('ctrl:arg', '%s: %s must be nonnegative real numbers', op, nv{i});
+                end
+                info.(nv{i}) = double(v);
             otherwise
                 error('ctrl:unsupported', '%s: property %s is not supported', op, nv{i});
         end
@@ -2163,3 +2248,347 @@ if isstruct(p) && isfield(p, 'M') && isfield(p, 'blk')
 end
 end
 
+
+% ------------------------------------------------------------------------
+% time delays
+function t = has_dly(x)
+t = false;
+if any(strcmp(class(x), {'ss', 'tf', 'zpk'})) && ismatrix(x)
+    [~, d] = ctrl_delays(x);
+    t = any(d.Ti) || any(d.To) || any(d.Tio(:)) || ~isempty(d.tau);
+end
+end
+
+function [P, reg] = dpack_all(a, reg)
+P = cell(1, numel(a));
+for i = 1:numel(a)
+    if islftlike(a{i})
+        error('ctrl:unsupported', 'genss/uss operands with time-delay models are not supported');
+    end
+    if ~(isnumeric(a{i}) || islogical(a{i}) || any(strcmp(class(a{i}), {'ss', 'tf', 'zpk'})))
+        error('ctrl:unsupported', 'operands of class %s with time-delay models are not supported', ...
+            class(a{i}));
+    end
+    [P{i}, reg] = ctrl_pack(a{i}, reg, true);
+end
+end
+
+function t = dint(p)
+t = isstruct(p) && isfield(p, 'delay') && ~isempty(p.delay.tau);
+end
+
+function c = dclass(p)
+c = 'double';
+if isstruct(p)
+    c = p.cls;
+end
+end
+
+function [Rs, reg] = delay_op(op, a, reg)
+% operations on ss/tf/zpk models with time delays (MATLAB's rules,
+% measured in ref_delay.mat; ctrl_dsys_ops.c)
+[P, reg] = dpack_all(a, reg);
+switch op
+    case {'plus', 'minus'}
+        if numel(P) ~= 2
+            error('ctrl:arg', '%s needs two operands', op);
+        end
+        Rs = ctrl_mex('dplus', P{1}, P{2}, 1 - 2 * strcmp(op, 'minus'));
+    case 'mtimes'
+        if numel(P) ~= 2
+            error('ctrl:arg', 'mtimes needs two operands');
+        end
+        Rs = ctrl_mex('dmtimes', P{1}, P{2});
+    case {'horzcat', 'vertcat', 'append', 'blkdiag'}
+        mop = ['d' op];
+        if strcmp(op, 'blkdiag')
+            mop = 'dappend';
+        end
+        Rs = P{1};
+        for i = 2:numel(P)
+            Rs = ctrl_mex(mop, Rs, P{i});
+        end
+    case 'series'
+        if numel(P) ~= 2
+            error('ctrl:unsupported', 'series with channel indices: models with time delays are not supported');
+        end
+        Rs = ctrl_mex('dmtimes', P{2}, P{1});
+    case 'parallel'
+        if numel(P) ~= 2
+            error('ctrl:unsupported', 'parallel with channel indices: models with time delays are not supported');
+        end
+        Rs = ctrl_mex('dplus', P{1}, P{2}, 1);
+    case 'feedback'
+        rest = a(3:end);
+        if ~all(cellfun(@isnumeric, rest)) || numel(P) < 2
+            error('ctrl:unsupported', 'feedback: only numeric sign/index arguments are supported');
+        end
+        sg = -1;
+        if numel(rest) == 1 || numel(rest) == 3
+            sg = double(rest{end});
+        end
+        if numel(rest) >= 2
+            [ny1, nu1] = ctrl_dims(P{1});
+            Rs = ctrl_mex('dfeedback', P{1}, P{2}, sg, subs(rest{1}, nu1), subs(rest{2}, ny1));
+        else
+            Rs = ctrl_mex('dfeedback', P{1}, P{2}, sg);
+        end
+    case 'lft'
+        if numel(a) == 4
+            Rs = ctrl_mex('dlft', P{1}, P{2}, double(a{3}), double(a{4}));
+        elseif numel(a) == 2
+            Rs = ctrl_mex('dlft', P{1}, P{2});
+        else
+            error('ctrl:unsupported', 'lft: unsupported argument form');
+        end
+    case 'uminus'
+        Rs = ctrl_mex('duminus', P{1});
+    case 'index'
+        if numel(a) ~= 3
+            error('ctrl:unsupported', 'index: only sys(i, j) is supported');
+        end
+        [ny, nu] = ctrl_dims(P{1});
+        Rs = ctrl_mex('dsubsys', P{1}, subs(a{2}, ny), subs(a{3}, nu));
+    case {'ss', 'tf', 'zpk'}
+        if numel(a) ~= 1
+            error('ctrl:unsupported', '%s: only %s(sys) for models with time delays', op, op);
+        end
+        if ~strcmp(op, 'ss') && dint(P{1}) && P{1}.Ts == 0
+            if strcmp(op, 'tf')
+                error('Control:transformation:tf3', ...
+                    'State-space models with internal delays cannot be converted to transfer function form.');
+            end
+            error('Control:transformation:zpk3', ...
+                'State-space models with internal delays cannot be converted to zero-pole-gain form.');
+        end
+        Rs = ctrl_mex('dconvert', P{1}, op);
+    case 'order'
+        Rs = ctrl_mex('dorder', P{1});
+    case 'getValue'
+        if numel(a) ~= 1
+            error('ctrl:unsupported', 'getValue: only getValue(M) for models with time delays');
+        end
+        Rs = P{1};
+    case 'absorbDelay'
+        if P{1}.Ts == 0
+            error('ctrl:arg', 'absorbDelay: only discrete-time models have delays to absorb');
+        end
+        Rs = ctrl_mex('dabsorb', P{1});
+    case {'minreal', 'sminreal'}
+        % the delay-free part is reduced; delays are kept
+        if numel(a) > 2 || (numel(a) == 2 && ~isnumeric(a{2}))
+            error('ctrl:unsupported', '%s: only %s(sys[, tol])', op, op);
+        end
+        p = P{1};
+        dl = p.delay;
+        p = rmfield(p, 'delay');
+        if strcmp(op, 'sminreal') && ~strcmp(p.cls, 'ss')
+            error('Control:general:NotSupportedModelsofClass', ...
+                'The "sminreal" command cannot be used for models of class "%s".', p.cls);
+        end
+        % internal delays: p is H (delay channels last), whose I/O map
+        % (delay channels included) the reduction preserves
+        Rs = ctrl_mex(op, p, a{2:end});
+        Rs.delay = dl;
+    case {'inv', 'mrdivide', 'mldivide', 'mpower'}
+        if strcmp(op, 'mpower') && isnumeric(a{2}) && isscalar(a{2}) && a{2} == round(a{2}) && a{2} >= 0
+            k = double(a{2});
+            [ny, nu] = ctrl_dims(P{1});
+            if ny ~= nu
+                error('ctrl:arg', 'mpower: the model must be square');
+            end
+            Rs = eye(ny);
+            for i = 1:k
+                Rs = ctrl_mex('dmtimes', Rs, P{1});
+            end
+            return;
+        end
+        error('Control:transformation:inv1', 'Inverse model is noncausal because of delays.');
+    case 'getDelayModel'
+        p = P{1};
+        if ~strcmp(p.cls, 'ss')
+            error('MATLAB:UndefinedFunction', ...
+                'Undefined function ''getDelayModel'' for input arguments of type ''%s''.', p.cls);
+        end
+        error('ctrl:unsupported', 'getDelayModel: use the MATLAB object');
+    otherwise
+        error('ctrl:unsupported', '%s of models with time delays is not supported', op);
+end
+end
+
+function Rs = exp_delay(x, reg)
+% exp(M*s) for a SISO-or-MIMO tf/zpk M*s: entries -T(i,j)*s -> e^{-T s}
+if ~any(strcmp(class(x), {'tf', 'zpk'}))
+    error('ctrl:unsupported', 'exp: only exp(-T*s) with s = tf(''s'') or zpk(''s'')');
+end
+if x.Ts ~= 0
+    error('Control:transformation:exp4', 'The "exp" command cannot be used for discrete-time models.');
+end
+[p, ~] = ctrl_pack(x, reg, true);
+if isfield(p, 'delay')
+    error('Control:transformation:exp2', ...
+        'The input argument of the "exp" command must be a transfer function of the form -M*s.');
+end
+t = ctrl_mex('tf', p);
+[ny, nu] = size(t.num);
+T = zeros(ny, nu);
+for i = 1:ny
+    for j = 1:nu
+        n = t.num{i, j};
+        d = t.den{i, j};
+        n = n(find(n ~= 0, 1):end);
+        d = d(find(d ~= 0, 1):end);
+        if isempty(n)
+            continue;                       % exp(0) = 1
+        end
+        if numel(d) ~= 1 || numel(n) ~= 2 || n(2) ~= 0
+            error('Control:transformation:exp2', ...
+                'The input argument of the "exp" command must be a transfer function of the form -M*s.');
+        end
+        T(i, j) = -n(1) / d(1);
+    end
+end
+if any(T(:) < 0)
+    error('Control:transformation:exp3', ...
+        'In "exp(M*s)", M must be real and have negative or zero entries for causality.');
+end
+Rs = ctrl_mex(p.cls, ctrl_mex('dconvert', ones(ny, nu), 'tf'));
+if ny * nu == 1
+    Rs.delay = struct('Ti', 0, 'To', T, 'Tio', 0, 'tau', zeros(0, 1));
+else
+    Rs.delay = struct('Ti', zeros(nu, 1), 'To', zeros(ny, 1), 'Tio', T, 'tau', zeros(0, 1));
+end
+end
+
+function [Rs, info] = ctor_delays(Rs, info, op)
+% InputDelay / OutputDelay / IODelay name-value pairs of tf/ss/zpk
+f = {'InputDelay', 'OutputDelay', 'IODelay'};
+if ~any(isfield(info, f))
+    return;
+end
+[ny, nu] = ctrl_dims(Rs);
+dl = struct('Ti', zeros(nu, 1), 'To', zeros(ny, 1), 'Tio', zeros(ny, nu), 'tau', zeros(0, 1));
+if strcmp(op, 'ss')
+    dl.Tio = zeros(0, 0);
+end
+if isfield(info, 'InputDelay')
+    dl.Ti = expand_delay(info.InputDelay, [nu 1], 'InputDelay');
+end
+if isfield(info, 'OutputDelay')
+    dl.To = expand_delay(info.OutputDelay, [ny 1], 'OutputDelay');
+end
+if isfield(info, 'IODelay')
+    if strcmp(op, 'ss')
+        error('ctrl:unsupported', 'ss: the IODelay property is not supported');
+    end
+    dl.Tio = expand_delay(info.IODelay, [ny nu], 'IODelay');
+end
+info = rmfield(info, intersect(f, fieldnames(info)));
+if any(dl.Ti) || any(dl.To) || any(dl.Tio(:))
+    Rs.delay = dl;
+end
+end
+
+function v = expand_delay(v, sz, name)
+if isscalar(v)
+    v = repmat(v, sz);
+elseif numel(v) == prod(sz)
+    v = reshape(v, sz);
+else
+    error('ctrl:arg', 'The %s value has the wrong size.', name);
+end
+end
+
+function [Rs, info] = dsigma(p, a, info)
+% singular values of the exact frequency response (continuous, delays)
+if numel(a) > 3 || (numel(a) == 3 && ~isequal(a{3}, 0))
+    error('ctrl:unsupported', 'sigma: only type 0 for models with time delays');
+end
+if numel(a) < 2 || (isnumeric(a{2}) && isempty(a{2}))
+    w = ctrl_mex('freqgrid', ctrl_mex('nodelay', p), [], 'sigma')';    % provisional
+elseif iscell(a{2})
+    w = ctrl_mex('freqgrid', ctrl_mex('nodelay', p), double([a{2}{:}]), 'sigma')';
+else
+    w = double(a{2}(:)');
+end
+H = ctrl_mex('dfreqresp', p, w);
+[ny, nu] = size(H(:, :, 1));
+Rs = zeros(min(ny, nu), numel(w));
+for k = 1:numel(w)
+    Rs(:, k) = svd(H(:, :, k));
+end
+info.out = {w(:)};
+end
+
+function [Rs, info] = dcross(op, q, a, info)
+% bandwidth / getGainCrossover of a continuous model with internal delays:
+% crossings of the largest singular value of the exact response, found on
+% a grid that resolves the delay oscillations and refined by bisection
+p0 = ctrl_mex('nodelay', q);
+tau = max([q.delay.tau(:); q.delay.Ti(:); q.delay.To(:)]);
+if strcmp(op, 'bandwidth')
+    if numel(a) > 2 || ~isequal(size(a{1}), [1 1])
+        error('Control:general:FirstArgSISOModel', ...
+            'The first input argument of the "bandwidth" command must be a SISO model.');
+    end
+    drop = -3;
+    if numel(a) == 2
+        drop = double(a{2});
+    end
+    g = abs(ctrl_mex('devalfr', q, 0, 0)) * 10^(drop / 20);
+else
+    if numel(a) ~= 2 || ~isnumeric(a{2}) || ~isscalar(a{2})
+        error('ctrl:unsupported', 'getGainCrossover: only getGainCrossover(sys, gain) for models with internal delays');
+    end
+    g = double(a{2});
+end
+wg = ctrl_mex('freqgrid', p0, [], 'sigma');
+wmin = min(wg(wg > 0));
+wmax = max(wg) * 10;
+if isempty(wmin)
+    wmin = 1e-3;
+end
+w = unique([logspace(log10(wmin) - 2, log10(wmax), 4000), wmin:pi / (16 * tau):wmax]);
+f = smax(q, w) - g;
+k = find(sign(f(1:end-1)) .* sign(f(2:end)) < 0 | f(1:end-1) == 0);
+if strcmp(op, 'bandwidth')
+    if f(1) < 0
+        Rs = 0;
+    elseif isempty(k)
+        Rs = Inf;
+    else
+        Rs = bisect(q, g, w(k(1)), w(k(1) + 1));
+    end
+    return;
+end
+Rs = zeros(numel(k), 1);
+for i = 1:numel(k)
+    Rs(i) = bisect(q, g, w(k(i)), w(k(i) + 1));
+end
+end
+
+function s = smax(q, w)
+H = ctrl_mex('dfreqresp', q, w);
+s = zeros(size(w));
+for k = 1:numel(w)
+    s(k) = norm(H(:, :, k));
+end
+end
+
+function w = bisect(q, g, lo, hi)
+flo = smax(q, lo) - g;
+for it = 1:100
+    w = (lo + hi) / 2;
+    fm = smax(q, w) - g;
+    if sign(fm) == sign(flo)
+        lo = w;
+        flo = fm;
+    else
+        hi = w;
+    end
+    if hi - lo <= 4 * eps(hi)
+        break;
+    end
+end
+w = (lo + hi) / 2;
+end

@@ -7,6 +7,10 @@ end
 switch p.cls
     case 'ss'
         [ny, nu] = size(p.D);
+        if isfield(p, 'delay')          % internal delays: H's last channels
+            ny = ny - numel(p.delay.tau);
+            nu = nu - numel(p.delay.tau);
+        end
     case 'tf'
         [ny, nu] = size(p.num);
     case 'zpk'

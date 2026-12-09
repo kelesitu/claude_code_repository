@@ -1713,6 +1713,97 @@ static int run_delay(const char *op, int nargs, const mxArray **args, mxArray **
     }
 }
 
+/* delay algebra: operands may carry a delay field; a numeric operand takes
+ * the class of the other operand (MATLAB) */
+static int read_dsys_like(const mxArray *a, const mxArray *other, ctrl_dsys *d, ctrl_arena *ar)
+{
+    TRY(read_dsys(a, d, ar));
+    if (mxIsNumeric(a) || mxIsLogical(a)) {
+        ctrl_dsys o;
+        TRY(read_dsys(other, &o, ar));
+        if (o.s.cls != CTRL_CLS_SS) {
+            ctrl_dsys c;
+            double Ts = o.s.cls == CTRL_CLS_TF ? o.s.tf.Ts : o.s.zpk.Ts;
+            TRY(ctrl_dsys_convert(&c, d, o.s.cls, ar));
+            if (c.s.cls == CTRL_CLS_TF) c.s.tf.Ts = Ts; else c.s.zpk.Ts = Ts;
+            *d = c;
+        } else {
+            d->s.ss.Ts = o.s.ss.Ts;
+        }
+    }
+    return CTRL_OK;
+}
+
+static int run_dalg(const char *op, int nargs, const mxArray **args, mxArray **res,
+                    ctrl_arena *ar)
+{
+    static const char *ops[] = {"dmtimes", "dplus", "dappend", "dhorzcat", "dvertcat",
+                                "dfeedback", "dlft", "duminus", "dsubsys", "dconvert",
+                                "dabsorb", "dorder", NULL};
+    ctrl_dsys a, b, r;
+    int k, bin;
+    for (k = 0; ops[k]; ++k) if (!strcmp(op, ops[k])) break;
+    if (!ops[k]) return -1000;
+    bin = k <= 6;
+    if (bin) {
+        if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "%s needs two operands", op);
+        TRY(read_dsys_like(args[0], args[1], &a, ar));
+        TRY(read_dsys_like(args[1], args[0], &b, ar));
+    } else {
+        TRY(read_dsys(args[0], &a, ar));
+    }
+    switch (k) {
+    case 0: TRY(ctrl_dsys_mtimes(&r, &a, &b, ar)); break;
+    case 1: TRY(ctrl_dsys_plus(&r, &a, &b, nargs > 2 ? scalar(args[2]) : 1.0, ar)); break;
+    case 2: TRY(ctrl_dsys_append(&r, &a, &b, ar)); break;
+    case 3: TRY(ctrl_dsys_horzcat(&r, &a, &b, ar)); break;
+    case 4: TRY(ctrl_dsys_vertcat(&r, &a, &b, ar)); break;
+    case 5: {
+        /* dfeedback(a, b, sign[, feedin, feedout]) (1-based indices) */
+        ctrl_int nfi = 0, nfo = 0, *fi = NULL, *fo = NULL;
+        double sg = nargs > 2 ? scalar(args[2]) : -1.0;
+        if (nargs > 4) {
+            fi = idx_list(args[3], &nfi, 1, ar);
+            fo = idx_list(args[4], &nfo, 1, ar);
+            if (!fi || !fo) return CTRL_E_NOMEM;
+        }
+        TRY(ctrl_dsys_feedback(&r, &a, &b, nfi, fi, nfo, fo, sg, ar));
+        break;
+    }
+    case 6:
+        TRY(ctrl_dsys_lft(&r, &a, &b, nargs > 3 ? (ctrl_int)scalar(args[2]) : -1,
+                          nargs > 3 ? (ctrl_int)scalar(args[3]) : -1, ar));
+        break;
+    case 7: TRY(ctrl_dsys_uminus(&r, &a, ar)); break;
+    case 8: {
+        ctrl_int nr, nc, *ri, *ci;
+        if (nargs < 3) mexErrMsgIdAndTxt("ctrl:arg", "dsubsys(sys, rows, cols)");
+        ri = idx_list(args[1], &nr, 1, ar);
+        ci = idx_list(args[2], &nc, 1, ar);
+        if (!ri || !ci) return CTRL_E_NOMEM;
+        TRY(ctrl_dsys_subsys(&r, &a, nr, ri, nc, ci, ar));
+        break;
+    }
+    case 9: {
+        char c[8];
+        ctrl_class cls;
+        if (nargs < 2 || mxGetString(args[1], c, sizeof c)) mexErrMsgIdAndTxt("ctrl:arg", "dconvert(sys, cls)");
+        cls = !strcmp(c, "ss") ? CTRL_CLS_SS : (!strcmp(c, "tf") ? CTRL_CLS_TF : CTRL_CLS_ZPK);
+        TRY(ctrl_dsys_convert(&r, &a, cls, ar));
+        break;
+    }
+    case 10: TRY(ctrl_dsys_absorb(&r, &a, nargs > 1 && scalar(args[1]) != 0.0, ar)); break;
+    default: {
+        ctrl_int n = ctrl_dsys_order(&a, ar);
+        if (n < 0) return CTRL_E_NOMEM;
+        *res = mxCreateDoubleScalar((double)n);
+        return CTRL_OK;
+    }
+    }
+    *res = write_dsys(&r);
+    return CTRL_OK;
+}
+
 static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, ctrl_arena *ar)
 {
     obj a, b;
@@ -1749,6 +1840,8 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
     }
     if (nargs < 1) mexErrMsgIdAndTxt("ctrl:arg", "missing model argument");
     st = run_delay(op, nargs, args, res, ar);
+    if (st != -1000) return st;
+    st = run_dalg(op, nargs, args, res, ar);
     if (st != -1000) return st;
     st = CTRL_OK;
     if (!strcmp(op, "stepinfo_data")) {
