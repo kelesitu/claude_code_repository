@@ -43,7 +43,11 @@ P = cell(1, nb);
 for k = 1:nb
     ins{k} = row(blocks{k}.InputName);
     outs{k} = row(blocks{k}.OutputName);
-    [P{k}, reg] = ctrl_pack(blocks{k}, reg);
+    if any(strcmp(class(blocks{k}), {'ss', 'tf', 'zpk'}))
+        [P{k}, reg] = ctrl_pack(blocks{k}, reg, true);   % delays: field delay
+    else
+        [P{k}, reg] = ctrl_pack(blocks{k}, reg);
+    end
 end
 universe = unique([ins{:}, outs{:}]);
 universe = universe(~strcmp(universe, ''));

@@ -156,7 +156,11 @@ switch op
             a = a(1:end-1);
         end
         [P, nv, in_src, out_src, reg, vin, zout] = ctrl_connect_plan(a, reg);
-        Rs = ctrl_mex('connect', P, nv, in_src, out_src, double(simp));
+        if any(cellfun(@(x) isstruct(x) && isfield(x, 'delay'), P))
+            Rs = dconnect(P, nv, in_src, out_src, simp, numel(zout));
+        else
+            Rs = ctrl_mex('connect', P, nv, in_src, out_src, double(simp));
+        end
         info.InputName = vin;
         info.OutputName = zout;
 
@@ -2506,6 +2510,107 @@ function dfracok(method)
 if ~any(strcmp(method, {'zoh', 'foh'}))
     error('ctrl:unsupported', 'method %s with delays that are not multiples of the sample time is not supported', method);
 end
+end
+
+function Rs = dconnect(P, nv, in_src, out_src, simp, nz)
+% connect with time-delay blocks: every delay of a block (input, internal,
+% output, in this order; blocks in order) becomes an internal delay of the
+% result. Each block is made delay-free with one extra input w and output
+% z per delay (w = z delayed), these channels are made external, and the
+% delay-free connect closes the loops (round-16 reference: plant_delay,
+% ctrl_delay, both, ss_delay).
+nb = numel(P);
+nin = zeros(1, nb);
+nout = zeros(1, nb);
+nw = zeros(1, nb);
+tau = zeros(0, 1);
+for k = 1:nb
+    if isstruct(P{k}) && isfield(P{k}, 'M') && isfield(P{k}, 'blk')
+        error('ctrl:unsupported', 'connect: genss blocks (tunable blocks, analysis points) with time-delay models are not supported');
+    end
+    if isstruct(P{k}) && isfield(P{k}, 'delay')
+        ny = numel(P{k}.delay.To);      % (ss with internal delays: P{k} is H)
+        nu = numel(P{k}.delay.Ti);
+    else
+        [ny, nu] = ctrl_dims(P{k});
+    end
+    nin(k) = nu;
+    nout(k) = ny;
+    if isstruct(P{k}) && isfield(P{k}, 'delay')
+        [P{k}, tk] = daugment(ctrl_mex('dconvert', P{k}, 'ss'));
+        nw(k) = numel(tk);
+        tau = [tau; tk]; %#ok<AGROW>
+    end
+end
+off = [0, cumsum(nout + nw)];           % new first output index per block
+oldoff = [0, cumsum(nout)];
+map = zeros(1, sum(nout));
+for k = 1:nb
+    map(oldoff(k) + (1:nout(k))) = off(k) + (0:nout(k) - 1);
+end
+src = in_src;
+src(src >= 0) = map(src(src >= 0) + 1);
+osrc = out_src;
+osrc(osrc >= 0) = map(osrc(osrc >= 0) + 1);
+in2 = [];
+p = 0;
+kw = 0;
+for k = 1:nb
+    in2 = [in2, src(p + (1:nin(k))), -2 - (nv + kw + (0:nw(k) - 1))]; %#ok<AGROW>
+    p = p + nin(k);
+    kw = kw + nw(k);
+end
+in2 = [in2, src(p + 1:end)];
+zsrc = [];
+for k = 1:nb
+    zsrc = [zsrc, off(k) + nout(k) + (0:nw(k) - 1)]; %#ok<AGROW>
+end
+Rs = ctrl_mex('connect', P, nv + numel(tau), in2, [osrc, zsrc], double(simp));
+if isfield(Rs, 'M')
+    error('ctrl:unsupported', 'connect: genss results with time delays are not supported');
+end
+Rs.delay = struct('Ti', zeros(nv, 1), 'To', zeros(nz, 1), 'Tio', zeros(0), 'tau', tau);
+end
+
+function [q, tk] = daugment(h)
+% ss block with delays -> delay-free ss with inputs [u; w] and outputs
+% [y; z], w = z delayed by tk = [Ti(Ti > 0); tau; To(To > 0)]
+d = h.delay;
+nu = numel(d.Ti);
+ny = numel(d.To);
+ni = numel(d.tau);
+n = size(h.A, 1);
+Bu = h.B(:, 1:nu);  Bw = h.B(:, nu+1:end);
+Cy = h.C(1:ny, :);  Cz = h.C(ny+1:end, :);
+Duu = h.D(1:ny, 1:nu);  Dyw = h.D(1:ny, nu+1:end);
+Dzu = h.D(ny+1:end, 1:nu);  Dzw = h.D(ny+1:end, nu+1:end);
+SI = find(d.Ti(:)' > 0);
+SO = find(d.To(:)' > 0);
+mi = numel(SI);
+mo = numel(SO);
+KI = ones(nu, 1);
+KI(SI) = 0;
+KO = ones(ny, 1);
+KO(SO) = 0;
+EI = zeros(mi, nu);
+for i = 1:mi
+    EI(i, SI(i)) = 1;
+end
+EO = zeros(ny, mo);
+for i = 1:mo
+    EO(SO(i), i) = 1;
+end
+B = [Bu .* KI', Bu(:, SI), Bw, zeros(n, mo)];
+C = [Cy .* KO; zeros(mi, n); Cz; Cy(SO, :)];
+D = [KO .* Duu .* KI', KO .* Duu(:, SI), KO .* Dyw, EO; ...
+    EI, zeros(mi, mi + ni + mo); ...
+    Dzu .* KI', Dzu(:, SI), Dzw, zeros(ni, mo); ...
+    Duu(SO, :) .* KI', Duu(SO, SI), Dyw(SO, :), zeros(mo, mo)];
+q = rmfield(h, 'delay');
+q.B = B;
+q.C = C;
+q.D = D;
+tk = [reshape(d.Ti(SI), [], 1); reshape(d.tau, [], 1); reshape(d.To(SO), [], 1)];
 end
 
 function t = dint(p)
