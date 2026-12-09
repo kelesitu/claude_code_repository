@@ -22,5 +22,6 @@ probe4     toplam   75 | basarili   75 | MATLAB hatasi   0 | betik hatasi   0
 probe5     toplam    1 | basarili    0 | MATLAB hatasi   0 | betik hatasi   1
    betik hatasi: probe5/margin : setup: Unrecognized function or variable 'L'. (MATLAB:UndefinedFunction) at sec_margin:73
 probe6     toplam  135 | basarili  125 | MATLAB hatasi  10 | betik hatasi   0
+probe7     toplam   33 | basarili   33 | MATLAB hatasi   0 | betik hatasi   0
 robust     toplam  186 | basarili  181 | MATLAB hatasi   5 | betik hatasi   0
 delay      toplam 1177 | basarili 1060 | MATLAB hatasi 117 | betik hatasi   0
