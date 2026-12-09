@@ -51,9 +51,11 @@ def cells(x, r, c):
 
 
 class Builder:
-    def __init__(self, lib, models):
+    def __init__(self, lib, models, named=None):
         self.lib = lib
         self.H = models      # (cls, A bytes, tau) -> DelayModel of an output
+        self.named = named or {}    # model name -> H (getDelayModel), first choice
+        self.name = None
 
     def dsys(self, x, like=None):
         L = self.lib
@@ -79,6 +81,11 @@ class Builder:
             tau = np.atleast_1d(np.asarray(getattr(x, "InternalDelay", []), float)).ravel()
             if tau.size:
                 dm = getattr(x, "DelayModel", None)
+                if (dm is None or not hasattr(dm, "A")) and self.name in self.named:
+                    Hn = self.named[self.name]
+                    s = L.ss(np.atleast_2d(np.asarray(Hn.A, float)), np.atleast_2d(np.asarray(Hn.B, float)),
+                             np.atleast_2d(np.asarray(Hn.C, float)), np.atleast_2d(np.asarray(Hn.D, float)), Ts)
+                    return L.dsys(s, ny, nu, Ti, To, None, tau)
                 if dm is None or not hasattr(dm, "A"):
                     dm = self.H.get(key(x))
                     if dm is None:
@@ -114,9 +121,10 @@ def key(x):
 
 def run_op(L, op, args, B):
     """C result (DSYS) of a reference call, or a status"""
-    mods = [a for a in args if a.kind != "num"]
+    args = [a for a in args if a.kind in ("lti", "num")] if op != "c2d" else args
+    mods = [a for a in args if a.kind == "lti"]
     first = B.dsys(mods[0]) if mods else None
-    d = [B.dsys(a, first) if a.kind == "num" else B.dsys(a) for a in args]
+    d = [B.dsys(a, first) if a.kind == "num" else (B.dsys(a) if a.kind == "lti" else None) for a in args]
     o = DSYS()
     f = L.L
     ar = ct.byref(L.ar)
@@ -141,6 +149,12 @@ def run_op(L, op, args, B):
         st = f.ctrl_dsys_convert(ct.byref(o), ct.byref(d[0]), ct.c_int(CLS[op]), ar)
     elif op == "uminus":
         st = f.ctrl_dsys_uminus(ct.byref(o), ct.byref(d[0]), ar)
+    elif op == "c2d":
+        meth = str(args[2].val) if len(args) > 2 else "zoh"
+        if d[0].s.cls != CLS_SS or meth not in ("zoh", "foh"):
+            return None, "op"
+        st = f.ctrl_dsys_c2d_frac(ct.byref(o), ct.byref(d[0]), ct.c_double(float(np.asarray(args[1].val).ravel()[0])),
+                                  ct.c_int(meth == "foh"), ar)
     else:
         return None, "op"
     return o, st
@@ -187,8 +201,14 @@ def main():
         o = c.out
         if c.ok and hasattr(o, "cls") and o.cls == "ss" and hasattr(o, "DelayModel") and hasattr(o.DelayModel, "A"):
             models[key(o)] = o.DelayModel
+    named = {}
+    for c in cases:
+        p = c.id.split("/")
+        if c.ok and len(p) == 4 and p[1] == "query" and p[3] == "getDelayModel":
+            v = c.out.val
+            named[p[2]] = v[0] if isinstance(v, np.ndarray) else v
     ops = ("mtimes", "series", "plus", "minus", "parallel", "append", "horzcat", "vertcat",
-           "feedback", "lft", "ss", "tf", "zpk", "uminus")
+           "feedback", "lft", "ss", "tf", "zpk", "uminus", "c2d")
     n = npass = 0
     fails, notes = [], []
     for c in cases:
@@ -197,10 +217,12 @@ def main():
             continue
         lib.reset()
         args = list(np.atleast_1d(c.args))
-        if any(getattr(x, "kind", "") not in ("lti", "num") for x in args):
+        if any(getattr(x, "kind", "") not in ("lti", "num") for x in args) and c.op != "c2d":
             continue        # constructors (ctrl_eval), not the C algebra
         try:
-            o, st = run_op(lib, c.op, args, Builder(lib, models))
+            B = Builder(lib, models, named)
+            B.name = c.id.split("/")[2] if c.id.startswith("delay/conv/") else None
+            o, st = run_op(lib, c.op, args, B)
         except (KeyError, NotImplementedError) as e:
             notes.append(f"{c.id}: skipped ({e})")
             continue

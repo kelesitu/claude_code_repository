@@ -1649,9 +1649,23 @@ static int run_delay(const char *op, int nargs, const mxArray **args, mxArray **
     ctrl_int i;
     if (strcmp(op, "dfreqresp") && strcmp(op, "devalfr") && strcmp(op, "dpade") &&
         strcmp(op, "totaldelay") && strcmp(op, "hasdelay") && strcmp(op, "nodelay") &&
-        strcmp(op, "dstep"))
+        strcmp(op, "dstep") && strcmp(op, "dc2dfrac"))
         return -1000;
     TRY(read_dsys(args[0], &d, ar));
+    if (!strcmp(op, "dc2dfrac")) {
+        /* dc2dfrac(ss, Ts, foh): c2d zoh / foh with fractional delays */
+        ctrl_dsys r;
+        int st;
+        if (nargs < 3) mexErrMsgIdAndTxt("ctrl:arg", "dc2dfrac: usage dc2dfrac(sys, Ts, foh)");
+        if (d.s.cls != CTRL_CLS_SS) mexErrMsgIdAndTxt("ctrl:arg", "dc2dfrac: ss model expected");
+        st = ctrl_dsys_c2d_frac(&r, &d, scalar(args[1]), scalar(args[2]) != 0.0, ar);
+        if (st == CTRL_E_IMPROPER)
+            mexErrMsgIdAndTxt("Control:transformation:NotSupportedImproperIZF",
+                              "The \"zoh\", \"foh\", and \"impulse\" methods cannot be used for improper (non-causal) models.");
+        TRY(st);
+        *res = write_dsys(&r);
+        return CTRL_OK;
+    }
     if (!strcmp(op, "dstep")) {
         /* dstep(ss, t, wantx) -> {y nt-by-ny-by-nu, x nt-by-nx-by-nu} */
         ctrl_int nt, nx;

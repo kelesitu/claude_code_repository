@@ -60,6 +60,19 @@ int ctrl_dsys_freqresp(ctrl_cplx *H, const ctrl_dsys *d, ctrl_int nw, const doub
 int ctrl_dsys_step(double *y, double *x, const ctrl_dsys *d, const double *t, ctrl_int nt,
                    ctrl_arena *ar);
 
+/* T = (k + f) Ts: k integer, 0 <= f < 1 (f = 0 within 1e4 eps of an
+ * integer) */
+void ctrl_delay_split(double T, double Ts, double *k, double *f);
+
+/* c2d(sys, Ts) with zoh (foh = 0) or foh (foh = 1) of a continuous ss
+ * model, exact for delays that are not multiples of Ts (ctrl_dc2d.c):
+ * the integer parts stay delays (zoh: + 1 sample for a fractional output
+ * or internal delay), the fractions are discretized into H (one state per
+ * fractional input; foh also one per fractional output or internal
+ * delay). */
+int ctrl_dsys_c2d_frac(ctrl_dsys *out, const ctrl_dsys *d, double Ts, int foh,
+                       ctrl_arena *ar);
+
 /* the delay-free model with every delay set to zero (exp(-s T) -> 1):
  * for ss lft(H, I) */
 int ctrl_dsys_nodelay(ctrl_sys *out, const ctrl_dsys *d, ctrl_arena *ar);

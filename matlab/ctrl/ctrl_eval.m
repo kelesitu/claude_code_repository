@@ -911,21 +911,33 @@ switch op
         if ~strcmp(method, 'tustin')
             w0 = 0;
         end
-        [p, reg] = ctrl_pack(a{1}, reg);
-        if strcmp(op, 'c2d') && nout >= 2
-            % [sysd, G] = c2d(sys, Ts): G maps [x(0); u(0)] to xd[0]
-            if ~strcmp(p.cls, 'ss') || ~strcmp(method, 'zoh')
-                error('ctrl:unsupported', 'c2d: the second output only for ss models with zoh');
+        if has_dly(a{1})
+            if nout >= 2
+                error('ctrl:unsupported', 'c2d: the second output for models with time delays is not supported');
             end
-            nosingular_e(ctrl_mex('ss', p), 'c2d');
-        end
-        if strcmp(op, 'd2c')
-            Rs = ctrl_mex('d2c', p, codes.(method), double(w0));
+            [p, reg] = ctrl_pack(a{1}, reg, true);
+            Ts2 = [];
+            if ~strcmp(op, 'd2c')
+                Ts2 = double(a{2});
+            end
+            Rs = ddisc(op, p, Ts2, method, codes.(method), double(w0), double(o.thiran));
         else
-            Rs = ctrl_mex(op, p, double(a{2}), codes.(method), double(w0));
-        end
-        if isfield(Rs, 'cls') && isfield(p, 'cls') && ~strcmp(Rs.cls, p.cls)
-            Rs = ctrl_mex(p.cls, Rs);
+            [p, reg] = ctrl_pack(a{1}, reg);
+            if strcmp(op, 'c2d') && nout >= 2
+                % [sysd, G] = c2d(sys, Ts): G maps [x(0); u(0)] to xd[0]
+                if ~strcmp(p.cls, 'ss') || ~strcmp(method, 'zoh')
+                    error('ctrl:unsupported', 'c2d: the second output only for ss models with zoh');
+                end
+                nosingular_e(ctrl_mex('ss', p), 'c2d');
+            end
+            if strcmp(op, 'd2c')
+                Rs = ctrl_mex('d2c', p, codes.(method), double(w0));
+            else
+                Rs = ctrl_mex(op, p, double(a{2}), codes.(method), double(w0));
+            end
+            if isfield(Rs, 'cls') && isfield(p, 'cls') && ~strcmp(Rs.cls, p.cls)
+                Rs = ctrl_mex(p.cls, Rs);
+            end
         end
         if strcmp(op, 'c2d') && nout >= 2
             nd = size(Rs.A, 1);
@@ -2332,6 +2344,167 @@ for i = 1:numel(a)
             class(a{i}));
     end
     [P{i}, reg] = ctrl_pack(a{i}, reg, true);
+end
+end
+
+function Rs = ddisc(op, p, Ts, method, code, w0, thiran)
+% c2d / d2c / d2d of a model with time delays (round-16 reference):
+%   integer delays (within 1e4 eps) map unchanged (in samples / seconds);
+%   zoh / foh: fractional delays exactly (ctrl_dsys_c2d_frac; tf / zpk
+%     entry by entry: InputDelay and OutputDelay keep their integer parts,
+%     the fractions join the IODelay of each entry, which is discretized
+%     with that delay at its output: zoh IODelay + 1 and the same order,
+%     foh one more state);
+%   tustin / matched: fractional delays rounded (tf / zpk: the IODelay
+%     with the fractions of InputDelay / OutputDelay; ss: each delay);
+%     ThiranOrder > 0 (Thiran filters) is not supported;
+%   matched with internal delays: Control:transformation:c2d11.
+dl = p.delay;
+p0 = rmfield(p, 'delay');
+Ts0 = p.Ts;
+if strcmp(op, 'd2c')
+    Rs = dplain(op, p0, Ts, code, w0);
+    Rs = dset(Rs, p, dl.Ti * Ts0, dl.To * Ts0, dl.Tio * Ts0, dl.tau * Ts0);
+    return;
+end
+if strcmp(op, 'd2d')
+    sc = Ts0;           % the delays in seconds
+else
+    sc = 1;
+end
+if strcmp(method, 'matched') && ~isempty(dl.tau)
+    error('Control:transformation:c2d11', ...
+        'The "matched" method cannot be used to discretize models with internal delays.');
+end
+rnd = any(strcmp(method, {'tustin', 'matched'}));
+[kTi, fTi] = dsplit(dl.Ti * sc, Ts);
+[kTo, fTo] = dsplit(dl.To * sc, Ts);
+[ktau, ftau] = dsplit(dl.tau * sc, Ts);
+if strcmp(p.cls, 'ss')
+    frac = any(fTi) || any(fTo) || any(ftau);
+    if frac && rnd
+        dthiran(thiran);
+        Rs = dplain(op, p0, Ts, code, w0);
+        Rs = dset(Rs, p, round(dl.Ti * sc / Ts), round(dl.To * sc / Ts), [], ...
+            round(dl.tau * sc / Ts));
+    elseif frac
+        dfracok(method);
+        if strcmp(op, 'd2d')
+            q = ctrl_mex('d2c', p0, 0, 0);
+            q.delay = struct('Ti', dl.Ti * sc, 'To', dl.To * sc, 'Tio', zeros(0), 'tau', dl.tau * sc);
+        else
+            q = p;
+        end
+        Rs = ctrl_mex('dc2dfrac', q, Ts, double(strcmp(method, 'foh')));
+    else
+        Rs = dplain(op, p0, Ts, code, w0);
+        Rs = dset(Rs, p, kTi, kTo, [], ktau);
+    end
+    return;
+end
+% tf / zpk
+ny = numel(dl.To);
+nu = numel(dl.Ti);
+R = reshape(fTi, 1, []) + reshape(fTo, [], 1) + reshape(dl.Tio, ny, nu) * sc / Ts;
+[kR, fR] = dsplit(R, 1);
+if ~any(fR(:))
+    Rs = dset(dplain(op, p0, Ts, code, w0), p, kTi, kTo, kR, []);
+    return;
+end
+if rnd
+    dthiran(thiran);
+    Rs = dset(dplain(op, p0, Ts, code, w0), p, kTi, kTo, round(R), []);
+    return;
+end
+dfracok(method);
+q0 = p0;
+if strcmp(op, 'd2d')
+    q0 = ctrl_mex(p.cls, ctrl_mex('d2c', p0, 0, 0));
+end
+E = cell(ny, nu);
+for i = 1:ny
+    for j = 1:nu
+        e = ctrl_mex('subsys', p0, i, j);
+        if fR(i, j) == 0
+            E{i, j} = dplain(op, e, Ts, code, w0);
+            continue;
+        end
+        es = ctrl_mex('ss', ctrl_mex('subsys', q0, i, j));
+        es.delay = struct('Ti', 0, 'To', R(i, j) * Ts, 'Tio', zeros(0), 'tau', zeros(0, 1));
+        r = ctrl_mex('dc2dfrac', es, Ts, double(strcmp(method, 'foh')));
+        kR(i, j) = 0;
+        if isfield(r, 'delay')
+            kR(i, j) = r.delay.To;
+            r = rmfield(r, 'delay');
+        end
+        E{i, j} = ctrl_mex(p.cls, r);
+    end
+end
+Rs = E{1, 1};
+if strcmp(p.cls, 'tf')
+    Rs.num = cell(ny, nu);
+    Rs.den = cell(ny, nu);
+    for k = 1:ny * nu
+        Rs.num{k} = E{k}.num{1};
+        Rs.den{k} = E{k}.den{1};
+    end
+else
+    Rs.z = cell(ny, nu);
+    Rs.p = cell(ny, nu);
+    Rs.k = zeros(ny, nu);
+    for k = 1:ny * nu
+        Rs.z{k} = E{k}.z{1};
+        Rs.p{k} = E{k}.p{1};
+        Rs.k(k) = E{k}.k(1);
+    end
+end
+Rs = dset(Rs, p, kTi, kTo, kR, []);
+end
+
+function Rs = dplain(op, p0, Ts, code, w0)
+% the delay-free discretization (the paths of the c2d case)
+if strcmp(op, 'd2c')
+    Rs = ctrl_mex('d2c', p0, code, w0);
+else
+    Rs = ctrl_mex(op, p0, Ts, code, w0);
+end
+if isfield(Rs, 'cls') && isfield(p0, 'cls') && ~strcmp(Rs.cls, p0.cls)
+    Rs = ctrl_mex(p0.cls, Rs);
+end
+end
+
+function Rs = dset(Rs, p, Ti, To, Tio, tau)
+nt = numel(p.delay.tau);
+if ~strcmp(p.cls, 'ss')
+    Tio = reshape(Tio, numel(To), numel(Ti));
+else
+    Tio = zeros(0);
+end
+Rs.delay = struct('Ti', reshape(Ti, [], 1), 'To', reshape(To, [], 1), 'Tio', Tio, ...
+    'tau', reshape(tau, nt, 1));
+end
+
+function [k, f] = dsplit(T, Ts)
+% T = (k + f) Ts, f = 0 within 1e4 eps of an integer (ctrl_delay_split)
+x = T / Ts;
+r = round(x);
+near = abs(x - r) <= 1e4 * eps * max(x, 1);
+k = floor(x);
+k(near) = r(near);
+f = x - k;
+f(near) = 0;
+end
+
+function dthiran(thiran)
+if thiran > 0
+    error('ctrl:unsupported', ['Thiran approximation of fractional delays ' ...
+        '(ThiranOrder / FractDelayApproxOrder > 0) is not supported']);
+end
+end
+
+function dfracok(method)
+if ~any(strcmp(method, {'zoh', 'foh'}))
+    error('ctrl:unsupported', 'method %s with delays that are not multiples of the sample time is not supported', method);
 end
 end
 
