@@ -271,6 +271,50 @@ static int shift_diag(ctrl_ss *out, ctrl_int n, const double *T, double Ts, ctrl
     return CTRL_OK;
 }
 
+int ctrl_dsys_dropzero(ctrl_dsys *out, const ctrl_dsys *d, ctrl_arena *ar)
+{
+    ctrl_int nz = 0, nk = 0, k, m, nin, nout;
+    ctrl_int *ri, *ci;
+    double *tau, *zero;
+    ctrl_ss G, P, r;
+    *out = *d;
+    if (d->s.cls != CTRL_CLS_SS || d->nint == 0) return CTRL_OK;
+    for (k = 0; k < d->nint; ++k) nz += d->tau[k] == 0.0;
+    if (nz == 0) return CTRL_OK;
+    nk = d->nint - nz;
+    nin = d->nu + d->nint;
+    nout = d->ny + d->nint;
+    ri = (ctrl_int *)ctrl_arena_alloc(ar, (size_t)nout * sizeof(ctrl_int));
+    ci = (ctrl_int *)ctrl_arena_alloc(ar, (size_t)nin * sizeof(ctrl_int));
+    tau = (double *)ctrl_arena_alloc(ar, (size_t)(nk > 0 ? nk : 1) * sizeof(double));
+    zero = (double *)ctrl_arena_alloc(ar, (size_t)nz * sizeof(double));
+    if (!ri || !ci || !tau || !zero) return CTRL_E_NOMEM;
+    /* channels: external, the kept internal delays (in order), the zero ones */
+    for (k = 0; k < d->ny; ++k) ri[k] = k;
+    for (k = 0; k < d->nu; ++k) ci[k] = k;
+    m = 0;
+    for (k = 0; k < d->nint; ++k)
+        if (d->tau[k] != 0.0) {
+            ri[d->ny + m] = d->ny + k;
+            ci[d->nu + m] = d->nu + k;
+            tau[m++] = d->tau[k];
+        }
+    for (k = 0; k < d->nint; ++k)
+        if (d->tau[k] == 0.0) {
+            ri[d->ny + m] = d->ny + k;
+            ci[d->nu + m] = d->nu + k;
+            ++m;
+        }
+    for (k = 0; k < nz; ++k) zero[k] = 0.0;
+    CTRL_TRY(ctrl_ss_subsys(&G, &d->s.ss, nout, ri, nin, ci, ar));
+    CTRL_TRY(shift_diag(&P, nz, zero, ctrl_dsys_ts(d), ar));
+    CTRL_TRY(ctrl_ss_lft(&r, &G, &P, nz, nz, ar));
+    ctrl_sys_wrap_ss(&out->s, &r);
+    out->nint = nk;
+    out->tau = nk > 0 ? tau : NULL;
+    return CTRL_OK;
+}
+
 int ctrl_dsys_absorb(ctrl_dsys *out, const ctrl_dsys *d, int internal_only, ctrl_arena *ar)
 {
     double Ts = ctrl_dsys_ts(d);

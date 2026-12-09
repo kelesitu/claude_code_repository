@@ -713,15 +713,15 @@ int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s
 }
 
 /* settling time of the band tol: the last sample outside it, interpolated
- * (continuous) or the next sample (discrete); none: t[0]; the last
- * sample: NaN */
+ * (continuous) or the next sample (discrete); none: 0 (classes/stepinfo/
+ * double: MATLAB 0 for stepinfo(2.5), t = 1); the last sample: NaN */
 static double si_band(const double *y, const double *t, ctrl_int ns, double yf, double tol,
                       int discrete)
 {
     ctrl_int k, kout = -1;
     for (k = ns - 1; k >= 0; --k)
         if (fabs(y[k] - yf) > tol) { kout = k; break; }
-    if (kout < 0) return t[0];
+    if (kout < 0) return 0.0;
     if (kout == ns - 1) return nan_val();
     if (discrete) return t[kout + 1];
     {
@@ -782,6 +782,18 @@ void ctrl_stepinfo_data_v(ctrl_stepinfo *si, const double *y, const double *t, c
     y0 = base;
     dy = yf - y0;
     sg = dy > 0.0 ? 1.0 : (dy < 0.0 ? -1.0 : 0.0);
+    if (dy == 0.0) {
+        /* no rise (MATLAB: RiseTime NaN for stepinfo(2.5)); the settling
+         * range from the start */
+        si->rise = nan;
+        si->smin = HUGE_VAL;
+        si->smax = -HUGE_VAL;
+        for (k = 0; k < ns; ++k) {
+            if (y[k] < si->smin) si->smin = y[k];
+            if (y[k] > si->smax) si->smax = y[k];
+        }
+        return;
+    }
     for (k = 0; k < ns && (i10 < 0 || i90 < 0); ++k) {
         double z = (y[k] - y0) * sg;
         if (i10 < 0 && z >= rt[0] * fabs(dy)) i10 = k;

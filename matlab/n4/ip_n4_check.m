@@ -43,7 +43,7 @@ function out = ip_n4_check(varargin)
 %   robstab: the stabmarg bounds as for the multiloop disk margins and the
 %   same nominal stability (NaN CriticalFrequency). wcu: ss blocks of
 %   MATLAB's sizes and sample time, each stable with peak gain
-%   UpperBound * Bound, and usubs(usys, wcu) must have a pole at the
+%   UpperBound * Bound, and replaceBlock(usys, wcu) must have a pole at the
 %   critical frequency (1e-6). Its realization may differ from MATLAB's.
 %   info: fields, Model, Frequency and Bounds.
 %
@@ -799,6 +799,10 @@ blk = double(args{2});
 try
     [pb, pw, pc] = ctrl_call('mussv', args{1}, blk, 'peak');
 catch e
+    if strcmp(e.identifier, 'ctrl:unsupported')
+        inf = sprintf('%s; peak desteklenmiyor (%s)', inf, e.message);
+        return;
+    end
     st = 'FAIL';
     det = ['peak: ' e.message];
     return;
@@ -1196,7 +1200,7 @@ if nout >= 2
             return;
         end
         if isfinite(c.UpperBound)
-            tgt = c.UpperBound * usys.Uncertainty.(names{i}).Bound;
+            tgt = c.UpperBound * usys.Blocks.(names{i}).Bound;
             nx = norm(x, 'inf');
             if abs(nx - tgt) > 1e-6 * max(tgt, realmin) || (order(x) > 0 && ~isstable(x))
                 det = sprintf('wcu.%s: Hinf %.10g (beklenen UpperBound*Bound %.10g), kararli %d', ...
@@ -1209,7 +1213,7 @@ if nout >= 2
     if isfinite(wc) && isfinite(c.UpperBound) && hasdelay(usys) && usys.Ts == 0
         % time delays (pole() ignores them): a characteristic root at jwc
         % makes the response grow like 1/|w - wc| there
-        Hd = usubs(usys, w);
+        Hd = replaceBlock(usys, w);
         dw = max(wc, 1) * [1e-4, 1e-6];
         g1 = norm(freqresp(Hd, wc + dw(1)));
         g2 = norm(freqresp(Hd, wc + dw(2)));
@@ -1219,7 +1223,7 @@ if nout >= 2
         end
         inf = sprintf('%s, wcu: |H| %.3g -> %.3g (jw kok)', inf, g1, g2);
     elseif isfinite(wc) && isfinite(c.UpperBound)
-        p = pole(usubs(usys, w));
+        p = pole(replaceBlock(usys, w));
         if usys.Ts == 0
             z0 = 1i * wc;
         else

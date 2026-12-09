@@ -32,6 +32,14 @@ if ~isempty(k)
     nout = str2double(op(k+1:end));
     op = op(1:k-1);
 end
+% plain numeric operands (no model object): MATLAB's own double rules
+% (round 19, classes/*/double)
+if ~isempty(a) && all(cellfun(@(x) ~isobject(x), a)) && isnumeric(a{1})
+    [done, Rs, info] = numeric_op(op, a, nout, info);
+    if done
+        return;
+    end
+end
 lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', ...
     'series', 'parallel', 'feedback', 'uminus', 'index', 'getValue', 'nominal', ...
     'setBlockValue', 'setgain', 'getBlockValue', 'order', 'connect', 'genss', 'getprop', ...
@@ -42,6 +50,10 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'getSensitivity', 'getCompSensitivity', 'c2d', 'd2c', 'd2d', 'freqresp', 'step', ...
     'stepinfo', 'getGainCrossover', 'loopsens', 'robstab', 'diskmargin', 'allmargin', ...
     'margin', 'bandwidth', 'pade', 'hasdelay', 'hasInternalDelay', 'totaldelay'};
+if any(strcmp(op, {'minreal', 'sminreal', 'inv'})) && ~isempty(a) && islftlike(a{1})
+    [Rs, reg] = lft_reduce(op, a, reg);
+    return;
+end
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -69,6 +81,11 @@ qops = {'pole', 'zero', 'tzero', 'damp', 'dcgain', 'ssdata', 'dssdata', 'ctrb', 
     'numel', 'ndims', 'isempty', 'gram'};
 if any(strcmp(op, qops)) && ~isempty(a) && has_dly(a{1})
     [p, reg] = ctrl_pack(a{1}, reg, true);
+    if dint(p) && strcmp(op, 'gram')
+        % classes/gram/ss_intdelay: MATLAB errors
+        error('Control:general:NotSupportedInternalDelays', ['The "gram" command cannot be ' ...
+            'used for models with internal delays.']);
+    end
     if dint(p)
         if strcmp(op, 'isstable')
             error('Control:analysis:isstable1', ['The "isstable" command cannot assess the ' ...
@@ -183,10 +200,12 @@ switch op
             Rs = ctrl_mex('explicit', p);
         elseif numel(a) == 1 && ctrl_ismodel(a{1})
             % genss: current value; ss(uss): nominal value, class ss (R2019b)
-            if isa(a{1}, 'ultidyn') || (isa(a{1}, 'uss') && ~strcmp(op, 'ss'))
-                error('ctrl:unsupported', '%s of uncertain models is not supported', op);
-            end
+            % tf(uss), zpk(uss), ss/tf/zpk(ultidyn): the nominal value
+            % (classes/*/uss, ultidyn: MATLAB accepts them)
             [p, reg] = ctrl_pack(a{1}, reg);
+            if isa(a{1}, 'ultidyn') || isa(a{1}, 'uss')
+                p = ctrl_mex('getValue', p);
+            end
             Rs = ctrl_mex(op, p);
         elseif ~isempty(a) && ischar(a{1})
             Rs = ctrl_mex(op, ctor_var(op, a));  % tf('s'), zpk('z', Ts), ...
@@ -577,7 +596,7 @@ switch op
             end
         else
             one(a, op);
-            notclass(a{1}, op, {'tf', 'zpk'});
+            notclass(a{1}, op, {'tf', 'zpk', 'tunableGain', 'AnalysisPoint', 'ultidyn'});
             [p, reg] = ctrl_pack(a{1}, reg);
         end
         Rs = ctrl_mex(op, p);
@@ -647,12 +666,9 @@ switch op
         if ~(numel(a) == 2 || allsv) || ~isnumeric(a{2}) || ~isscalar(a{2})
             error('ctrl:unsupported', 'getGainCrossover: only getGainCrossover(sys, gain[, ''all''])');
         end
-        if isa(a{1}, 'uss') || isa(a{1}, 'ultidyn')
-            error('ctrl:unsupported', 'getGainCrossover of uncertain models is not supported');
-        end
         [p, reg] = ctrl_pack(a{1}, reg);
         if islftlike(a{1})
-            p = ctrl_mex('getValue', p);        % genss: current value
+            p = ctrl_mex('getValue', p);        % genss: current value; uss: nominal
         end
         if allsv
             r = ctrl_mex('gaincross', p, double(a{2}), 1);
@@ -1016,6 +1032,11 @@ switch op
             'amp', {'Amplitude', 'StepAmplitude'}, 1; 'delay', {'Delay'}, 0; ...
             'x0', {'InitialState', 'InitialCondition'}, []; 'time', {'Time'}, []; ...
             'ipar', {'InitialParameter', 'Parameter'}, []});
+        if ~isempty(pos) && isnumeric(pos{1}) && ~isempty(pos{1}) && ismatrix(pos{1})
+            % step(D, ...) of a numeric gain matrix: MATLAB accepts it as a
+            % static gain (classes/step/double)
+            pos{1} = ss(double(pos{1}));
+        end
         if isempty(pos) || ~ctrl_ismodel(pos{1})
             error('ctrl:unsupported', 'step: the first argument must be a model');
         end
@@ -1096,9 +1117,19 @@ switch op
         if numel(a) == 2
             band = double([a{2}{:}]);
         end
-        [p, reg] = ctrl_pack(a{1}, reg);
+        [p, reg] = ctrl_pack(a{1}, reg, true);
+        dl = [];
+        if isfield(p, 'delay')
+            % time delays: the states of H (getDelayModel) are scaled, the
+            % delays kept (classes/prescale/ss_intdelay)
+            dl = p.delay;
+            p = rmfield(p, 'delay');
+        end
         c = ctrl_mex('prescale', p, band);
         Rs = c{1};
+        if ~isempty(dl)
+            Rs.delay = dl;
+        end
         if nout >= 2
             info.out = {struct('SL', c{2}, 'SR', c{3}, 'Freqs', c{4}, 'RelAcc', c{5})};
         end
@@ -1152,7 +1183,10 @@ switch op
             end
             blk = double(a{2});
             mu_checkblk(blk, 'mussv');
-            [p, reg] = ctrl_pack(a{1}, reg);
+            [p, reg] = ctrl_pack(a{1}, reg, true);
+            if isfield(p, 'delay')
+                p = mu_dropdelay(p, blk);
+            end
             c = ctrl_mex('mupeak', p, blk);
             Rs = c{1};
             info.out = {c{2}, c{3}};
@@ -1313,7 +1347,12 @@ switch op
         if ~(ischar(o.muopt) || (isstring(o.muopt) && isscalar(o.muopt)))
             error('ctrl:arg', 'robstab: MussvOptions must be a character vector');
         end
-        [p, reg] = ctrl_pack(x, reg);
+        if has_dly(x) && ~islftlike(x)
+            % ss / tf / zpk with time delays: LFT data with delay blocks
+            [p, reg] = ctrl_pack(x, reg, 'lft');
+        else
+            [p, reg] = ctrl_pack(x, reg);
+        end
         names = {};
         bnd = ones(1, 0);
         uq = [];                          % the ultidyn blocks of p.blk
@@ -1474,6 +1513,79 @@ end
 end
 
 % ----------------------------------------------------------------------
+function [done, Rs, info] = numeric_op(op, a, nout, info)
+% operations whose operands are all plain numeric arrays, as MATLAB
+% (classes/*/double): the Control System Toolbox has no methods for
+% double, so model functions are undefined; arithmetic stays numeric;
+% damp(A) of a square matrix (eigenvalues); step(D, ...) and stepinfo(y)
+% keep their numeric forms (static gain / data). Other ops: done = false.
+done = true;
+Rs = [];
+undef = {'pole', 'zero', 'tzero', 'dcgain', 'evalfr', 'order', 'ssdata', 'dssdata', ...
+    'tfdata', 'zpkdata', 'gram', 'getPeakGain', 'sigma', 'freqresp', 'getGainCrossover', ...
+    'minreal', 'sminreal', 'loopsens', 'diskmargin', 'robstab', 'feedback', 'series', ...
+    'parallel', 'getValue', 'allmargin', 'margin', 'prescale', 'c2d', 'd2c', 'd2d', ...
+    'getBlockValue', 'setBlockValue', 'nominal', 'connect', 'getLoopTransfer', ...
+    'getIOTransfer', 'hasInternalDelay', 'totaldelay', 'getDelayModel', 'absorbDelay', ...
+    'isproper', 'lft', 'mussvextract'};
+arith = {'plus', 'minus', 'mtimes', 'uminus', 'mrdivide', 'mldivide', 'mpower', 'inv', ...
+    'horzcat', 'vertcat', 'blkdiag', 'append'};
+if any(strcmp(op, undef))
+    error('MATLAB:UndefinedFunction', ...
+        'Undefined function ''%s'' for input arguments of type ''%s''.', op, class(a{1}));
+end
+if any(strcmp(op, {'ctrb', 'obsv'})) && numel(a) < 2
+    error('MATLAB:minrhs', 'Not enough input arguments.');
+end
+if any(strcmp(op, arith))
+    x = cellfun(@double, a, 'UniformOutput', false);
+    switch op
+        case 'plus', Rs = x{1} + x{2};
+        case 'minus', Rs = x{1} - x{2};
+        case 'mtimes', Rs = x{1} * x{2};
+        case 'uminus', Rs = -x{1};
+        case 'mrdivide', Rs = x{1} / x{2};
+        case 'mldivide', Rs = x{1} \ x{2};
+        case 'mpower', Rs = x{1} ^ x{2};
+        case 'inv', Rs = inv(x{1});
+        case 'horzcat', Rs = horzcat(x{:});
+        case 'vertcat', Rs = vertcat(x{:});
+        otherwise, Rs = blkdiag(x{:});
+    end
+    return;
+end
+if strcmp(op, 'bandwidth') && numel(a) <= 2
+    % MATLAB's bandwidth(A[, type]) of a numeric matrix: lower / upper
+    % bandwidth (0 for a scalar)
+    [i, j] = find(double(a{1}));
+    lo = max([i - j; 0]);
+    up = max([j - i; 0]);
+    if numel(a) == 2 && strcmpi(a{2}, 'upper')
+        Rs = up;
+    else
+        Rs = lo;
+        info.out = {up};
+    end
+    return;
+end
+if strcmp(op, 'damp') && numel(a) == 1
+    A = double(a{1});
+    if size(A, 1) == size(A, 2)
+        r = eig(A);
+    else
+        r = roots(A(:)');
+    end
+    wn = abs(r);
+    z = -cos(angle(r));
+    z(wn == 0) = -1;
+    [wn, k] = sort(wn);
+    Rs = wn;
+    info.out = {z(k), r(k)};
+    return;
+end
+done = false;
+end
+
 function [H, fr, reg] = mu_resp(x, reg)
 % frequency response data of a mussv argument; fr: [] (double) or the
 % frequency data of the frd results
@@ -1504,6 +1616,45 @@ if ~isnumeric(v) || ~isscalar(v) || ~isreal(v) || ~isfinite(v)
     error('ctrl:unsupported', 'diskmargin: the skew must be a real scalar');
 end
 sg = double(v);
+end
+
+function p = mu_dropdelay(p, blk)
+% mussv(sys, blk, 'peak') of a model with input / output delays: at each
+% frequency the delays are unitary diagonal factors U M V; when U and V
+% are a scalar phase on every complex block's rows / columns they belong
+% to the structure and mu(U M V) = mu(M), so the peak is that of the
+% delay-free model. Other cases (internal or entry delays, real blocks,
+% unequal delays within a full block) are not supported.
+d = p.delay;
+bad = ~isempty(d.tau) || (~isempty(d.Tio) && any(d.Tio(:) ~= 0)) || any(blk(:, 1) < 0);
+r = abs(blk(:, 1));
+c = blk(:, 2);
+rep = c == 0;
+c(rep) = r(rep);
+Ti = zeros(sum(r), 1);
+To = zeros(sum(c), 1);
+if ~isempty(d.Ti), Ti = d.Ti(:); end
+if ~isempty(d.To), To = d.To(:); end
+if ~bad && (numel(Ti) ~= sum(r) || numel(To) ~= sum(c))
+    bad = true;
+end
+ci = 0;
+ri = 0;
+for k = 1:size(blk, 1)
+    if bad
+        break;
+    end
+    tin = Ti(ci + 1:ci + r(k));
+    tout = To(ri + 1:ri + c(k));
+    bad = any(tin ~= tin(1)) || any(tout ~= tout(1));
+    ci = ci + r(k);
+    ri = ri + c(k);
+end
+if bad
+    error('ctrl:unsupported', ['mussv(..., ''peak''): only input / output delays that ' ...
+        'are equal within each complex block']);
+end
+p = rmfield(p, 'delay');
 end
 
 function [nr, nc] = mu_size(blk)
@@ -1806,6 +1957,92 @@ k = k(o);
 end
 
 % ----------------------------------------------------------------------
+function [Rs, reg] = lft_reduce(op, a, reg)
+% minreal / sminreal / inv of genss, uss and lone blocks (classes/*):
+% the operation acts on the fixed part M of lft(M, Delta) with all its
+% channels (u, w in; y, z out), the blocks are kept. inv: M inverted on
+% the external channels (needs D11 = M(y, u) invertible):
+%   u = D11^-1 (y - C1 x - D12 w)
+% A lone block becomes a genss (uss for ultidyn).
+if strcmp(op, 'inv') && numel(a) ~= 1
+    error('ctrl:unsupported', 'inv: only inv(sys)');
+end
+if strcmp(op, 'sminreal') && numel(a) ~= 1
+    error('ctrl:unsupported', 'sminreal: only sminreal(sys)');
+end
+if strcmp(op, 'minreal') && (numel(a) > 2 || (numel(a) == 2 && ~isnumeric(a{2})))
+    error('ctrl:unsupported', 'minreal: only minreal(sys[, tol]) is supported');
+end
+if has_dly(a{1})
+    error('ctrl:unsupported', '%s of genss/uss models with time delays is not supported', op);
+end
+[p, reg] = ctrl_pack(a{1}, reg);
+M = p.M;
+switch op
+    case 'minreal'
+        if numel(a) == 2
+            p.M = ctrl_mex('minreal', M, a{2});
+        else
+            p.M = ctrl_mex('minreal', M);
+        end
+    case 'sminreal'
+        p.M = ctrl_mex('sminreal', M);
+    otherwise
+        [ny, nu] = ctrl_dims(p);
+        if ny ~= nu
+            error('Control:transformation:inv1', 'Cannot invert non-square system.');
+        end
+        if ~isempty(M.E)
+            error('ctrl:unsupported', 'inv of genss/uss models with a descriptor part is not supported');
+        end
+        % D11 = U S V' (rank r): u = V1 v1 + V2 v2, v1 = S1^-1 U1' (y - C1 x
+        % - D12 w) eliminated, v2 (m - r) algebraic states (descriptor
+        % part), as ctrl_ss_inv for ss models
+        iy = 1:ny;
+        iz = ny + 1:size(M.D, 1);
+        iu = 1:nu;
+        iw = nu + 1:size(M.D, 2);
+        A = M.A; B = M.B; C = M.C; D = M.D;
+        n = size(A, 1);
+        [U, S, V] = svd(D(iy, iu));
+        sv = diag(S);
+        r = sum(sv > ny * eps * max([sv; 0]));
+        G = V(:, 1:r) * diag(1 ./ sv(1:r)) * U(:, 1:r)';
+        U2 = U(:, r + 1:end);
+        V2 = V(:, r + 1:end);
+        k = ny - r;
+        B1 = B(:, iu); B2 = B(:, iw); C1 = C(iy, :); C2 = C(iz, :);
+        D12 = D(iy, iw); D21 = D(iz, iu); D22 = D(iz, iw);
+        R = struct('cls', 'ss', 'Ts', M.Ts);
+        R.A = [A - B1 * G * C1, B1 * V2; -U2' * C1, zeros(k)];
+        R.B = [B1 * G, B2 - B1 * G * D12; U2', -U2' * D12];
+        R.C = [-G * C1, V2; C2 - D21 * G * C1, D21 * V2];
+        R.D = [G, -G * D12; D21 * G, D22 - D21 * G * D12];
+        if k > 0
+            R.E = blkdiag(eye(n), zeros(k));
+        else
+            R.E = [];
+        end
+        p.M = R;
+end
+if any(strcmp(p.cls, {'tunableGain', 'AnalysisPoint', 'realp'}))
+    p.cls = 'genss';
+elseif strcmp(p.cls, 'ultidyn')
+    p.cls = 'uss';
+end
+Rs = p;
+Rs.value = ctrl_mex('getValue', Rs);
+v = Rs.value;
+if strcmp(op, 'inv') && ~isempty(v.E)
+    % the fixed part alone may be a singular pencil; the model at the
+    % block values must be regular (lone blocks: inv(K) is not an LFT of K)
+    N = size(v.A, 1);
+    if N > 0 && rank(v.A - 0.7071 * v.E) < N && rank(v.A + 1.3 * v.E) < N
+        error('ctrl:unsupported', 'inv: the inverse of this genss/uss model is not supported');
+    end
+end
+end
+
 function b = islftlike(x)
 b = any(strcmp(class(x), {'genss', 'uss', 'tunableGain', 'AnalysisPoint', 'ultidyn'}));
 end
@@ -1846,6 +2083,9 @@ if ~any(strcmp(class(sys), {'ss', 'tf', 'zpk'}))
     % genss, uss, blocks: no delays (ctrl_delays rejects delayed ones), as is
     ctrl_delays(sys);
     [Rs, reg] = ctrl_pack(sys, reg);
+    if isstruct(Rs) && isfield(Rs, 'M') && ~isfield(Rs, 'value')
+        Rs.value = ctrl_mex('getValue', Rs);   % as the other LFT results
+    end
     return;
 end
 [p, reg] = ctrl_pack(sys, reg, true);
@@ -2456,6 +2696,11 @@ if strcmp(p.cls, 'ss')
         Rs = dplain(op, p0, Ts, code, w0);
         Rs = dset(Rs, p, round(dl.Ti * sc / Ts), round(dl.To * sc / Ts), [], ...
             round(dl.tau * sc / Ts));
+        if isfield(Rs, 'delay') && any(Rs.delay.tau == 0)
+            % internal delays rounded to 0 are closed (probe7 tie/base:
+            % 0.5 - 2.5e-16 samples -> none left)
+            Rs = ctrl_mex('ddropzero', Rs);
+        end
     elseif frac && strcmp(method, 'impulse')
         Rs = dimpfrac(p0, dl, Ts);
     elseif frac
@@ -2521,7 +2766,7 @@ if rnd && thiran > 0
     return;
 end
 if rnd
-    Rs = dset(dplain(op, p0, Ts, code, w0), p, kTi, kTo, round(R), []);
+    Rs = dset(dplain(op, p0, Ts, code, w0), p, kTi, kTo, dtieround(R), []);
     return;
 end
 if ~strcmp(method, 'impulse')
@@ -2620,6 +2865,29 @@ k = floor(x);
 k(near) = r(near);
 f = x - k;
 f(near) = 0;
+end
+
+function k = dtieround(R)
+% tustin / matched rounding of the entry delays R (samples, tf / zpk):
+% to the nearest integer, half-sample ties up, except in MIMO models an
+% exact tie whose model has no other fractional entry goes down (probe6
+% tie_*, probe7 tie/*: [0 2; 0.5 3] -> [0 2; 0 3], [0 2; 0.5 3.5] ->
+% [0 2; 1 3], [0 2.5; 0.5 3] -> [0 3; 1 3]; SISO, row and column
+% models: 0.5 -> 1)
+k = round(R);
+if size(R, 1) < 2 || size(R, 2) < 2
+    return;
+end
+[kk, f] = dsplit(R, 1);
+fr = f ~= 0;
+tie = abs(f - 0.5) <= 1e-9;
+for t = reshape(find(tie), 1, [])
+    other = fr;
+    other(t) = false;
+    if ~any(other(:))
+        k(t) = kk(t);
+    end
+end
 end
 
 function th = dthiran_tf(D, N, Ts)
@@ -3158,6 +3426,12 @@ if ~isempty(wv)
 end
 if ~dlstable(q)
     c = {0, 0, NaN, wz, NaN, [0 0], wz, [], false};
+    return;
+end
+if isempty(U)
+    % no uncertain block: infinite margins, CriticalFrequency NaN (MATLAB,
+    % classes/robstab/tf_delay)
+    c = {Inf, Inf, NaN, wz, NaN, [Inf Inf], wz, [], true};
     return;
 end
 w = ddmgrid(q);

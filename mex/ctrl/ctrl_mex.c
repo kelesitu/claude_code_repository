@@ -1859,7 +1859,7 @@ static int run_dalg(const char *op, int nargs, const mxArray **args, mxArray **r
 {
     static const char *ops[] = {"dmtimes", "dplus", "dappend", "dhorzcat", "dvertcat",
                                 "dfeedback", "dlft", "duminus", "dsubsys", "dconvert",
-                                "dabsorb", "dorder", NULL};
+                                "dabsorb", "dorder", "ddropzero", NULL};
     ctrl_dsys a, b, r;
     int k, bin;
     for (k = 0; ops[k]; ++k) if (!strcmp(op, ops[k])) break;
@@ -1913,6 +1913,7 @@ static int run_dalg(const char *op, int nargs, const mxArray **args, mxArray **r
         break;
     }
     case 10: TRY(ctrl_dsys_absorb(&r, &a, nargs > 1 && scalar(args[1]) != 0.0, ar)); break;
+    case 12: TRY(ctrl_dsys_dropzero(&r, &a, ar)); break;
     default: {
         ctrl_int n = ctrl_dsys_order(&a, ar);
         if (n < 0) return CTRL_E_NOMEM;

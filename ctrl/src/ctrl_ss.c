@@ -360,6 +360,91 @@ static double d_rcond(ctrl_int m, double *LU, const double *D, int *exact_singul
     return rc;
 }
 
+/* inverse of an explicit model whose D has rank 0 < r < m (classes/inv/
+ * ss_2x2: MATLAB order n + m - r). D = U S V': with u = V1 v1 + V2 v2,
+ * v1 = S1^-1 U1' (y - C x) is eliminated and v2 stays as m - r
+ * algebraic states:
+ *   x' = (A - B V1 S1^-1 U1' C) x + B V2 v2 + B V1 S1^-1 U1' y
+ *   0  = -U2' C x + U2' y
+ *   u  = -V1 S1^-1 U1' C x + V2 v2 + V1 S1^-1 U1' y
+ * Returns 1 (not done) when D has full rank or rank 0. */
+static int inv_partial(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar)
+{
+    ctrl_int n = a->nx, m = a->ny, i, j, k, r = 0, N;
+    ctrl_lint lm = m, info = 0, lw = -1;
+    double *W, *sv, *U, *Vt, *G, *GC, q, *work, tol;
+    size_t mark = ctrl_arena_mark(ar);
+    W = ctrl_arena_doubles(ar, m * m);
+    sv = ctrl_arena_doubles(ar, m);
+    U = ctrl_arena_doubles(ar, m * m);
+    Vt = ctrl_arena_doubles(ar, m * m);
+    if (!W || !sv || !U || !Vt) { ctrl_arena_release(ar, mark); return CTRL_E_NOMEM; }
+    memcpy(W, a->D, (size_t)(m * m) * sizeof(double));
+    CTRL_F77(dgesvd)("A", "A", &lm, &lm, W, &lm, sv, U, &lm, Vt, &lm, &q, &lw, &info
+                     CTRL_SL2);
+    lw = (ctrl_lint)q;
+    work = ctrl_arena_doubles(ar, (ctrl_int)lw + 1);
+    if (!work) { ctrl_arena_release(ar, mark); return CTRL_E_NOMEM; }
+    CTRL_F77(dgesvd)("A", "A", &lm, &lm, W, &lm, sv, U, &lm, Vt, &lm, work, &lw, &info
+                     CTRL_SL2);
+    if (info != 0) { ctrl_arena_release(ar, mark); return 1; }
+    tol = (double)m * DBL_EPSILON * sv[0];
+    for (k = 0; k < m; ++k) if (sv[k] > tol) ++r;
+    if (r == 0 || r == m) { ctrl_arena_release(ar, mark); return 1; }
+    N = n + m - r;
+    /* G = V1 S1^-1 U1' (m x m), GC = G C (m x n) */
+    G = ctrl_arena_doubles(ar, m * m);
+    GC = ctrl_arena_doubles(ar, m * n + 1);
+    if (!G || !GC) { ctrl_arena_release(ar, mark); return CTRL_E_NOMEM; }
+    for (j = 0; j < m; ++j)
+        for (i = 0; i < m; ++i) {
+            double acc = 0.0;
+            for (k = 0; k < r; ++k) acc += Vt[k + i * m] * U[j + k * m] / sv[k];
+            G[i + j * m] = acc;
+        }
+    if (n > 0)
+        ctrl__gemm("N", "N", m, n, m, 1.0, G, CTRL_LD(m), a->C, LDY(a), 0.0, GC, CTRL_LD(m));
+    {
+        int st = ctrl_ss_alloc_e(out, N, m, m, a->Ts, 1, ar);
+        if (st) return st;
+    }
+    for (i = 0; i < n; ++i) out->E[i + i * N] = 1.0;
+    /* A' */
+    for (j = 0; j < n; ++j)
+        for (i = 0; i < n; ++i) out->A[i + j * N] = a->A[i + j * n];
+    if (n > 0)
+        ctrl__gemm("N", "N", n, n, m, -1.0, a->B, LDX(a), GC, CTRL_LD(m), 1.0, out->A,
+                   CTRL_LD(N));
+    for (k = 0; k < m - r; ++k) {
+        /* B V2(:, k) */
+        for (i = 0; i < n; ++i) {
+            double acc = 0.0;
+            for (j = 0; j < m; ++j) acc += a->B[i + j * n] * Vt[(r + k) + j * m];
+            out->A[i + (n + k) * N] = acc;
+        }
+        /* -U2(:, k)' C */
+        for (j = 0; j < n; ++j) {
+            double acc = 0.0;
+            for (i = 0; i < m; ++i) acc += U[i + (r + k) * m] * a->C[i + j * m];
+            out->A[(n + k) + j * N] = -acc;
+        }
+    }
+    /* B' = [B G; U2'] */
+    if (n > 0)
+        ctrl__gemm("N", "N", n, m, m, 1.0, a->B, LDX(a), G, CTRL_LD(m), 0.0, out->B,
+                   CTRL_LD(N));
+    for (k = 0; k < m - r; ++k)
+        for (j = 0; j < m; ++j) out->B[(n + k) + j * N] = U[j + (r + k) * m];
+    /* C' = [-G C, V2], D' = G */
+    for (j = 0; j < n; ++j)
+        for (i = 0; i < m; ++i) out->C[i + j * m] = -GC[i + j * m];
+    for (k = 0; k < m - r; ++k)
+        for (i = 0; i < m; ++i) out->C[i + (n + k) * m] = Vt[(r + k) + i * m];
+    memcpy(out->D, G, (size_t)(m * m) * sizeof(double));
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
 int ctrl_ss_inv(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar)
 {
     /* D invertible:  A' = A - B*Di*C; B' = B*Di; C' = -Di*C; D' = Di; E' = E
@@ -378,6 +463,10 @@ int ctrl_ss_inv(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar)
     if (rc < 0.0) return CTRL_E_NOMEM;
     /* MATLAB uses the augmented descriptor form when D is singular and
      * whenever the model already is a descriptor model */
+    if (m > 1 && a->E == NULL && (exact || rc < DBL_EPSILON)) {
+        int st = inv_partial(out, a, ar);
+        if (st <= 0) return st;
+    }
     if (m > 0 && (a->E != NULL || exact || rc < DBL_EPSILON)) {
         ctrl_int N = n + m;
         CTRL_TRY(ctrl_ss_alloc_e(out, N, m, m, a->Ts, 1, ar));

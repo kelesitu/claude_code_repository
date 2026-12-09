@@ -95,7 +95,10 @@ end
 
 % ---- numeric results (queries, properties, analysis) and cells of them
 if isnumeric(out) || islogical(out) || iscell(out)
-    [status, detail, info] = numcmp(op, out, Rs);
+    if nargin < 5
+        args = {};
+    end
+    [status, detail, info] = numcmp(op, out, Rs, args);
     if strcmp(status, 'FAIL') && any(strcmp(op, {'bandwidth', 'getGainCrossover'})) && ...
             nargin >= 5 && ~isempty(args) && isa(args{1}, 'lti') && hasdelay(args{1}) && ...
             isequal(size(out), size(Rs)) && relerr(double(Rs), double(out)) <= 1e-2
@@ -324,7 +327,7 @@ ok = eC <= max(1e-4, eM);
 end
 
 % ----------------------------------------------------------------------
-function [status, detail, info] = numcmp(op, out, Rs)
+function [status, detail, info] = numcmp(op, out, Rs, args)
 % numeric / logical / cell results. Exact queries 1e-12, computed results
 % (analysis functions) 1e-8; root sets may come in another order.
 status = 'pass';
@@ -337,7 +340,7 @@ if iscell(out)
         return;
     end
     for i = 1:numel(out)
-        [status, detail, inf1] = numcmp(op, out{i}, Rs{i});
+        [status, detail, inf1] = numcmp(op, out{i}, Rs{i}, args);
         info = joininfo(info, inf1);
         if ~strcmp(status, 'pass')
             detail = sprintf('hucre %d: %s', i, detail);
@@ -377,7 +380,7 @@ if any(strcmp(op, roots)) && isvector(out)
         return;
     end
 end
-if strcmp(op, 'margin') && nargin >= 5 && ~isempty(args) && isa(args{1}, 'lti') && ...
+if strcmp(op, 'margin') && ~isempty(args) && isa(args{1}, 'lti') && ...
         dapprox(args{1}) && isequal(size(out), size(Rs)) && ...
         all(isnan(double(out(:))) == isnan(double(Rs(:)))) && ...
         all(isinf(double(out(:))) == isinf(double(Rs(:))))

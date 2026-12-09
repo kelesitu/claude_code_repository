@@ -124,6 +124,9 @@ int ctrl_dsys_convert(ctrl_dsys *out, const ctrl_dsys *d, ctrl_class cls, ctrl_a
 /* discrete: delays replaced by shift registers (absorbDelay); internal_only
  * keeps the I/O delays */
 int ctrl_dsys_absorb(ctrl_dsys *out, const ctrl_dsys *d, int internal_only, ctrl_arena *ar);
+/* ss: internal delays equal to 0 closed (MATLAB drops them after c2d
+ * rounding: lft of H with the identity on their channels) */
+int ctrl_dsys_dropzero(ctrl_dsys *out, const ctrl_dsys *d, ctrl_arena *ar);
 int ctrl_dsys_mtimes(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, ctrl_arena *ar);
 int ctrl_dsys_plus(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, double sign,
                    ctrl_arena *ar);
