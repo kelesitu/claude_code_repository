@@ -675,8 +675,20 @@ switch op
         if strcmp(op, 'margin') && ~isequal(size(a{1}), [1 1])
             error('Control:analysis:margin1', 'MARGIN requires a SISO model.');
         end
-        [p, reg] = pack_value(a{1}, reg);       % genss/uss: current / nominal value
-        S = ctrl_mex('allmargin', p);
+        if has_dly(a{1})
+            [p, reg] = ctrl_pack(a{1}, reg, true);
+            if p.Ts ~= 0
+                S = ctrl_mex('allmargin', ctrl_mex('dabsorb', p));     % exact
+                if dint(p)
+                    [S.Stable] = deal(NaN);         % MATLAB: internal delays
+                end
+            else
+                S = dmargins(p);
+            end
+        else
+            [p, reg] = pack_value(a{1}, reg);   % genss/uss: current / nominal value
+            S = ctrl_mex('allmargin', p);
+        end
         if ~isempty(o.focus)
             f = double(o.focus);
             if numel(f) ~= 2 || ~isreal(f) || any(isnan(f)) || f(1) < 0 || f(2) <= f(1)
@@ -2644,4 +2656,208 @@ for it = 1:100
     end
 end
 w = (lo + hi) / 2;
+end
+
+function S = dmargins(p)
+% allmargin of a continuous model with time delays, from the exact
+% response L(jw) (MIMO: loop k with the other loops closed):
+%   GainMargin  1/|L| where L is real negative (phase crossings), on a
+%               grid that resolves the delay (spacing pi/(16 T)) up to
+%               wmax = max(110 max|pole, zero|, 10 pi/T) (provisional; the
+%               probe5 sweeps measure MATLAB's limit), refined by bisection
+%   PhaseMargin where |L| = 1 (SISO with I/O delays only: the exact gain
+%               crossings of the zero-delay model, |L| unchanged)
+%   DelayMargin (PM in rad, wrapped to [0, 2 pi)) / w
+%   Stable      SISO with I/O delays: Nyquist count on the indented
+%               imaginary axis; |L(Inf)| >= 1 (neutral loop) -> 0;
+%               internal delays or MIMO -> NaN (MATLAB)
+% Entries at w = 0 are those of the zero-delay model. At most 50 entries
+% per list (MATLAB's MIMO lists stop at 50).
+[ny, nu] = ctrl_dims(p);
+if ny ~= nu || ny == 0
+    error('Control:analysis:allmargin1', ...
+        'ALLMARGIN requires a nonempty linear model with as many inputs as outputs.');
+end
+q = ctrl_mex('dconvert', p, 'ss');
+p0 = ctrl_mex('nodelay', q);
+S0 = ctrl_mex('allmargin', p0);
+d = q.delay;
+T = sum([max([d.To(:); 0]), max([d.Ti(:); 0]), sum(d.tau(:))]);
+iod = ny == 1 && ~dint(q);
+r = [ctrl_mex('pole', p0); dzeros(p0)];
+r = abs(r(isfinite(r) & abs(r) > 0));
+wmax = max([110 * max([r; 0]), 10 * pi / T]);
+wmin = 1e-3;
+if ~isempty(r)
+    wmin = min(r) / 100;
+end
+w = unique([logspace(log10(wmin) - 2, log10(wmax), 4000), wmin:pi / (16 * T):wmax]);
+cap = 50;
+fn = {'GainMargin', 'GMFrequency', 'PhaseMargin', 'PMFrequency', 'DelayMargin', ...
+    'DMFrequency', 'Stable'};
+S = repmat(cell2struct(cell(7, 1), fn, 1), ny, 1);
+for k = 1:ny
+    Lw = dloop(q, w, k);
+    % ---- gain margins: Im L changes sign with Re L < 0
+    z0 = S0(k).GMFrequency == 0;
+    gw = S0(k).GMFrequency(z0);
+    gm = S0(k).GainMargin(z0);
+    f = imag(Lw);
+    i = find((sign(f(1:end-1)) .* sign(f(2:end)) < 0 | f(1:end-1) == 0) & ...
+        (real(Lw(1:end-1)) < 0 | real(Lw(2:end)) < 0));
+    for j = i(:)'
+        wc = dbisect(@(x) imag(dloop(q, x, k)), w(j), w(j + 1));
+        Lc = dloop(q, wc, k);
+        if real(Lc) < 0
+            gw(end + 1) = wc; %#ok<AGROW>
+            gm(end + 1) = 1 / abs(Lc); %#ok<AGROW>
+        end
+    end
+    [gw, o] = sort(gw);
+    gm = gm(o);
+    n = min(cap, numel(gw));
+    S(k).GainMargin = reshape(gm(1:n), 1, []);
+    S(k).GMFrequency = reshape(gw(1:n), 1, []);
+    % ---- phase and delay margins
+    m = abs(Lw) - 1;
+    if all(abs(m) <= 1e-12)
+        % |L| = 1 at every frequency (k exp(-T s), |k| = 1)
+        S(k).PhaseMargin = 0;
+        S(k).PMFrequency = Inf;
+        S(k).DelayMargin = 0;
+        S(k).DMFrequency = Inf;
+        S(k).Stable = 0;
+        continue;
+    end
+    z0 = S0(k).PMFrequency == 0;
+    pw = S0(k).PMFrequency(z0);
+    if iod
+        wc = ctrl_mex('gaincross', p0, 1);
+        pw = [pw, reshape(wc(wc >= 1e-6 | wc == 0 & ~any(z0)), 1, [])];
+    else
+        i = find(sign(m(1:end-1)) .* sign(m(2:end)) < 0 | m(1:end-1) == 0);
+        for j = i(:)'
+            pw(end + 1) = dbisect(@(x) abs(dloop(q, x, k)) - 1, w(j), w(j + 1)); %#ok<AGROW>
+        end
+    end
+    pw = sort(pw);
+    pw = pw(1:min(cap, end));
+    pm = zeros(size(pw));
+    dm = zeros(size(pw));
+    for j = 1:numel(pw)
+        Lc = dloop(q, pw(j), k);
+        if pw(j) == 0
+            Lc = real(Lc);
+        end
+        ph = atan2(imag(Lc), real(Lc)) * 180 / pi;
+        pm(j) = mod(ph + 360, 360) - 180;
+        lag = pm(j);
+        if lag < 0
+            lag = lag + 360;
+        end
+        dm(j) = Inf;
+        if pw(j) > 0
+            dm(j) = lag * pi / 180 / pw(j);
+        end
+    end
+    S(k).PhaseMargin = reshape(pm, 1, []);
+    S(k).PMFrequency = reshape(pw, 1, []);
+    S(k).DelayMargin = reshape(dm, 1, []);
+    S(k).DMFrequency = reshape(pw, 1, []);
+    if iod
+        S(k).Stable = dstable(q, p0, T, S(k).GainMargin);
+    else
+        S(k).Stable = NaN;
+    end
+end
+end
+
+function z = dzeros(p0)
+% transmission zeros of a SISO (or square) zero-delay model
+r = ctrl_mex('tzero', p0);
+z = r{1}(:);
+end
+
+function L = dloop(q, w, k)
+% loop transfer at channel k with the other loops closed (negative unity
+% feedback), from the exact response
+H = ctrl_mex('dfreqresp', q, w);
+n = size(H, 1);
+if n == 1
+    L = reshape(H, 1, []);
+    return;
+end
+o = [1:k-1, k+1:n];
+L = zeros(1, numel(w));
+for i = 1:numel(w)
+    Hi = H(:, :, i);
+    L(i) = Hi(k, k) - Hi(k, o) * ((eye(n - 1) + Hi(o, o)) \ Hi(o, k));
+end
+end
+
+function x = dbisect(f, lo, hi)
+% root of the real function f in [lo, hi] (sign change), to rounding
+flo = f(lo);
+if flo == 0
+    x = lo;
+    return;
+end
+for it = 1:200
+    x = (lo + hi) / 2;
+    fx = f(x);
+    if fx == 0
+        return;
+    end
+    if sign(fx) == sign(flo)
+        lo = x;
+        flo = fx;
+    else
+        hi = x;
+    end
+    if hi - lo <= 4 * eps(hi)
+        break;
+    end
+end
+x = (lo + hi) / 2;
+end
+
+function st = dstable(q, p0, T, gm)
+% closed-loop stability of feedback(L, 1), L = L0 exp(-T s) SISO:
+% Z = P - (2 D1 - m pi) / (2 pi), D1 the phase change of 1 + L(jw) for
+% w from 0+ to beyond the last frequency with |L| >= rho, m the poles of
+% L0 at s = 0 and P those in the open right half plane
+st = 0;
+if any(abs(gm - 1) <= 1e-9)
+    return;                             % -1 on the Nyquist curve
+end
+pl = ctrl_mex('pole', p0);
+sc = max([abs(pl); 1]);
+if isempty(p0.E)
+    D0 = abs(p0.D);
+else
+    D0 = abs(ctrl_mex('dfreqresp', p0, 1e8 * sc));
+end
+if ~(D0 < 1)
+    return;                             % neutral: infinitely many roots near the axis
+end
+m = nnz(abs(pl) <= 1e-10 * sc);
+P = nnz(real(pl) > 1e-10 * sc);
+if any(abs(real(pl)) <= 1e-10 * sc & abs(pl) > 1e-10 * sc)
+    st = NaN;                           % poles on the imaginary axis
+    return;
+end
+rho = max(0.5, (1 + D0) / 2);
+wr = ctrl_mex('gaincross', p0, rho);
+r = abs([pl; dzeros(p0)]);
+r = r(isfinite(r) & r > 0);
+W = max([wr(:); r; 1]) * 10;
+lo = 1e-6;
+if ~isempty(r)
+    lo = min(r) * 1e-6;
+end
+w = unique([logspace(log10(lo), log10(W), 20000), lo:pi / (32 * T):W]);
+g = 1 + reshape(ctrl_mex('dfreqresp', q, w), 1, []);
+D1 = sum(angle(g(2:end) ./ g(1:end-1)));
+Z = P - (2 * D1 - m * pi) / (2 * pi);
+st = double(abs(Z) < 0.25);
 end

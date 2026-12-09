@@ -16,6 +16,10 @@ function [status, detail, info] = ip_n4_compare(op, out, Rs, reg, args)
 %   allmargin/margin: MATLAB refines the crossings only to a tolerance
 %   (errors up to about 1e-3 were measured); the structure (entries, Inf,
 %   Stable) must agree, values within 5e-3 relative or 1e-4 absolute.
+%   With time delays (dmargincmp) every C entry is checked against
+%   MATLAB's exact freqresp; with internal delays MATLAB's own values are
+%   approximate (several percent) and only Stable (and for margin the
+%   Inf/NaN pattern) must agree.
 %   getGainCrossover: crossings at a rounding-level frequency (DC gain
 %   equal to the level) agree when both are below 1e-6.
 %
@@ -46,7 +50,11 @@ info = '';
 
 % ---- allmargin: struct array of margins
 if isstruct(out) && strcmp(op, 'allmargin')
-    [status, detail, info] = margincmp(out, Rs);
+    if nargin >= 5 && ~isempty(args) && isa(args{1}, 'lti') && hasdelay(args{1})
+        [status, detail, info] = dmargincmp(out, Rs, args{1});
+    else
+        [status, detail, info] = margincmp(out, Rs);
+    end
     return;
 end
 
@@ -355,6 +363,16 @@ if any(strcmp(op, roots)) && isvector(out)
         return;
     end
 end
+if strcmp(op, 'margin') && nargin >= 5 && ~isempty(args) && isa(args{1}, 'lti') && ...
+        dapprox(args{1}) && isequal(size(out), size(Rs)) && ...
+        all(isnan(double(out(:))) == isnan(double(Rs(:)))) && ...
+        all(isinf(double(out(:))) == isinf(double(Rs(:))))
+    % MATLAB's margins of models with internal delays are approximate
+    % (errors up to about 8 % measured); C's come from its allmargin, whose
+    % entries are checked against MATLAB's exact freqresp (dmargexact)
+    info = sprintf('gecikmeli model: MATLAB yaklasik (%.1e)', relerr(double(Rs), double(out)));
+    return;
+end
 if strcmp(op, 'margin')
     [ok, em] = margintol(double(out), double(Rs));
     if ok
@@ -528,6 +546,171 @@ for k = 1:numel(out)
 end
 if worst > 1e-8
     info = sprintf('MATLAB marji yaklasik (%.1e)', worst);
+end
+end
+
+function t = dapprox(sys)
+% MATLAB's allmargin/margin is approximate: internal delays (also those
+% that closing the other loops of a MIMO model creates)
+t = hasdelay(sys) && ((isa(sys, 'ss') && ~isempty(sys.InternalDelay)) || ...
+    (size(sys, 1) > 1 && sys.Ts == 0));
+end
+
+function [status, detail, info] = dmargincmp(out, Rs, sys)
+% allmargin of a model with time delays. Every C entry is checked against
+% MATLAB's exact frequency response (dmargexact). Values against
+% MATLAB's allmargin:
+%   internal delays / MIMO loops (dapprox): MATLAB's lists are approximate
+%     (errors of several percent, spurious high-frequency entries), so
+%     only Stable must agree;
+%   I/O delays: as margincmp, except that the gain-margin lists may stop
+%     at a different frequency (the limit MATLAB uses is not known yet,
+%     probe5): the common entries must agree.
+[status, detail, info] = dmargexact(Rs, sys);
+if strcmp(status, 'FAIL')
+    return;
+end
+if ~isstruct(Rs) || ~isequal(size(out), size(Rs))
+    status = 'FAIL';
+    detail = sprintf('struct boyutu %s / C %s', mat2str(size(out)), mat2str(size(Rs)));
+    return;
+end
+for k = 1:numel(out)
+    a = double(out(k).Stable);
+    b = double(Rs(k).Stable);
+    if ~(isequal(a, b) || (isnan(a) && isnan(b)))
+        status = 'FAIL';
+        detail = sprintf('dongu %d Stable: %g / C %g', k, a, b);
+        return;
+    end
+end
+if dapprox(sys)
+    info = [info ' MATLAB yaklasik (ic gecikme): degerler karsilastirilmadi'];
+    return;
+end
+O = out;
+R = Rs;
+cut = '';
+for k = 1:numel(out)
+    na = numel(out(k).GainMargin);
+    nb = numel(Rs(k).GainMargin);
+    if na ~= nb
+        n = min(na, nb);
+        O(k).GainMargin = O(k).GainMargin(1:n);
+        O(k).GMFrequency = O(k).GMFrequency(1:n);
+        R(k).GainMargin = R(k).GainMargin(1:n);
+        R(k).GMFrequency = R(k).GMFrequency(1:n);
+        cut = sprintf('%s kesim: MATLAB %d / C %d kazanc payi', cut, na, nb);
+    end
+end
+[status, detail, inf2] = margincmp(O, R);
+info = strtrim([info ' ' inf2 cut]);
+end
+
+function [status, detail, info] = dmargexact(R, sys)
+% the C margins against MATLAB's exact frequency response of the loop
+% (MIMO: loop k with the other loops closed): at a gain-margin frequency
+% L is real negative with 1/|L| = GM, at a phase-margin frequency |L| = 1
+% with the phase margin and delay margin of L; and every phase crossing
+% and gain crossing on a dense grid (spacing pi/(16 T)) up to the largest
+% C frequency has its entry
+status = 'pass';
+detail = '';
+info = '';
+if ~isstruct(R) || ~isfield(R, 'GainMargin')
+    return;
+end
+if isa(sys, 'ss') && ~isempty(sys.InternalDelay)
+    T = max([sys.InputDelay(:); 0]) + max([sys.OutputDelay(:); 0]) + sum(sys.InternalDelay);
+else
+    T = max([reshape(totaldelay(sys), [], 1); 0]);
+end
+if sys.Ts > 0
+    T = T * sys.Ts;
+end
+T = max(T, eps);
+n = size(sys, 1);
+for k = 1:numel(R)
+    Lf = @(w) loopresp(sys, w, k, n);
+    gw = double(R(k).GMFrequency(:));
+    gm = double(R(k).GainMargin(:));
+    for i = find(isfinite(gw) & gw > 0 & isfinite(gm))'
+        L = Lf(gw(i));
+        if ~(abs(imag(L)) <= 1e-6 * abs(L) && real(L) < 0 && abs(1 / abs(L) - gm(i)) <= 1e-6 * gm(i))
+            status = 'FAIL';
+            detail = sprintf('dongu %d GM %.6g @ %.6g: MATLAB freqresp L = %s', k, gm(i), gw(i), num2str(L));
+            return;
+        end
+    end
+    pw = double(R(k).PMFrequency(:));
+    pm = double(R(k).PhaseMargin(:));
+    dm = double(R(k).DelayMargin(:));
+    for i = find(isfinite(pw) & pw > 0)'
+        L = Lf(pw(i));
+        ph = mod(angle(L) * 180 / pi + 360, 360) - 180;
+        lag = mod(ph, 360) * pi / 180 / pw(i);
+        if sys.Ts > 0
+            lag = lag / sys.Ts;                 % discrete: samples
+        end
+        if ~(abs(abs(L) - 1) <= 1e-6 && abs(ph - pm(i)) <= 1e-4 && ...
+                (i > numel(dm) || abs(lag - dm(i)) <= 1e-6 * max(1, dm(i))))
+            status = 'FAIL';
+            detail = sprintf('dongu %d PM %.6g @ %.6g: MATLAB freqresp L = %s', k, pm(i), pw(i), num2str(L));
+            return;
+        end
+    end
+    % completeness up to the largest C frequency (a list of 50 entries,
+    % C's cap: up to its last entry)
+    wt = max([gw(isfinite(gw)); pw(isfinite(pw)); 1]);
+    wg = wt;
+    wp = wt;
+    if numel(gw) >= 50
+        wg = max(gw);
+    end
+    if numel(pw) >= 50
+        wp = max(pw);
+    end
+    if sys.Ts > 0
+        wt = min(wt, pi / sys.Ts);
+    end
+    w = unique([logspace(-3, log10(wt), 4000), 1e-3:pi / (16 * T):wt]);
+    w = w(w <= wt * (1 - 1e-9));
+    L = Lf(w);
+    f = imag(L);
+    big = abs(f) > 1e-10 * abs(L);
+    for i = find(f(1:end-1) .* f(2:end) < 0 & (big(1:end-1) | big(2:end)) & ...
+            real(L(1:end-1)) < 0 & real(L(2:end)) < 0 & w(2:end) <= wg)
+        if ~any(gw >= w(i) * (1 - 1e-6) & gw <= w(i + 1) * (1 + 1e-6))
+            status = 'FAIL';
+            detail = sprintf('dongu %d: faz kesisimi [%.6g, %.6g] listede yok', k, w(i), w(i + 1));
+            return;
+        end
+    end
+    m = abs(L) - 1;
+    big = abs(m) > 1e-10;
+    for i = find(m(1:end-1) .* m(2:end) < 0 & (big(1:end-1) | big(2:end)) & w(2:end) <= wp)
+        if ~any(pw >= w(i) * (1 - 1e-6) & pw <= w(i + 1) * (1 + 1e-6))
+            status = 'FAIL';
+            detail = sprintf('dongu %d: kazanc kesisimi [%.6g, %.6g] listede yok', k, w(i), w(i + 1));
+            return;
+        end
+    end
+end
+info = 'C paylari MATLAB freqresp ile dogrulandi';
+end
+
+function L = loopresp(sys, w, k, n)
+% loop k with the other loops closed (negative unity feedback)
+H = freqresp(sys, w);
+if n == 1
+    L = reshape(H, 1, []);
+    return;
+end
+o = [1:k-1, k+1:n];
+L = zeros(1, numel(w));
+for i = 1:numel(w)
+    Hi = H(:, :, i);
+    L(i) = Hi(k, k) - Hi(k, o) * ((eye(n - 1) + Hi(o, o)) \ Hi(o, k));
 end
 end
 

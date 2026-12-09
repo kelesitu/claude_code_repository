@@ -19,7 +19,8 @@ function summary = ip_ref_run(varargin)
 %   Categories: construct, convert, arith, intercon, gen, minreal, sizes,
 %   names, descriptor, realize, extra (Faz0 Nesne); query, freq, time,
 %   disc, loop (Faz0b toolbox functions); probe, probe2, probe3, probe4
-%   (round-6 to round-9 rule probes); robust (round 12: loopsens, mussv,
+%   (round-6 to round-9 rule probes), probe5 (round 16: allmargin with
+%   time delays); robust (round 12: loopsens, mussv,
 %   mussvextract, diskmargin, robstab); classes (round 13: which object
 %   classes each function accepts; meant for ip_n4_run('classes')); delay
 %   (round 14: models with time delays through every function).
@@ -38,7 +39,7 @@ end
 
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
     'sizes', 'names', 'descriptor', 'realize', 'extra', ...
-    'query', 'freq', 'time', 'disc', 'loop', 'probe', 'probe2', 'probe3', 'probe4', ...
+    'query', 'freq', 'time', 'disc', 'loop', 'probe', 'probe2', 'probe3', 'probe4', 'probe5', ...
     'robust', 'classes', 'delay'};
 opts = struct('Parallel', false, 'Resume', true, 'Verbose', false);
 optnames = fieldnames(opts);
