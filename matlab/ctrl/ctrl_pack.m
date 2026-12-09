@@ -1,9 +1,14 @@
-function [s, reg] = ctrl_pack(x, reg)
+function [s, reg] = ctrl_pack(x, reg, dly)
 %CTRL_PACK  MATLAB model or matrix -> data understood by ctrl_mex.
 %
 %   [s, reg] = ctrl_pack(x)
 %   [s, reg] = ctrl_pack(x, reg)   reg: block registry shared by all
 %                                  operands of one operation (ctrl_reg)
+%   [s, reg] = ctrl_pack(x, reg, true)  time delays allowed (operations
+%                                  with delay support): ss/tf/zpk with
+%                                  delays get the field delay = struct(Ti,
+%                                  To, Tio, tau), ss with internal delays
+%                                  the model H of getDelayModel (ctrl_delays)
 %
 %   double / logical      -> real double matrix (static gain)
 %   ss, dss               -> struct cls='ss',  A, B, C, D, E ([] = explicit), Ts
@@ -19,6 +24,14 @@ function [s, reg] = ctrl_pack(x, reg)
 if nargin < 2 || isempty(reg)
     reg = ctrl_reg();
 end
+if nargin >= 3 && dly && any(strcmp(class(x), {'ss', 'tf', 'zpk'})) && ismatrix(x)
+    [x0, d] = ctrl_delays(x);
+    [s, reg] = ctrl_pack(x0, reg);
+    if any(d.Ti) || any(d.To) || any(d.Tio(:)) || ~isempty(d.tau)
+        s.delay = struct('Ti', d.Ti, 'To', d.To, 'Tio', d.Tio, 'tau', d.tau);
+    end
+    return;
+end
 if isnumeric(x) || islogical(x)
     if ~ismatrix(x) || ~isreal(x)
         error('ctrl:unsupported', 'only real 2-D numeric arrays are supported');
@@ -31,9 +44,9 @@ if ~ismatrix(x) || numel(size(x)) > 2
 end
 if has_delay(x)
     % the C data have no delays: ignoring them would give wrong results
-    error('ctrl:unsupported', ['models with time delays are not supported: ' ...
-        'approximate them first with ctrl_call(''pade'', sys, N) (continuous) ' ...
-        'or absorbDelay (discrete)']);
+    error('ctrl:unsupported', ['this operation does not yet support models with ' ...
+        'time delays: approximate them first with ctrl_call(''pade'', sys, N) ' ...
+        '(continuous) or absorbDelay (discrete)']);
 end
 switch class(x)
     case 'ss'

@@ -322,31 +322,13 @@ static void pmul(double *c, const double *a, ctrl_int na, const double *b, ctrl_
         for (j = 0; j < nb; ++j) c[i + j] += a[i] * b[j];
 }
 
-static int keep_ok(const double *T, const double *N, ctrl_int n)
-{
-    ctrl_int k;
-    if (!T) return 1;
-    for (k = 0; k < n; ++k)
-        if (T[k] != 0.0 && (!N || N[k] < 0.0)) return 0;
-    return 1;
-}
-
-int ctrl_dsys_pade(ctrl_sys *out, const ctrl_dsys *d, const double *Ni, const double *No,
-                   const double *Nx, ctrl_arena *ar)
+/* tf/zpk with every (nonzero) delay of d replaced; d->nint = 0 */
+static int pade_tfzpk(ctrl_sys *out, const ctrl_dsys *d, const double *Ni, const double *No,
+                      const double *Nx, ctrl_arena *ar)
 {
     ctrl_int ny = d->ny, nu = d->nu, i, j, q;
     double Ts = ctrl_dsys_ts(d);
     int st;
-    st = ctrl_dsys_check(d);
-    if (st) return st;
-    if (!ctrl_dsys_has(d)) {
-        *out = d->s;
-        return CTRL_OK;
-    }
-    if (Ts != 0.0) return CTRL_E_TS;
-    if (!keep_ok(d->Ti, Ni, nu) || !keep_ok(d->To, No, ny) ||
-        !keep_ok(d->Tio, Nx, ny * nu) || !keep_ok(d->tau, Nx, d->nint))
-        return CTRL_E_NOTIMPL;
     if (d->s.cls == CTRL_CLS_TF) {
         const ctrl_tf *g = &d->s.tf;
         ctrl_int ne = ny * nu, tot = 0, e;
@@ -474,28 +456,107 @@ int ctrl_dsys_pade(ctrl_sys *out, const ctrl_dsys *d, const double *Ni, const do
         }
         return CTRL_OK;
     }
+    return CTRL_E_ARG;
+}
+
+/* copy of v (n) with the entries whose order is negative (kept) or
+ * nonnegative (approximated) set to 0; NULL when v is NULL */
+static double *mask(const double *v, const double *N, ctrl_int n, int kept, ctrl_arena *ar)
+{
+    ctrl_int k;
+    double *r;
+    if (!v) return NULL;
+    r = ctrl_arena_doubles(ar, n > 0 ? n : 1);
+    if (!r) return NULL;
+    for (k = 0; k < n; ++k) {
+        int keep = !N || N[k] < 0.0;
+        r[k] = (keep == kept) ? v[k] : 0.0;
+    }
+    return r;
+}
+
+int ctrl_dsys_pade(ctrl_dsys *out, const ctrl_dsys *d, const double *Ni, const double *No,
+                   const double *Nx, ctrl_arena *ar)
+{
+    ctrl_int ny = d->ny, nu = d->nu, ne = ny * nu, k;
+    double Ts = ctrl_dsys_ts(d);
+    double *Tia, *Toa, *Tioa;
+    int st = ctrl_dsys_check(d);
+    if (st) return st;
+    *out = *d;
+    if (!ctrl_dsys_has(d)) return CTRL_OK;
+    if (Ts != 0.0) return CTRL_E_TS;
+    Tia = mask(d->Ti, Ni, nu, 0, ar);
+    Toa = mask(d->To, No, ny, 0, ar);
+    Tioa = mask(d->Tio, Nx, ne, 0, ar);
+    out->Ti = mask(d->Ti, Ni, nu, 1, ar);
+    out->To = mask(d->To, No, ny, 1, ar);
+    out->Tio = mask(d->Tio, Nx, ne, 1, ar);
+    if ((d->Ti && (!Tia || !out->Ti)) || (d->To && (!Toa || !out->To)) ||
+        (d->Tio && (!Tioa || !out->Tio)))
+        return CTRL_E_NOMEM;
+    if (d->s.cls != CTRL_CLS_SS) {
+        ctrl_dsys a = *d;
+        a.Ti = Tia; a.To = Toa; a.Tio = Tioa; a.nint = 0; a.tau = NULL;
+        return pade_tfzpk(&out->s, &a, Ni, No, Nx, ar);
+    }
     {
-        /* ss: diag(P(To)) * lft(H, diag(P(tau))) * diag(P(Ti)) */
+        /* ss: diag(P(To)) * lft(H, diag(P(tau))) * diag(P(Ti)); the kept
+         * internal delays stay the last channels, in their order */
         ctrl_ss G = d->s.ss, P, r;
-        if (d->nint > 0) {
-            st = pade_diag(&P, d->nint, d->tau, Nx, Ts, ar);
-            if (!st) st = ctrl_ss_lft(&r, &G, &P, d->nint, d->nint, ar);
-            if (st) return st;
-            G = r;
+        ctrl_int nk = 0, na = 0, nint = d->nint;
+        double *Te, *Ne;
+        if (nint > 0) {
+            ctrl_int *rows = ctrl_arena_ints(ar, ny + nint), *cols = ctrl_arena_ints(ar, nu + nint);
+            double *ta = ctrl_arena_doubles(ar, nint), *na_ = ctrl_arena_doubles(ar, nint);
+            double *tk = ctrl_arena_doubles(ar, nint);
+            if (!rows || !cols || !ta || !na_ || !tk) return CTRL_E_NOMEM;
+            for (k = 0; k < ny; ++k) rows[k] = k;
+            for (k = 0; k < nu; ++k) cols[k] = k;
+            for (k = 0; k < nint; ++k)
+                if (!Nx || Nx[k] < 0.0) {
+                    rows[ny + nk] = ny + k; cols[nu + nk] = nu + k;
+                    tk[nk++] = d->tau[k];
+                }
+            for (k = 0; k < nint; ++k)
+                if (Nx && Nx[k] >= 0.0) {
+                    rows[ny + nk + na] = ny + k; cols[nu + nk + na] = nu + k;
+                    ta[na] = d->tau[k]; na_[na++] = Nx[k];
+                }
+            if (na > 0) {
+                st = ctrl_ss_subsys(&r, &G, ny + nint, rows, nu + nint, cols, ar);
+                if (!st) st = pade_diag(&P, na, ta, na_, Ts, ar);
+                if (!st) st = ctrl_ss_lft(&G, &r, &P, na, na, ar);
+                if (st) return st;
+            }
+            out->nint = nk;
+            out->tau = nk ? tk : NULL;
         }
-        if (any_nz(d->Ti, nu)) {
-            st = pade_diag(&P, nu, d->Ti, Ni, Ts, ar);
+        /* I/O factors, identity on the kept internal channels */
+        Te = ctrl_arena_doubles(ar, (nu > ny ? nu : ny) + nk + 1);
+        Ne = ctrl_arena_doubles(ar, (nu > ny ? nu : ny) + nk + 1);
+        if (!Te || !Ne) return CTRL_E_NOMEM;
+        if (any_nz(Tia, nu)) {
+            for (k = 0; k < nu + nk; ++k) {
+                Te[k] = k < nu ? Tia[k] : 0.0;
+                Ne[k] = k < nu ? Ni[k] : 0.0;
+            }
+            st = pade_diag(&P, nu + nk, Te, Ne, Ts, ar);
             if (!st) st = ctrl_ss_mtimes(&r, &G, &P, ar);
             if (st) return st;
             G = r;
         }
-        if (any_nz(d->To, ny)) {
-            st = pade_diag(&P, ny, d->To, No, Ts, ar);
+        if (any_nz(Toa, ny)) {
+            for (k = 0; k < ny + nk; ++k) {
+                Te[k] = k < ny ? Toa[k] : 0.0;
+                Ne[k] = k < ny ? No[k] : 0.0;
+            }
+            st = pade_diag(&P, ny + nk, Te, Ne, Ts, ar);
             if (!st) st = ctrl_ss_mtimes(&r, &P, &G, ar);
             if (st) return st;
             G = r;
         }
-        ctrl_sys_wrap_ss(out, &G);
+        ctrl_sys_wrap_ss(&out->s, &G);
         return CTRL_OK;
     }
 }

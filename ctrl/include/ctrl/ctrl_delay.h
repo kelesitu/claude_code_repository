@@ -55,17 +55,18 @@ int ctrl_dsys_freqresp(ctrl_cplx *H, const ctrl_dsys *d, ctrl_int nw, const doub
  * for ss lft(H, I) */
 int ctrl_dsys_nodelay(ctrl_sys *out, const ctrl_dsys *d, ctrl_arena *ar);
 
-/* pade(sys, Ni, No, Nx): every delay replaced by its Pade approximation of
- * the given order (Ni: nu, No: ny, Nx: ny*nu for tf/zpk, nint for ss; a
- * negative order keeps that delay, which must then be 0: CTRL_E_NOTIMPL
- * otherwise). Continuous models only (discrete: CTRL_E_TS). The result has
- * the class of the delay-free part:
+/* pade(sys, Ni, No, Nx): each delay with a nonnegative order replaced by
+ * its Pade approximation of that order (Ni: nu, No: ny, Nx: ny*nu for
+ * tf/zpk, nint for ss); a negative order, or a NULL list, keeps the delay
+ * (MATLAB's Inf). Continuous models only (discrete: CTRL_E_TS). out->s has
+ * the class of the delay-free part, the kept delays are in out (its arrays
+ * are new; kept internal delays stay the last channels of H, in order):
  *   tf  : entry (i, j) times P(To_i) P(Tio_ij) P(Ti_j) (polynomial products)
  *   zpk : the zeros and poles of these factors appended, gain scaled
  *   ss  : diag(P(To)) * lft(H, diag(P(tau))) * diag(P(Ti)) with ctrl's ss
  *         products (MATLAB's state order: output blocks, H, internal
  *         blocks, input blocks; round-14 reference). */
-int ctrl_dsys_pade(ctrl_sys *out, const ctrl_dsys *d, const double *Ni, const double *No,
+int ctrl_dsys_pade(ctrl_dsys *out, const ctrl_dsys *d, const double *Ni, const double *No,
                    const double *Nx, ctrl_arena *ar);
 
 #ifdef __cplusplus

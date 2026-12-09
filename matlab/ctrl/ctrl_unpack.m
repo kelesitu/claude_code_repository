@@ -21,11 +21,11 @@ if numel(s) ~= 1
 end
 switch s.cls
     case 'ss'
-        x = unpack_ss(s);
+        x = set_delays(unpack_ss(s), s);
     case 'tf'
-        x = tf(s.num, s.den, s.Ts);
+        x = set_delays(tf(s.num, s.den, s.Ts), s);
     case 'zpk'
-        x = zpk(s.z, s.p, s.k, s.Ts);
+        x = set_delays(zpk(s.z, s.p, s.k, s.Ts), s);
     case {'genss', 'uss'}
         if nargin < 2
             error('ctrl:arg', 'the block registry is needed to rebuild %s', s.cls);
@@ -69,6 +69,23 @@ switch s.cls
         end
     otherwise
         error('ctrl:arg', 'unknown data class %s', s.cls);
+end
+end
+
+function x = set_delays(x, s)
+% the field delay of ctrl data (ctrl_pack(x, reg, true)): ss with internal
+% delays from H by setDelayModel
+if ~isfield(s, 'delay') || isempty(s.delay)
+    return;
+end
+d = s.delay;
+if ~isempty(d.tau)
+    x = setDelayModel(x, d.tau(:));
+end
+x.InputDelay = d.Ti(:);
+x.OutputDelay = d.To(:);
+if ~isa(x, 'ss') && ~isempty(d.Tio)
+    x.IODelay = d.Tio;
 end
 end
 

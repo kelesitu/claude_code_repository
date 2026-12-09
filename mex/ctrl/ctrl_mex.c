@@ -60,6 +60,9 @@
  *           UpperBound, CriticalFrequency, {wcu ss per block}, Frequency,
  *           Bounds, {worst perturbations per frequency}, Sensitivity,
  *           nominally stable} (uss/genss/plain; ultidyn uncertainty)
+ *   Delays (models with the field delay, ctrl_pack(x, reg, true)):
+ *           dfreqresp(w) | devalfr(re, im) | dpade(Ni, No, Nx) (negative:
+ *           kept) | totaldelay | hasdelay | nodelay (delays set to 0)
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -76,6 +79,7 @@
 #include "ctrl/ctrl_conv.h"
 #include "ctrl/ctrl_analysis.h"
 #include "ctrl/ctrl_robust.h"
+#include "ctrl/ctrl_delay.h"
 
 #define TRY(x) do { int st_ = (x); if (st_ != CTRL_OK) return st_; } while (0)
 
@@ -260,7 +264,16 @@ static int read_lft(const mxArray *s, ctrl_lft *out, ctrl_arena *ar)
     return CTRL_OK;
 }
 
+static int read_obj0(const mxArray *a, obj *o, ctrl_arena *ar);
+
 static int read_obj(const mxArray *a, obj *o, ctrl_arena *ar)
+{
+    if (mxIsStruct(a) && mxGetField(a, 0, "delay"))
+        mexErrMsgIdAndTxt("ctrl:unsupported", "this operation does not support time delays");
+    return read_obj0(a, o, ar);
+}
+
+static int read_obj0(const mxArray *a, obj *o, ctrl_arena *ar)
 {
     char cls[16];
     const mxArray *c;
@@ -284,6 +297,48 @@ static int read_obj(const mxArray *a, obj *o, ctrl_arena *ar)
     }
     mexErrMsgIdAndTxt("ctrl:arg", "unknown model class '%s'", cls);
     return CTRL_E_ARG;
+}
+
+/* a model with time delays: ss/tf/zpk data (ss with internal delays: H of
+ * getDelayModel) and the field delay = struct(Ti, To, Tio, tau); numeric
+ * data and models without the field have no delays. */
+static double *delay_vec(const mxArray *dl, const char *name, ctrl_int n, ctrl_arena *ar)
+{
+    const mxArray *f = mxGetField(dl, 0, name);
+    double *v;
+    if (!f || mxGetNumberOfElements(f) == 0) return NULL;
+    if ((ctrl_int)mxGetNumberOfElements(f) != n)
+        mexErrMsgIdAndTxt("ctrl:arg", "delay %s: expected %d values", name, (int)n);
+    v = ctrl_arena_doubles(ar, n);
+    if (v) memcpy(v, dvals(f, name), (size_t)n * sizeof(double));
+    return v;
+}
+
+static int read_dsys(const mxArray *a, ctrl_dsys *d, ctrl_arena *ar)
+{
+    obj o;
+    const mxArray *dl = mxIsStruct(a) ? mxGetField(a, 0, "delay") : NULL;
+    const mxArray *tau;
+    ctrl_int nint;
+    TRY(read_obj0(a, &o, ar));
+    if (o.kind == 2) mexErrMsgIdAndTxt("ctrl:unsupported", "genss/uss models with time delays are not supported");
+    if (o.kind == 0) TRY(ctrl_sys_static(&o.s, CTRL_CLS_SS, o.r, o.c, o.num, 0.0, ar));
+    ctrl_dsys_wrap(d, &o.s);
+    if (!dl) return CTRL_OK;
+    tau = mxGetField(dl, 0, "tau");
+    nint = tau ? (ctrl_int)mxGetNumberOfElements(tau) : 0;
+    if (nint > 0) {
+        if (o.s.cls != CTRL_CLS_SS) mexErrMsgIdAndTxt("ctrl:arg", "internal delays need ss data");
+        d->nint = nint;
+        d->ny -= nint;
+        d->nu -= nint;
+        if (d->ny < 0 || d->nu < 0) mexErrMsgIdAndTxt("ctrl:arg", "internal delays: H too small");
+        d->tau = delay_vec(dl, "tau", nint, ar);
+    }
+    d->Ti = delay_vec(dl, "Ti", d->nu, ar);
+    d->To = delay_vec(dl, "To", d->ny, ar);
+    if (o.s.cls != CTRL_CLS_SS) d->Tio = delay_vec(dl, "Tio", d->ny * d->nu, ar);
+    return ctrl_dsys_check(d);
 }
 
 /* --------------------------------------------------------------- write --- */
@@ -367,6 +422,33 @@ static mxArray *write_sys(const ctrl_sys *s)
     if (s->cls == CTRL_CLS_SS) return write_ss(&s->ss);
     if (s->cls == CTRL_CLS_TF) return write_tf(&s->tf);
     return write_zpk(&s->zpk);
+}
+
+/* inverse of read_dsys (the field delay only when d has delays) */
+static mxArray *write_dsys(const ctrl_dsys *d)
+{
+    mxArray *r = write_sys(&d->s), *dl;
+    const char *f[] = {"Ti", "To", "Tio", "tau"};
+    ctrl_int k;
+    double *v;
+    if (!ctrl_dsys_has(d)) return r;
+    dl = mxCreateStructMatrix(1, 1, 4, f);
+    mxSetField(dl, 0, "Ti", mxCreateDoubleMatrix((mwSize)d->nu, 1, mxREAL));
+    mxSetField(dl, 0, "To", mxCreateDoubleMatrix((mwSize)d->ny, 1, mxREAL));
+    mxSetField(dl, 0, "Tio", mxCreateDoubleMatrix(d->s.cls == CTRL_CLS_SS ? 0 : (mwSize)d->ny,
+                                                  d->s.cls == CTRL_CLS_SS ? 0 : (mwSize)d->nu, mxREAL));
+    mxSetField(dl, 0, "tau", dmat(d->nint, 1, d->tau));
+    v = mxGetDoubles(mxGetField(dl, 0, "Ti"));
+    for (k = 0; k < d->nu; ++k) v[k] = d->Ti ? d->Ti[k] : 0.0;
+    v = mxGetDoubles(mxGetField(dl, 0, "To"));
+    for (k = 0; k < d->ny; ++k) v[k] = d->To ? d->To[k] : 0.0;
+    if (d->s.cls != CTRL_CLS_SS) {
+        v = mxGetDoubles(mxGetField(dl, 0, "Tio"));
+        for (k = 0; k < d->ny * d->nu; ++k) v[k] = d->Tio ? d->Tio[k] : 0.0;
+    }
+    mxAddField(r, "delay");
+    mxSetField(r, 0, "delay", dl);
+    return r;
 }
 
 static mxArray *write_lft(const ctrl_lft *g, ctrl_arena *ar)
@@ -1556,6 +1638,81 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
     return -1000;
 }
 
+/* operations on models with time delays (ctrl_delay.c):
+ *   dfreqresp(sys, w) -> ny-by-nu-by-nw | devalfr(sys, re, im) |
+ *   dpade(sys, Ni, No, Nx) (negative order: delay kept) |
+ *   totaldelay(sys) -> ny-by-nu | hasdelay(sys) | nodelay(sys) */
+static int run_delay(const char *op, int nargs, const mxArray **args, mxArray **res,
+                     ctrl_arena *ar)
+{
+    ctrl_dsys d;
+    ctrl_int i;
+    if (strcmp(op, "dfreqresp") && strcmp(op, "devalfr") && strcmp(op, "dpade") &&
+        strcmp(op, "totaldelay") && strcmp(op, "hasdelay") && strcmp(op, "nodelay"))
+        return -1000;
+    TRY(read_dsys(args[0], &d, ar));
+    if (!strcmp(op, "dfreqresp") || !strcmp(op, "devalfr")) {
+        ctrl_int nw;
+        mwSize dims[3];
+        mxArray *H;
+        ctrl_cplx *h;
+        int st;
+        if (nargs < (op[1] == 'f' ? 2 : 3)) mexErrMsgIdAndTxt("ctrl:arg", "%s: missing arguments", op);
+        nw = op[1] == 'f' ? (ctrl_int)mxGetNumberOfElements(args[1]) : 1;
+        h = ctrl_arena_cplx(ar, d.ny * d.nu * nw + 1);
+        if (!h) return CTRL_E_NOMEM;
+        if (op[1] == 'f') {
+            st = ctrl_dsys_freqresp(h, &d, nw, dvals(args[1], "frequency vector"), ar);
+        } else {
+            ctrl_cplx z;
+            z.re = scalar(args[1]);
+            z.im = scalar(args[2]);
+            st = ctrl_dsys_evalfr(h, &d, z, ar);
+        }
+        if (st && st != CTRL_E_SINGULAR) return st;
+        dims[0] = (mwSize)d.ny; dims[1] = (mwSize)d.nu; dims[2] = (mwSize)nw;
+        H = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxCOMPLEX);
+        for (i = 0; i < d.ny * d.nu * nw; ++i) {
+            mxGetComplexDoubles(H)[i].real = h[i].re;
+            mxGetComplexDoubles(H)[i].imag = h[i].im;
+        }
+        *res = H;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "dpade")) {
+        ctrl_dsys r;
+        const double *N[3] = {NULL, NULL, NULL};
+        ctrl_int want[3];
+        int k;
+        want[0] = d.nu; want[1] = d.ny; want[2] = d.s.cls == CTRL_CLS_SS ? d.nint : d.ny * d.nu;
+        for (k = 0; k < 3; ++k) {
+            if (nargs < 2 + k) mexErrMsgIdAndTxt("ctrl:arg", "dpade: usage dpade(sys, Ni, No, Nx)");
+            if ((ctrl_int)mxGetNumberOfElements(args[1 + k]) != want[k])
+                mexErrMsgIdAndTxt("ctrl:arg", "dpade: order list %d has the wrong length", k + 1);
+            N[k] = dvals(args[1 + k], "pade orders");
+        }
+        TRY(ctrl_dsys_pade(&r, &d, N[0], N[1], N[2], ar));
+        *res = write_dsys(&r);
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "totaldelay")) {
+        mxArray *m = mxCreateDoubleMatrix((mwSize)d.ny, (mwSize)d.nu, mxREAL);
+        if (d.ny * d.nu > 0) ctrl_dsys_totaldelay(mxGetDoubles(m), &d);
+        *res = m;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "hasdelay")) {
+        *res = mxCreateLogicalScalar((mxLogical)(ctrl_dsys_has(&d) ? 1 : 0));
+        return CTRL_OK;
+    }
+    {
+        ctrl_sys r;
+        TRY(ctrl_dsys_nodelay(&r, &d, ar));
+        *res = write_sys(&r);
+        return CTRL_OK;
+    }
+}
+
 static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, ctrl_arena *ar)
 {
     obj a, b;
@@ -1591,6 +1748,9 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
         return CTRL_OK;
     }
     if (nargs < 1) mexErrMsgIdAndTxt("ctrl:arg", "missing model argument");
+    st = run_delay(op, nargs, args, res, ar);
+    if (st != -1000) return st;
+    st = CTRL_OK;
     if (!strcmp(op, "stepinfo_data")) {
         if (nargs < 6) mexErrMsgIdAndTxt("ctrl:arg", "stepinfo_data: missing arguments");
         return run_analysis(op, nargs, args, NULL, res, ar);

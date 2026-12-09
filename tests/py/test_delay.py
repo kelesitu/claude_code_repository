@@ -116,6 +116,12 @@ class Lib:
         out = np.array([complex(h.re, h.im) for h in H]).reshape((d.ny, d.nu, len(w)), order="F")
         return st, out
 
+    def pade(self, d, Ni, No, Nx):
+        o = DSYS()
+        st = self.L.ctrl_dsys_pade(ct.byref(o), ct.byref(d), self.ptr(Ni), self.ptr(No),
+                                   self.ptr(Nx), ct.byref(self.ar))
+        return st, (o.s if st == 0 and not self.L.ctrl_dsys_has(ct.byref(o)) else o)
+
     def sys_freqresp(self, y, ny, nu, w):
         return self.freqresp(self.dsys(y, ny, nu), w)[1]
 
@@ -182,9 +188,7 @@ def main():
                    To[:, None] + Ti[None, :] + Tio, 1e-15, fails)
         # Pade: each delay factor replaced (orders per delay)
         Ni, No, Nx = 1 + np.arange(nu) % 3, 2 + np.arange(ny), 1 + (np.arange(ny * nu) % 2)
-        out = SYS()
-        st = L.ctrl_dsys_pade(ct.byref(out), ct.byref(d), lib.ptr(Ni), lib.ptr(No), lib.ptr(Nx),
-                              ct.byref(lib.ar))
+        st, out = lib.pade(d, Ni, No, Nx)
         assert st == 0 and out.cls == CLS_TF, st
         Hp = lib.sys_freqresp(out, ny, nu, w)
         want = np.zeros_like(Hp)
@@ -212,9 +216,7 @@ def main():
         want = np.array([k * np.prod([1j * x - zz for zz in z]) / np.prod([1j * x - pp for pp in p])
                          * np.exp(-1j * x * (0.3 + 0.05 * trial)) for x in w])
         n += check(f"zpk delays {trial}", H.ravel(), want, 1e-13, fails)
-        out = SYS()
-        st = L.ctrl_dsys_pade(ct.byref(out), ct.byref(d), lib.ptr([3]), lib.ptr([2]), lib.ptr([1]),
-                              ct.byref(lib.ar))
+        st, out = lib.pade(d, [3], [2], [1])
         assert st == 0 and out.cls == CLS_ZPK
         Hp = lib.sys_freqresp(out, 1, 1, w).ravel()
         f = np.array([k * np.prod([1j * x - zz for zz in z]) / np.prod([1j * x - pp for pp in p]) for x in w])
@@ -268,10 +270,8 @@ def main():
         n += check(f"nodelay {trial}", H0, want0, 1e-12, fails)
         # Pade of internal + I/O delays
         d3 = lib.dsys(lib.ss(A2, B2, C2, D2), p, m, [0.1, 0.0], [0.0, 0.2], None, taus)
-        out = SYS()
-        Nx = [2, 3]
-        assert L.ctrl_dsys_pade(ct.byref(out), ct.byref(d3), lib.ptr([1, 1]), lib.ptr([2, 2]),
-                                lib.ptr(Nx), ct.byref(lib.ar)) == 0
+        st, out = lib.pade(d3, [1, 1], [2, 2], [2, 3])
+        assert st == 0
         assert out.cls == CLS_SS
         assert out.ss.nx == 3 + 2 + 3 + 1 + 2, out.ss.nx
         Hp = lib.sys_freqresp(out, p, m, w)
@@ -296,9 +296,7 @@ def main():
         want = [ss_resp(A, B, C, D, np.exp(1j * x * Ts))[0, 0] * np.exp(1j * x * Ts) ** -(trial + 1)
                 for x in w]
         n += check(f"discrete delays {trial}", H.ravel(), np.array(want), 1e-13, fails)
-        out = SYS()
-        st = L.ctrl_dsys_pade(ct.byref(out), ct.byref(d), lib.ptr([1]), lib.ptr([1]), None,
-                              ct.byref(lib.ar))
+        st, out = lib.pade(d, [1], [1], None)
         if st != -3:
             fails.append(f"discrete pade: status {st}, expected CTRL_E_TS")
         n += 1
@@ -313,13 +311,63 @@ def main():
         if st != want:
             fails.append(f"check Ti={Ti} Ts={Ts}: {st} (want {want})")
         n += 1
-    # a kept delay (negative order) is not representable
-    d = lib.dsys(lib.ss(A, B, C, D), 1, 1, [0.3])
-    out = SYS()
-    st = L.ctrl_dsys_pade(ct.byref(out), ct.byref(d), lib.ptr([-1]), None, None, ct.byref(lib.ar))
-    if st != -8:
-        fails.append(f"pade keep: {st}")
-    n += 1
+    # 6. partial Pade: negative orders keep the delay (exact factor stays)
+    def P(T, N, s):
+        a, b = pade_np(T, N)
+        return np.polyval(a, s) / np.polyval(b, s)
+
+    for trial in range(8):
+        lib.reset()
+        ny, nu = 2, 2
+        nums = [[list(rng.standard_normal(2)) for _ in range(nu)] for _ in range(ny)]
+        dens = [[list(np.poly(-0.3 - 3 * rng.random(2))) for _ in range(nu)] for _ in range(ny)]
+        Ti, To, Tio = 0.1 + rng.random(nu) * 0.5, 0.1 + rng.random(ny) * 0.4, rng.random((ny, nu)) * 0.3
+        Ni = [2 if (trial >> 0) & 1 else -1, 1]
+        No = [-1, 3 if (trial >> 1) & 1 else -1]
+        Nx = [(1 if (trial >> 2) & 1 else -1), 2, -1, 1]
+        d = lib.dsys(lib.tf(nums, dens), ny, nu, Ti, To, Tio)
+        st, out = lib.pade(d, Ni, No, Nx)
+        assert st == 0
+        if isinstance(out, SYS):
+            out = lib.dsys(out, ny, nu)
+        st, Hp = lib.freqresp(out, w)
+        want = np.zeros_like(Hp)
+        Nxm = np.reshape(Nx, (ny, nu), order="F")
+        for k, x in enumerate(w):
+            s_ = 1j * x
+            for i in range(ny):
+                for j in range(nu):
+                    f = np.polyval(nums[i][j], s_) / np.polyval(dens[i][j], s_)
+                    for Tq, Nq in ((To[i], No[i]), (Tio[i, j], Nxm[i, j]), (Ti[j], Ni[j])):
+                        f *= np.exp(-s_ * Tq) if Nq < 0 else P(Tq, Nq, s_)
+                    want[i, j, k] = f
+        n += check(f"tf partial pade {trial}", Hp, want, 1e-11, fails)
+        # ss: two internal delays, one kept, plus I/O delays
+        p, m, ni = 2, 2, 2
+        A2, B2, C2, D2 = rand_ss(rng, 3, p + ni, m + ni)
+        D2[p:, m:] *= 0.3
+        taus = 0.1 + rng.random(ni)
+        Nt = [[2, -1], [-1, 3], [1, 2], [-1, -1]][trial % 4]
+        d3 = lib.dsys(lib.ss(A2, B2, C2, D2), p, m, [0.1, 0.0], [0.0, 0.2], None, taus)
+        st, out = lib.pade(d3, Ni, No, Nt)
+        assert st == 0
+        kept = [q for q in range(ni) if Nt[q] < 0]
+        if isinstance(out, SYS):
+            assert not kept and No[1] >= 0 and Ni[0] >= 0
+            out = lib.dsys(out, p, m)
+        elif out.nint != len(kept):
+            fails.append(f"ss partial pade {trial}: nint {out.nint}")
+        st, Hp = lib.freqresp(out, w)
+        want = np.zeros_like(Hp)
+        for k, x in enumerate(w):
+            s_ = 1j * x
+            F = ss_resp(A2, B2, C2, D2, s_)
+            Dl = np.diag([np.exp(-s_ * taus[q]) if Nt[q] < 0 else P(taus[q], Nt[q], s_) for q in range(ni)])
+            G = F[:p, :m] + F[:p, m:] @ Dl @ np.linalg.solve(np.eye(ni) - F[p:, m:] @ Dl, F[p:, :m])
+            fo = np.exp(-s_ * 0.2) if No[1] < 0 else P(0.2, No[1], s_)
+            fi = np.exp(-s_ * 0.1) if Ni[0] < 0 else P(0.1, Ni[0], s_)
+            want[:, :, k] = np.diag([1.0, fo]) @ G @ np.diag([fi, 1.0])
+        n += check(f"ss partial pade {trial}", Hp, want, 1e-10, fails)
 
     print(f"test_delay: {n} checks, {len(fails)} failures")
     for f in fails[:30]:
