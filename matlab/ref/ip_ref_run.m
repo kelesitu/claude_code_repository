@@ -20,7 +20,8 @@ function summary = ip_ref_run(varargin)
 %   names, descriptor, realize, extra (Faz0 Nesne); query, freq, time,
 %   disc, loop (Faz0b toolbox functions); probe, probe2, probe3, probe4
 %   (round-6 to round-9 rule probes); robust (round 12: loopsens, mussv,
-%   mussvextract, diskmargin, robstab).
+%   mussvextract, diskmargin, robstab); classes (round 13: which object
+%   classes each function accepts; meant for ip_n4_run('classes')).
 %
 %   Please send back the whole matlab/ref/out folder (for example by
 %   committing it to the dev branch). If the summary lists script errors
@@ -37,7 +38,7 @@ end
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
     'sizes', 'names', 'descriptor', 'realize', 'extra', ...
     'query', 'freq', 'time', 'disc', 'loop', 'probe', 'probe2', 'probe3', 'probe4', ...
-    'robust'};
+    'robust', 'classes'};
 opts = struct('Parallel', false, 'Resume', true, 'Verbose', false);
 optnames = fieldnames(opts);
 cats = {};

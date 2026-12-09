@@ -41,7 +41,7 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'tzero', 'zero', 'damp', 'setValue', 'getLoopTransfer', 'getIOTransfer', ...
     'getSensitivity', 'getCompSensitivity', 'c2d', 'd2c', 'd2d', 'freqresp', 'step', ...
     'stepinfo', 'getGainCrossover', 'loopsens', 'robstab', 'diskmargin', 'allmargin', ...
-    'margin', 'bandwidth'};
+    'margin', 'bandwidth', 'pade'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -635,19 +635,27 @@ switch op
 
     case 'pade'
         % [num, den] = pade(T, N) | [A, B, C, D] = pade(T, N) | pade(T, N)
-        % with one output (MATLAB's pade.m: the numerator). Models with
-        % delays do not exist here (no delay properties).
-        if numel(a) ~= 2 || ~isnumeric(a{1}) || ~isnumeric(a{2}) || ~isscalar(a{1}) || ~isscalar(a{2})
-            error('ctrl:unsupported', 'pade: only pade(T, N) with numeric T, N');
-        end
-        c = ctrl_mex('pade', double(a{1}), double(a{2}));
-        if nout <= 2
-            Rs = c{1};
-            info.out = c(2);
+        % with one output (MATLAB's pade.m: the numerator).
+        % sysx = pade(sys, N), pade(sys, Ni, No, Nio) (tf/zpk), pade(sys,
+        % Ni, No, Nu) (ss, Nu for the internal delays): every delay
+        % replaced by its Pade approximation of that order (scalar or one
+        % per delay; Inf keeps the delay, which ctrl cannot represent);
+        % the result has the class of sys.
+        if ~isempty(a) && ctrl_ismodel(a{1})
+            [Rs, reg] = pade_sys(a, reg);
         else
-            s = ctrl_mex('ss', struct('cls', 'tf', 'num', {c(1)}, 'den', {c(2)}, 'Ts', 0));
-            Rs = s.A;
-            info.out = {s.B, s.C, s.D};
+            if numel(a) ~= 2 || ~isnumeric(a{1}) || ~isnumeric(a{2}) || ~isscalar(a{1}) || ~isscalar(a{2})
+                error('ctrl:unsupported', 'pade: only pade(T, N) and pade(sys, N...)');
+            end
+            c = ctrl_mex('pade', double(a{1}), double(a{2}));
+            if nout <= 2
+                Rs = c{1};
+                info.out = c(2);
+            else
+                s = ctrl_mex('ss', struct('cls', 'tf', 'num', {c(1)}, 'den', {c(2)}, 'Ts', 0));
+                Rs = s.A;
+                info.out = {s.B, s.C, s.D};
+            end
         end
 
     case {'lqr', 'dlqr'}
@@ -820,7 +828,7 @@ switch op
         if ~isempty(o.ipar)
             error('ctrl:unsupported', 'step: InitialParameter is for LPV/LTV models');
         end
-        nu = numel(sys.InputName);
+        nu = size(sys, 2);
         U = step_vec('Bias', o.bias, nu, 0);
         dU = step_vec('Amplitude', o.amp, nu, 1);
         Td = double(o.delay);
@@ -838,7 +846,7 @@ switch op
             end
             x0 = double(x0(:));
             if isscalar(x0)
-                x0 = repmat(x0, numel(sys.StateName), 1);
+                x0 = repmat(x0, size(sys.A, 1), 1);
             end
         end
         [p, reg] = ctrl_pack(sys, reg);
@@ -1574,6 +1582,122 @@ end
 function one(a, op)
 if numel(a) ~= 1
     error('ctrl:unsupported', '%s: only %s(sys) is supported', op, op);
+end
+end
+
+function [Rs, reg] = pade_sys(a, reg)
+% pade(sys, N) / pade(sys, Ni, No, Nio|Nu): see the 'pade' case
+sys = a{1};
+if numel(a) ~= 2 && numel(a) ~= 4
+    error('ctrl:arg', 'pade: use pade(sys, N) or pade(sys, Ni, No, Nio)');
+end
+[sys0, d] = ctrl_delays(sys);
+if ~any(strcmp(class(sys), {'ss', 'tf', 'zpk'}))
+    % genss, uss, blocks: no delays (ctrl_delays rejects delayed ones), as is
+    [Rs, reg] = ctrl_pack(sys, reg);
+    return;
+end
+if d.Ts ~= 0 && (any(d.Ti) || any(d.To) || any(d.Tio(:)) || ~isempty(d.tau))
+    error('Control:transformation:pade1', ...
+        'pade: delays of discrete-time models are not approximated (use absorbDelay)');
+end
+if numel(a) == 2
+    N = {a{2}, a{2}, a{2}};
+else
+    N = a(2:4);
+end
+Ni = pade_ord(N{1}, size(d.Ti));
+No = pade_ord(N{2}, size(d.To));
+if isa(sys, 'ss')
+    Nx = pade_ord(N{3}, size(d.tau));
+else
+    Nx = pade_ord(N{3}, size(d.Tio));
+end
+if any(isinf(Ni(d.Ti ~= 0))) || any(isinf(No(d.To ~= 0))) || ...
+        (isa(sys, 'ss') && any(isinf(Nx(d.tau ~= 0)))) || ...
+        (~isa(sys, 'ss') && any(isinf(Nx(d.Tio ~= 0))))
+    error('ctrl:unsupported', 'pade: an order Inf keeps a delay, which ctrl cannot represent');
+end
+[p, ~] = ctrl_pack(sys0, ctrl_reg());
+switch p.cls
+    case 'tf'
+        % entry (i, j): G_ij P(To_i) P(Tio_ij) P(Ti_j)
+        for i = 1:size(p.num, 1)
+            for j = 1:size(p.num, 2)
+                [n, dd] = deal(p.num{i, j}, p.den{i, j});
+                for T = [d.To(i), No(i); d.Tio(i, j), Nx(i, j); d.Ti(j), Ni(j)].'
+                    if T(1) ~= 0
+                        c = ctrl_mex('pade', T(1), T(2));
+                        n = conv(n, c{1});
+                        dd = conv(dd, c{2});
+                    end
+                end
+                p.num{i, j} = n;
+                p.den{i, j} = dd;
+            end
+        end
+        Rs = ctrl_mex('tf', p);
+    case 'zpk'
+        for i = 1:size(p.z, 1)
+            for j = 1:size(p.z, 2)
+                for T = [d.To(i), No(i); d.Tio(i, j), Nx(i, j); d.Ti(j), Ni(j)].'
+                    if T(1) ~= 0
+                        c = ctrl_mex('pade', T(1), T(2));
+                        p.z{i, j} = [p.z{i, j}; roots(c{1})];
+                        p.p{i, j} = [p.p{i, j}; roots(c{2})];
+                        p.k(i, j) = p.k(i, j) * c{1}(1) / c{2}(1);
+                    end
+                end
+            end
+        end
+        Rs = ctrl_mex('zpk', p);
+    otherwise
+        % diag(P(To)) * lft(H, diag(P(tau))) * diag(P(Ti))
+        G = p;
+        if ~isempty(d.tau)
+            G = ctrl_mex('lft', G, pade_diag(d.tau, Nx));
+        end
+        if any(d.Ti)
+            G = ctrl_mex('mtimes', G, pade_diag(d.Ti, Ni));
+        end
+        if any(d.To)
+            G = ctrl_mex('mtimes', pade_diag(d.To, No), G);
+        end
+        Rs = G;
+end
+end
+
+function N = pade_ord(N, sz)
+% pade orders: a scalar for all delays or one per delay
+N = double(N);
+if isscalar(N)
+    N = repmat(N, sz);
+elseif numel(N) == prod(sz)
+    N = reshape(N, sz);
+else
+    error('ctrl:arg', 'pade: give one order or one per delay');
+end
+if any(N(:) < 0 | (N(:) ~= round(N(:)) & ~isinf(N(:))))
+    error('ctrl:arg', 'pade: the orders must be nonnegative integers');
+end
+end
+
+function P = pade_diag(T, N)
+% diag(P(T_1), ..., P(T_k)) as ss (1 where T_k = 0)
+P = [];
+for k = 1:numel(T)
+    if T(k) == 0
+        s = struct('cls', 'ss', 'A', zeros(0), 'B', zeros(0, 1), 'C', zeros(1, 0), ...
+            'D', 1, 'E', [], 'Ts', 0);
+    else
+        c = ctrl_mex('pade', T(k), N(k));
+        s = ctrl_mex('ss', struct('cls', 'tf', 'num', {c(1)}, 'den', {c(2)}, 'Ts', 0));
+    end
+    if isempty(P)
+        P = s;
+    else
+        P = ctrl_mex('append', P, s);
+    end
 end
 end
 

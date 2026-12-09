@@ -83,7 +83,11 @@ try
         cmsg = e.message;
     end
     r.tc = toc(t);
-    if ~cok && strcmp(cid, 'ctrl:unsupported')
+    if ~cok && strcmp(cid, 'ctrl:unsupported') && ok && strncmp(id, 'classes/', 8)
+        % round 13: an input MATLAB accepts and ctrl rejects
+        r.status = 'FAIL';
+        r.detail = ['MATLAB kabul ediyor, C reddediyor: ' cmsg];
+    elseif ~cok && strcmp(cid, 'ctrl:unsupported')
         r.status = 'skip';
         r.detail = cmsg;
     elseif ~ok

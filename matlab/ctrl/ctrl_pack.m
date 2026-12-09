@@ -31,8 +31,9 @@ if ~ismatrix(x) || numel(size(x)) > 2
 end
 if has_delay(x)
     % the C data have no delays: ignoring them would give wrong results
-    error('ctrl:unsupported', ['models with time delays are not supported ' ...
-        '(approximate the delays with pade first)']);
+    error('ctrl:unsupported', ['models with time delays are not supported: ' ...
+        'approximate them first with ctrl_call(''pade'', sys, N) (continuous) ' ...
+        'or absorbDelay (discrete)']);
 end
 switch class(x)
     case 'ss'
