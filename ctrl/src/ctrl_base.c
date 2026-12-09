@@ -19,6 +19,7 @@ const char *ctrl_status_str(int status)
     case CTRL_E_IMPROPER: return "model must be proper/biproper";
     case CTRL_E_NOTIMPL:  return "not implemented";
     case CTRL_E_INDEX:    return "index out of range";
+    case CTRL_E_DELAY:    return "not possible for models with (internal) time delays";
     default:              return "unknown status";
     }
 }

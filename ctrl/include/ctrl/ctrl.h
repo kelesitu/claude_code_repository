@@ -39,7 +39,8 @@ typedef enum {
     CTRL_E_LAPACK    = -6,  /* LAPACK reported an error                    */
     CTRL_E_IMPROPER  = -7,  /* operation needs a proper/biproper model     */
     CTRL_E_NOTIMPL   = -8,  /* not implemented yet                         */
-    CTRL_E_INDEX     = -9   /* index out of range                          */
+    CTRL_E_INDEX     = -9,  /* index out of range                          */
+    CTRL_E_DELAY     = -10  /* not possible with (internal) time delays    */
 } ctrl_status;
 
 /* Short English description of a status code (static, thread safe). */

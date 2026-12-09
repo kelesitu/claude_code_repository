@@ -62,8 +62,7 @@ def tf2ss_row(num, den):
     ny, nu = num.shape
     As=[]; Bs=[]; Cs=[]; D = np.zeros((ny,nu))
     for i in range(ny):
-        cols = [j for j in range(nu) if not is_zero(num[i,j])]
-        if not cols: continue
+      for (_, cols) in groups_of_column(num.T, den.T, i):
         A, B, C, Dg = miso_block([num[i,j] for j in cols], [den[i,j] for j in cols])
         As.append(A); Bs.append((cols, B)); Cs.append((i, C))
         for k,j in enumerate(cols): D[i,j] = Dg[0,k]
@@ -84,6 +83,10 @@ def groups_of_column(num, den, j):
         for g in groups:
             if len(g[0]) == len(dn) and np.array_equal(g[0], dn): g[1].append(i); break
         else: groups.append((dn, [i]))
+    if len(groups) > 1:
+        # states are shared only when every nonzero entry has the same denominator
+        groups = [(g[0], [i]) for g in groups for i in g[1]]
+        groups.sort(key=lambda g: g[1][0])
     return groups
 def order_colwise(num, den):
     return sum(len(g[0])-1 for j in range(num.shape[1]) for g in groups_of_column(num, den, j))
@@ -108,8 +111,6 @@ def tf2ss(num, den):
     the flipped transpose of the column realization of G.' when that has
     fewer states."""
     oc = order_colwise(num, den); orow = order_colwise(num.T, den.T)
-    # row-wise only when every row shares one (monic, identical) denominator
-    rows_common = all(len(groups_of_column(num.T, den.T, i)) <= 1 for i in range(num.shape[0]))
-    if rows_common and orow < oc:
+    if orow < oc:
         return tf2ss_row(num, den)
     return tf2ss_col(num, den)

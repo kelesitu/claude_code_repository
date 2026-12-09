@@ -69,6 +69,57 @@ int ctrl_dsys_nodelay(ctrl_sys *out, const ctrl_dsys *d, ctrl_arena *ar);
 int ctrl_dsys_pade(ctrl_dsys *out, const ctrl_dsys *d, const double *Ni, const double *No,
                    const double *Nx, ctrl_arena *ar);
 
+/* ---- conversion and interconnection (ctrl_dsys_ops.c) -------------------
+ * MATLAB's placement of the delays (round-14 reference data):
+ *   ss(tf/zpk)  : output delays stay; R = IODelay + InputDelay: column
+ *                 minimum -> InputDelay, row minimum of the rest added to
+ *                 OutputDelay, every remaining entry an internal delay
+ *   tf/zpk(ss)  : internal delays: CTRL_E_DELAY (continuous), discrete ones
+ *                 become states (absorbDelay of the internal delays)
+ *   mtimes      : a SISO static gain k exp(-sT) adds T to the other
+ *                 operand's output (left factor) or input (right) delays;
+ *                 tf/zpk stay when each entry gets one delay (OutputDelay
+ *                 of a, InputDelay of b, the rest IODelay); ss: a's output
+ *                 and b's input delays stay, a.Ti(k) + b.To(k) one internal
+ *                 delay per channel (order: a's, between, b's)
+ *   plus/minus  : tf/zpk stay when the total delays are equal entry by
+ *                 entry (common output/input minimum kept, rest IODelay);
+ *                 ss: common minimum of the output and input delays kept,
+ *                 the rest of each operand internal (a's, then b's; each:
+ *                 existing, outputs, inputs)
+ *   append      : all delays kept (tf: IODelay block diagonal)
+ *   horzcat     : common minimum of the output delays kept; the rest to
+ *                 IODelay (tf/zpk) or internal (ss); vertcat the same for
+ *                 the input delays
+ *   feedback    : every I/O delay internal; lft: the delays met on each
+ *                 connection add up to one internal delay per channel
+ * Results that MATLAB returns as ss (feedback, plus/mtimes that tf cannot
+ * express) are ss. */
+/* order(sys): states of the ss conversion (delayed tf/zpk: see colwise) */
+ctrl_int ctrl_dsys_order(const ctrl_dsys *d, ctrl_arena *ar);
+int ctrl_dsys_to_ss(ctrl_dsys *out, const ctrl_dsys *d, ctrl_arena *ar);
+int ctrl_dsys_convert(ctrl_dsys *out, const ctrl_dsys *d, ctrl_class cls, ctrl_arena *ar);
+/* discrete: delays replaced by shift registers (absorbDelay); internal_only
+ * keeps the I/O delays */
+int ctrl_dsys_absorb(ctrl_dsys *out, const ctrl_dsys *d, int internal_only, ctrl_arena *ar);
+int ctrl_dsys_mtimes(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, ctrl_arena *ar);
+int ctrl_dsys_plus(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, double sign,
+                   ctrl_arena *ar);
+int ctrl_dsys_append(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, ctrl_arena *ar);
+int ctrl_dsys_horzcat(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, ctrl_arena *ar);
+int ctrl_dsys_vertcat(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, ctrl_arena *ar);
+/* feedin/feedout NULL: all channels */
+int ctrl_dsys_feedback(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b,
+                       ctrl_int nfin, const ctrl_int *feedin, ctrl_int nfout,
+                       const ctrl_int *feedout, double sign, ctrl_arena *ar);
+/* nu/ny < 0: MATLAB's default */
+int ctrl_dsys_lft(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, ctrl_int nu,
+                  ctrl_int ny, ctrl_arena *ar);
+int ctrl_dsys_uminus(ctrl_dsys *out, const ctrl_dsys *a, ctrl_arena *ar);
+/* 0-based indices; internal delays are kept */
+int ctrl_dsys_subsys(ctrl_dsys *out, const ctrl_dsys *a, ctrl_int nr, const ctrl_int *rows,
+                     ctrl_int nc, const ctrl_int *cols, ctrl_arena *ar);
+
 #ifdef __cplusplus
 }
 #endif

@@ -175,6 +175,18 @@ static ctrl_int group_column(const ctrl_tf *g, ctrl_int j, int tr, ctrl_int *grp
         }
         grp[r] = q;
     }
+    if (ng > 1) {
+        /* MATLAB shares states only when every nonzero entry of the
+         * column has the same denominator; otherwise each entry is
+         * realized on its own (ref data: 107 MIMO tf orders) */
+        *states = 0;
+        ng = 0;
+        for (r = 0; r < nrows; ++r) {
+            if (grp[r] < 0) continue;
+            *states += monic_den(g, entry_k(g, r, j, tr), tmp) - 1;
+            grp[r] = ng++;
+        }
+    }
     ctrl_arena_release(ar, mark);
     return ng;
 }
@@ -183,8 +195,7 @@ static ctrl_int group_column(const ctrl_tf *g, ctrl_int j, int tr, ctrl_int *grp
  * the order in *order; -1 on memory error */
 static int choose(const ctrl_tf *g, ctrl_int *order, ctrl_arena *ar)
 {
-    ctrl_int j, i, oc = 0, orow = 0, s, ng, *grp;
-    int rows_common = 1;
+    ctrl_int j, i, oc = 0, orow = 0, s, *grp;
     size_t mark = ctrl_arena_mark(ar);
     grp = ctrl_arena_ints(ar, g->ny > g->nu ? g->ny : g->nu);
     if (!grp) return -1;
@@ -193,13 +204,11 @@ static int choose(const ctrl_tf *g, ctrl_int *order, ctrl_arena *ar)
         oc += s;
     }
     for (i = 0; i < g->ny; ++i) {
-        ng = group_column(g, i, 1, grp, &s, ar);
-        if (ng < 0) { ctrl_arena_release(ar, mark); return -1; }
-        if (ng > 1) rows_common = 0;
+        if (group_column(g, i, 1, grp, &s, ar) < 0) { ctrl_arena_release(ar, mark); return -1; }
         orow += s;
     }
     ctrl_arena_release(ar, mark);
-    if (rows_common && orow < oc) { *order = orow; return 1; }
+    if (orow < oc) { *order = orow; return 1; }
     *order = oc;
     return 0;
 }

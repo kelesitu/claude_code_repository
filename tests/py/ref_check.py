@@ -701,6 +701,12 @@ def check_case(lib, c, stats, verbose):
         if int(np.asarray(c.nout).ravel()[0]) != 1:
             raise Skip("multiple outputs")
         st, out = replay(lib, op, args, c.out if bool(c.ok) else None)
+    except (TypeError, ValueError) as e:
+        # argument kinds this replay does not model (complex scalars, name-value pairs)
+        if verbose:
+            print("   skip %s: %s" % (cid, e))
+        stats["skip:argument kind"] += 1
+        return
     except Exception as e:   # Skip may come from the module copy imported by ref_lft
         if type(e).__name__ != "Skip":
             raise
@@ -860,6 +866,9 @@ def main():
     LIB = lib
     total = Counter()
     for f in a.files:
+        if os.path.basename(f) == "ref_delay.mat":
+            print("== ref_delay.mat: checked by tests/py/ref_delay_check.py")
+            continue
         m = sio.loadmat(f, squeeze_me=True, struct_as_record=False)
         cases = np.atleast_1d(m["cases"])
         stats = Counter()

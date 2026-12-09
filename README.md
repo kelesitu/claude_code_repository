@@ -121,6 +121,10 @@ python3 tests/py/test_robust.py
 python3 tests/py/test_delay.py
 ```
 
+```bash
+python3 tests/py/ref_delay_check.py
+```
+
 Gerekenler: gcc, cmake, ILP64 OpenBLAS (`libopenblas64`), Python 3 + numpy + scipy.
 
 ## Klasörler
