@@ -1,52 +1,116 @@
-ip_n4 raporu - 2026-12-09 15:13
+ip_n4 raporu - 2026-12-09 16:51
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev21\matlab\ctrl\ctrl_mex.mexw64 (09-Ara-2026 15:13:37)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev22\matlab\ctrl\ctrl_mex.mexw64 (09-Ara-2026 16:51:07)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-delay        1177    817      2      109    244      5 |     14.62     17.40
-toplam       1177    817      2      109    244      5 |     14.62     17.40
+delay        1177    996      7      117     53      4 |     12.44     29.96
+toplam       1177    996      7      117     53      4 |     12.44     29.96
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
-     163  realizasyon ayni
-     133  tf katsayilari ayni
-      99  kok sirasi ayni
-      25  realizasyon farkli
+     208  realizasyon ayni
+     177  tf katsayilari ayni
+     106  kok sirasi ayni
+      33  realizasyon farkli
       12  tepe kazanci MATLAB toleransi icinde
-       7  kok sirasi farkli
+      10  MATLAB marji yaklasik (0.0e+00)
+       9  kok sirasi farkli
+       8  C paylari MATLAB freqresp ile dogrulandi MATLAB yaklasik (ic gecikme): degerler karsilastirilmadi
+       4  MATLAB yaklasik (ic gecikme): fark 2.9e-04
+       4  MATLAB yaklasik (ic gecikme): fark 8.6e-05
+       4  getGainCrossover all: 0 kesisim (k>1: 0), sigma ile tutarli
        4  getGainCrossover all: 2 kesisim (k>1: 0), sigma ile tutarli
        4  w = 0 yakininda kesisim (yuvarlama duzeyi) getGainCrossover all: 1 kesisim (k>1: 0), sigma ile tutarli
+       3  C paylari MATLAB freqresp ile dogrulandi MATLAB marji yaklasik (7.0e-05) kesim: MATLAB 27 / C 28 kazanc payi
+       3  MATLAB yaklasik (ic gecikme): fark 1.8e-04
+       3  MATLAB yaklasik (ic gecikme): fark 7.9e-05
        3  getGainCrossover all: 1 kesisim (k>1: 0), sigma ile tutarli
+       3  hata kimligi farkli: MATLAB Control:analysis:rfinputs09 / C ctrl:arg
+       2  MATLAB marji yaklasik (1.1e-03)
        2  gecikmeli model: MATLAB yaklasik (4.7e-03)
-       1  gecikmeli model: MATLAB yaklasik (1.2e-04)
+       2  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 1.3e-02) kesin stepinfo: referans kapsami disi
+       2  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 1.9e-02) kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.7e-15)
+       2  kesin stepinfo: referans kapsami disi
+       1  1(1) gecikmeli MIMO dongu: C kesin, MATLAB yaklasik (M 0.4283301 / C 0.4283301)
+       1  1(1) mu: C [0.2071751 0.2071752] M [0.2069094 0.2073271] frekans M 0.842343 / C 0.866565
+       1  1(2) GM/PM M [0.48078973 2.0799113] [-38.644461 38.644461] / C [0.47827939 2.0908281] [-38.878343 38.878343] frekans M 129.593 / C 30.4881
+       1  1(2) gecikmeli MIMO dongu: C kesin, MATLAB yaklasik (M 0.7012613 / C 0.7058485)
+       1  2(1) mu: C [0.4109547 0.4109549] M [0.4103538 0.4111866] frekans M 0.841613 / C 0.863013
+       1  C paylari MATLAB freqresp ile dogrulandi
+       1  C paylari MATLAB freqresp ile dogrulandi MATLAB marji yaklasik (3.7e-04)
+       1  C paylari MATLAB freqresp ile dogrulandi MATLAB marji yaklasik (4.6e-04)
+       1  C paylari MATLAB freqresp ile dogrulandi MATLAB marji yaklasik (4.9e-05)
+       1  C paylari MATLAB freqresp ile dogrulandi MATLAB marji yaklasik (5.9e-04)
+       1  C paylari MATLAB freqresp ile dogrulandi MATLAB marji yaklasik (7.2e-05)
+       1  C paylari MATLAB freqresp ile dogrulandi MATLAB marji yaklasik (7.8e-04)
+       1  C paylari MATLAB freqresp ile dogrulandi MATLAB marji yaklasik (9.1e-05)
+       1  MATLAB marji yaklasik (7.6e-05)
+       1  MATLAB yaklasik (ic gecikme): fark 2.2e-04
+       1  MATLAB yaklasik (ic gecikme): fark 5.4e-05
+       1  MATLAB yaklasik (ic gecikme): fark 7.8e-05
+       1  gecikmeli model: MATLAB yaklasik (1.2e-04) getGainCrossover all: 1 kesisim (k>1: 0), sigma ile tutarli
        1  gecikmeli model: MATLAB yaklasik (3.6e-04) getGainCrossover all: 2 kesisim (k>1: 0), sigma ile tutarli
        1  gecikmeli model: MATLAB yaklasik (4.0e-05)
-       1  gecikmeli model: MATLAB yaklasik (5.5e-04)
+       1  gecikmeli model: MATLAB yaklasik (5.5e-04) getGainCrossover all: 2 kesisim (k>1: 0), sigma ile tutarli
        1  gecikmeli model: MATLAB yaklasik (7.6e-04)
        1  gecikmeli model: MATLAB yaklasik (8.1e-04)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 1.0e+00) kesin stepinfo: referans kapsami disi
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 1.5e-02) kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.7e-15)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 1.7e-01) kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.1e-13)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 1.9e-02) kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.2e-15)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 1.9e-03) kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.6e-14)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 2.1e-03) kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.6e-14)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 2.3e-03) kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.6e-14)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 6.2e-03) kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.4e-14)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 6.6e-03) kesin stepinfo: referans kapsami disi
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 7.8e-03)
+       1  gecikmeli model: MATLAB yaklasik (en buyuk bagil fark 8.4e-03) kesin stepinfo: referans kapsami disi
        1  getGainCrossover all: 1 kesisim (k>1: 1), sigma ile tutarli
        1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.7e-14)
+       1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 2.8e-16)
 -- FAIL:
-   delay/freq/exp_only/getGainCrossover : getGainCrossover all: k=1 kesisim [0.0102849, 0.0102897] eksik, k=1 kesisim [0.0104184, 0.0104232] eksik, k=1 kesisim [0.0104232, 0.010428] eksik
-   delay/ic/mimo_tf/minus : tf katsayilari bagil hata Inf
+   delay/freq/ss_int2/margin : cikis 1: deger farki 1.23e-02
+   delay/freq/disc_ss_int/margin : cikis 1: deger farki 1.53e-02
+   delay/time/tf_2x2_io/stepinfo : kesin stepinfo: PeakTime(1) ref Inf / C 18.05226713, SettlingMin(1) ref 0.9 / C 0.9000883802, SettlingMax(1) ref 1 / C 0.9999999855
+   delay/conv/tf_2x2_io/c2d_tustin : IODelay [0 2;0 3] / C [0 2;1 3]
+   delay/robust/diskmargin/siso : cikis 1(1): DiskMargin: M 0.8758394764 / C 0
+   delay/robust/uss/robstab : C UpperBound MATLAB'dan yuksek (21.83344134 / 6.550115873)
+   delay/robust/uss/robstab_genss : C UpperBound MATLAB'dan yuksek (24.98622879 / 7.5)
 -- betik hatalari:
-   delay/freq/tf_2x2_io/getGainCrossover : getGainCrossover: only getGainCrossover(sys, gain) for models with internal delays (dcross:2541)
-   delay/freq/ss_int/getGainCrossover : getGainCrossover: only getGainCrossover(sys, gain) for models with internal delays (dcross:2541)
-   delay/freq/ss_int_io/getGainCrossover : getGainCrossover: only getGainCrossover(sys, gain) for models with internal delays (dcross:2541)
-   delay/freq/ss_int2/getGainCrossover : getGainCrossover: only getGainCrossover(sys, gain) for models with internal delays (dcross:2541)
-   delay/freq/tf_fb_int/getGainCrossover : getGainCrossover: only getGainCrossover(sys, gain) for models with internal delays (dcross:2541)
+   delay/connect/ap : this operation does not support time delays (ip_n4_compare:192)
+   delay/connect/tunable : this operation does not support time delays (ip_n4_compare:192)
+   delay/robust/genss/make : this operation does not support time delays (ip_n4_compare:192)
+   delay/robust/genss/setgain : this operation does not support time delays (ip_n4_compare:192)
 -- atlanan durumlarin nedenleri:
-     228  this operation does not yet support models with time delays: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
-       7  getDelayModel: use the MATLAB object
+      19  this operation does not yet support models with time delays: approximate them first with ctrl_call('pade', sys, N) (continuous) or absorbDelay (discrete)
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 56, C 55 nokta, 55 ortak; MATLAB izgarasinda yanit ayni)
        2  freqresp: otomatik frekans izgarasi gecici (MATLAB 66, C 55 nokta, 55 ortak; MATLAB izgarasinda yanit ayni)
+       2  step: zaman vektoru farkli (MATLAB 155, C 101 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 2.9e-04
+       2  step: zaman vektoru farkli (MATLAB 155, C 101 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 7.9e-05
+       2  step: zaman vektoru farkli (MATLAB 155, C 101 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 8.6e-05
+       2  step: zaman vektoru farkli (MATLAB 156, C 101 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 1.8e-04
+       2  step: zaman vektoru farkli (MATLAB 162, C 136 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 4.7e-15
+       2  stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (Peak, PeakTime, SettlingMax); diger alanlar ayni
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 73, C 55 nokta, 55 ortak; MATLAB izgarasinda yanit ayni)
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 87, C 64 nokta, 64 ortak; MATLAB izgarasinda yanit ayni)
        1  freqresp: otomatik frekans izgarasi gecici (MATLAB 96, C 47 nokta, 47 ortak; MATLAB izgarasinda yanit ayni)
-       1  genss/uss operands with time-delay models are not supported
-       1  operation getDelayModel is not supported
+       1  step: zaman vektoru farkli (MATLAB 121, C 80 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 0.0e+00
+       1  step: zaman vektoru farkli (MATLAB 139, C 168 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 1.8e-14
+       1  step: zaman vektoru farkli (MATLAB 150, C 131 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 1.2e-14
+       1  step: zaman vektoru farkli (MATLAB 150, C 146 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 4.3e-14
+       1  step: zaman vektoru farkli (MATLAB 150, C 147 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 4.6e-14
+       1  step: zaman vektoru farkli (MATLAB 160, C 101 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 5.4e-05
+       1  step: zaman vektoru farkli (MATLAB 160, C 136 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 2.9e-04
+       1  step: zaman vektoru farkli (MATLAB 162, C 136 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 5.1e-15
+       1  step: zaman vektoru farkli (MATLAB 162, C 149 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 7.9e-05
+       1  step: zaman vektoru farkli (MATLAB 164, C 182 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 2.2e-04
+       1  step: zaman vektoru farkli (MATLAB 165, C 149 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 8.6e-05
+       1  step: zaman vektoru farkli (MATLAB 207, C 145 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 5.1e-15
+       1  step: zaman vektoru farkli (MATLAB 483, C 789 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 1.6e-14
+       1  step: zaman vektoru farkli (MATLAB 506, C 785 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 1.4e-13
+       1  this operation does not support time delays
 
 == 2. parfor testi
    460 cagri: seri sonucla bit duzeyinde ayni 460, ayni iterasyonda tekrar ayni 460, en buyuk bagil fark 0.00e+00, hata 0
@@ -76,26 +140,26 @@ toplam       1177    817      2      109    244      5 |     14.62     17.40
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1994.6         33.7     59.2
-   ss(zpk)                    1178.1         28.1     42.0
-   zpk(ss 6)                  2315.5        141.7     16.3
-   tf(ss 6)                   4396.0        213.6     20.6
-   tf(zpk)                    1148.4         26.1     44.0
-   feedback ss                1158.1         37.9     30.5
-   mtimes tf*ss               3333.3         39.6     84.1
-   plus zpk+zpk               5031.0         50.0    100.7
-   inv ss (disc.)                NaN         30.8      NaN
-   minreal ss                 3838.5         67.2     57.1
-   ss(improper tf)             889.8         29.3     30.4
-   freqresp 200 pt            1900.9        173.9     10.9
-   freqresp disc.             1889.6         94.3     20.0
-   connect + AP              18155.5         79.6    228.1
-   getValue genss              979.4         37.3     26.3
-   setBlockValue               860.3         47.5     18.1
-   NominalValue uss           1897.2         33.4     56.9
-   mussv 4x4                  9619.3        246.6     39.0
-   loopsens 2x2              16705.6         83.7    199.5
-   diskmargin SISO            6132.0        234.1     26.2
-   diskmargin 2x2            54362.7       1065.7     51.0
-   diskmargin(P,C) 2x2       92973.1       4220.7     22.0
-   robstab uss               66730.9        329.8    202.3
+   ss(tf 2x2)                 2349.8         38.1     61.6
+   ss(zpk)                    1046.6         39.3     26.6
+   zpk(ss 6)                  3109.7        165.2     18.8
+   tf(ss 6)                   3734.7        158.9     23.5
+   tf(zpk)                    1135.1         29.9     38.0
+   feedback ss                1141.6         43.1     26.5
+   mtimes tf*ss               3148.1         48.3     65.2
+   plus zpk+zpk               6899.7         52.0    132.6
+   inv ss (disc.)                NaN         35.0      NaN
+   minreal ss                 2858.3         68.4     41.8
+   ss(improper tf)             837.8         33.1     25.3
+   freqresp 200 pt            2101.1        178.8     11.7
+   freqresp disc.             1626.3        126.7     12.8
+   connect + AP              18475.4         77.8    237.5
+   getValue genss             1428.6         37.7     37.9
+   setBlockValue               882.2         43.0     20.5
+   NominalValue uss           1795.5         36.0     49.9
+   mussv 4x4                  9834.4        240.6     40.9
+   loopsens 2x2              19120.3         96.6    198.0
+   diskmargin SISO            5629.9        237.9     23.7
+   diskmargin 2x2            60663.8        884.8     68.6
+   diskmargin(P,C) 2x2       93795.7       4648.7     20.2
+   robstab uss               77239.6        247.8    311.7
