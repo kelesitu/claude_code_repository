@@ -743,6 +743,8 @@ void ctrl_stepinfo_data_v(ctrl_stepinfo *si, const double *y, const double *t, c
     ctrl_int k, ip = 0, i10 = -1, i90 = -1;
     double nan = nan_val(), peak = -1.0, emax = 0.0, y0, dy, sg, ymax, ymin, base;
     double t10, t90;
+    int data = (mode & CTRL_SI_DATA) != 0;
+    mode &= ~CTRL_SI_DATA;
     if (mode != CTRL_SI_R2021B) yi = 0.0;
     if (ns <= 0 || !(yf == yf) || fabs(yf) == HUGE_VAL || !(yi == yi) || fabs(yi) == HUGE_VAL) {
         si->rise = si->settle = si->trans = si->smin = si->smax = nan;
@@ -782,9 +784,9 @@ void ctrl_stepinfo_data_v(ctrl_stepinfo *si, const double *y, const double *t, c
     y0 = base;
     dy = yf - y0;
     sg = dy > 0.0 ? 1.0 : (dy < 0.0 ? -1.0 : 0.0);
-    if (dy == 0.0) {
-        /* no rise (MATLAB: RiseTime NaN for stepinfo(2.5)); the settling
-         * range from the start */
+    if (dy == 0.0 && data) {
+        /* data form, no rise (MATLAB: RiseTime NaN for stepinfo(2.5)); the
+         * settling range from the start */
         si->rise = nan;
         si->smin = HUGE_VAL;
         si->smax = -HUGE_VAL;

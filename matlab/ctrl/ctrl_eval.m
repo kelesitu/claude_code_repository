@@ -1033,9 +1033,24 @@ switch op
             'x0', {'InitialState', 'InitialCondition'}, []; 'time', {'Time'}, []; ...
             'ipar', {'InitialParameter', 'Parameter'}, []});
         if ~isempty(pos) && isnumeric(pos{1}) && ~isempty(pos{1}) && ismatrix(pos{1})
-            % step(D, ...) of a numeric gain matrix: MATLAB accepts it as a
-            % static gain (classes/step/double)
-            pos{1} = ss(double(pos{1}));
+            % numeric first argument (classes/step/double), MATLAB's
+            % numeric syntaxes: step(A, B, C, D[, iu[, t]]),
+            % step(num, den[, t]) and step(D) of a static gain
+            nn = find(~cellfun(@isnumeric, pos), 1);
+            if isempty(nn)
+                nn = numel(pos) + 1;
+            end
+            if nn > 4
+                q = ss(double(pos{1}), double(pos{2}), double(pos{3}), double(pos{4}));
+                if numel(pos) >= 5
+                    q = q(:, pos{5});
+                end
+                pos = [{q}, pos(6:end)];
+            elseif nn > 2
+                pos = [{tf(double(pos{1}), double(pos{2}))}, pos(3:end)];
+            else
+                pos{1} = ss(double(pos{1}));
+            end
         end
         if isempty(pos) || ~ctrl_ismodel(pos{1})
             error('ctrl:unsupported', 'step: the first argument must be a model');
@@ -1976,7 +1991,19 @@ end
 if has_dly(a{1})
     error('ctrl:unsupported', '%s of genss/uss models with time delays is not supported', op);
 end
+lone = ~any(strcmp(class(a{1}), {'genss', 'uss'}));
+if lone && strcmp(op, 'sminreal')
+    % classes/sminreal/<block>: MATLAB has no sminreal for blocks
+    error('MATLAB:UndefinedFunction', ...
+        'Undefined function ''sminreal'' for input arguments of type ''%s''.', class(a{1}));
+end
 [p, reg] = ctrl_pack(a{1}, reg);
+if lone && strcmp(op, 'minreal')
+    % classes/minreal/<block>: the block itself (MATLAB keeps its class)
+    Rs = p;
+    Rs.value = ctrl_mex('getValue', Rs);
+    return;
+end
 M = p.M;
 switch op
     case 'minreal'
@@ -2034,12 +2061,46 @@ Rs = p;
 Rs.value = ctrl_mex('getValue', Rs);
 v = Rs.value;
 if strcmp(op, 'inv') && ~isempty(v.E)
-    % the fixed part alone may be a singular pencil; the model at the
-    % block values must be regular (lone blocks: inv(K) is not an LFT of K)
+    % the fixed part alone may be a singular pencil (lone blocks: inv(K) is
+    % not an LFT of K with a regular fixed part); the value: its algebraic
+    % variables eliminated where they are solvable (classes/inv/
+    % tunableGain: MATLAB order 0). A genss value must be regular; the
+    % nominal value of a uss (ultidyn at 0) need not be (MATLAB accepts
+    % inv(ultidyn))
+    v = elim_av(v);
+    Rs.value = v;
     N = size(v.A, 1);
-    if N > 0 && rank(v.A - 0.7071 * v.E) < N && rank(v.A + 1.3 * v.E) < N
-        error('ctrl:unsupported', 'inv: the inverse of this genss/uss model is not supported');
+    if ~isempty(v.E) && strcmp(Rs.cls, 'genss') && N > 0 && ...
+            rank(v.A - 0.7071 * v.E) < N && rank(v.A + 1.3 * v.E) < N
+        error('ctrl:unsupported', 'inv: the inverse of this genss model is not supported');
     end
+end
+end
+
+function v = elim_av(v)
+% descriptor value: the variables whose rows and columns of E are zero and
+% whose block A22 is invertible eliminated (x_z = -A22 \ (A21 x + B2 u))
+N = size(v.A, 1);
+z = find(all(v.E == 0, 1) & all(v.E == 0, 2)');
+if isempty(z)
+    return;
+end
+A22 = v.A(z, z);
+if rcond(A22) < 1e-12
+    return;
+end
+f = setdiff(1:N, z);
+nf = numel(f);
+X = A22 \ [v.A(z, f), v.B(z, :)];
+Afz = v.A(:, z);
+Cz = v.C(:, z);
+v.A = v.A(f, f) - Afz(f, :) * X(:, 1:nf);
+v.B = v.B(f, :) - Afz(f, :) * X(:, nf + 1:end);
+v.D = v.D - Cz * X(:, nf + 1:end);
+v.C = v.C(:, f) - Cz * X(:, 1:nf);
+v.E = v.E(f, f);
+if isequal(v.E, eye(nf))
+    v.E = [];
 end
 end
 
@@ -2507,7 +2568,8 @@ if isnumeric(pos{1})
     if numel(yi) == 1 && K > 1
         yi = repmat(yi, 1, K);
     end
-    S = ctrl_mex('stepinfo_data', Y, t, yf, st, rt, 0, yi, mode);
+    % data form (mode + 2: a response that does not rise has RiseTime NaN)
+    S = ctrl_mex('stepinfo_data', Y, t, yf, st, rt, 0, yi, mode + 2);
     S = reshape(S, osz);
 else
     if numel(pos) > 1

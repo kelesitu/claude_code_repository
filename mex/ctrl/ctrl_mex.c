@@ -775,7 +775,7 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         for (k = 0; k < K; ++k)
             ctrl_stepinfo_data_v(&si[k], Y + (size_t)ns * k, t, ns, yf[k], yi ? yi[k] : 0.0,
                                  scalar(args[3]), rt, scalar(args[5]) != 0.0, mode);
-        *res = stepinfo_struct(1, K, si, mode);
+        *res = stepinfo_struct(1, K, si, mode & ~CTRL_SI_DATA);
         return CTRL_OK;
     }
     if (!strcmp(op, "expm")) {

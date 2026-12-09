@@ -288,6 +288,11 @@ typedef struct {
  *                   (y - yinit)/(yfinal - yinit). yinit = 0 for models. */
 #define CTRL_SI_PRE2021B 0
 #define CTRL_SI_R2021B   1
+/* flag added to the mode for the data form stepinfo(y, ...): a response
+ * with yfinal equal to its base (y(1) before R2021b) has RiseTime NaN and
+ * the settling range of all samples; stepinfo(sys) of a static model has
+ * RiseTime 0 (MATLAB R2019b) */
+#define CTRL_SI_DATA     2
 
 /* stepinfo(y, t, yfinal, 'SettlingTimeThreshold', st, 'RiseTimeLimits', rt)
  * for one response of ns samples; discrete != 0: staircase (no
