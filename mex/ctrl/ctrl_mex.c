@@ -1363,6 +1363,29 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
         *res = c;
         return CTRL_OK;
     }
+    if (!strcmp(op, "diskmwp")) {
+        /* diskmwp(d, w0, sigma, Ts) -> WorstPerturbation (ss data) for
+         * the disk perturbations d (complex n-vector) at w0 */
+        ctrl_int n, k;
+        ctrl_cplx *d;
+        ctrl_ss F;
+        if (nargs < 4) mexErrMsgIdAndTxt("ctrl:arg", "diskmwp: usage diskmwp(d, w0, sigma, Ts)");
+        n = (ctrl_int)mxGetNumberOfElements(args[0]);
+        d = ctrl_arena_cplx(ar, n + 1);
+        if (!d) return CTRL_E_NOMEM;
+        if (!mxIsDouble(args[0])) mexErrMsgIdAndTxt("ctrl:arg", "diskmwp: d must be double");
+        if (mxIsComplex(args[0])) {
+            for (k = 0; k < n; ++k) {
+                d[k].re = mxGetComplexDoubles(args[0])[k].real;
+                d[k].im = mxGetComplexDoubles(args[0])[k].imag;
+            }
+        } else {
+            for (k = 0; k < n; ++k) d[k].re = mxGetDoubles(args[0])[k];
+        }
+        TRY(ctrl_diskm_wp(&F, d, n, scalar(args[1]), scalar(args[2]), scalar(args[3]), ar));
+        *res = write_ss(&F);
+        return CTRL_OK;
+    }
     if (!strcmp(op, "diskmargin")) {
         /* diskmargin(L[, sigma, r2020a]) -> {DM (n-by-1 struct), MM
          * (struct)}; L: any model (genss/uss: current / nominal value).
@@ -1890,7 +1913,8 @@ static int run(const char *op, int nrhs, const mxArray *prhs[], mxArray **res, c
     }
     if (!strcmp(op, "mussv") || !strcmp(op, "mussvextract") || !strcmp(op, "loopsens") ||
         !strcmp(op, "mupeak") ||
-        !strcmp(op, "diskmargin") || !strcmp(op, "diskmargin_io") || !strcmp(op, "robstab"))
+        !strcmp(op, "diskmargin") || !strcmp(op, "diskmargin_io") || !strcmp(op, "robstab") ||
+        !strcmp(op, "diskmwp"))
         return run_robust(op, nargs, args, res, ar);
     if (!strcmp(op, "lqr") || !strcmp(op, "expm") || !strcmp(op, "logm") || !strcmp(op, "pade")) {
         if (nargs < (!strcmp(op, "lqr") ? 6 : (op[0] == 'p' ? 2 : 1)))

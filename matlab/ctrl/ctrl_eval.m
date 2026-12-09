@@ -1181,6 +1181,11 @@ switch op
                 error('ctrl:unsupported', 'loopsens: P and C must be numeric, ss, tf, zpk, genss or uss');
             end
         end
+        if any(cellfun(@has_dly, a))
+            [P, reg] = dpack_all(a, reg);
+            Rs = dloopsens(P{1}, P{2});
+            return;
+        end
         [P, reg] = pack_all(a, reg);
         c = ctrl_mex('loopsens', P{1}, P{2});
         Li = ctrl_mex('mtimes', P{2}, P{1});
@@ -1216,6 +1221,11 @@ switch op
             if numel(a) == 3
                 sg = dm_sigma(a{3});
             end
+            if any(cellfun(@has_dly, a(1:2)))
+                [P, reg] = dpack_all(a(1:2), reg);
+                Rs = struct('cls', 'struct', 'val', dm_wp(ddiskmargin_io(P{1}, P{2}, sg, r20)));
+                return;
+            end
             [P, reg] = pack_all(a(1:2), reg);
             Rs = struct('cls', 'struct', 'val', dm_wp(ctrl_mex('diskmargin_io', P{1}, P{2}, sg, r20)));
         else
@@ -1226,8 +1236,13 @@ switch op
             if numel(a) == 2
                 sg = dm_sigma(a{2});
             end
-            [p, reg] = ctrl_pack(a{1}, reg);
-            c = ctrl_mex('diskmargin', p, sg, r20);
+            if has_dly(a{1})
+                [p, reg] = ctrl_pack(a{1}, reg, true);
+                c = ddiskmargin(p, sg, r20);
+            else
+                [p, reg] = ctrl_pack(a{1}, reg);
+                c = ctrl_mex('diskmargin', p, sg, r20);
+            end
             Rs = struct('cls', 'struct', 'val', dm_wp(c{1}));
             info.out = {struct('cls', 'struct', 'val', dm_wp(c{2}))};
         end
@@ -2611,6 +2626,319 @@ q.B = B;
 q.C = C;
 q.D = D;
 tk = [reshape(d.Ti(SI), [], 1); reshape(d.tau, [], 1); reshape(d.To(SO), [], 1)];
+end
+
+function Rs = dloopsens(P, C)
+% loopsens with time delays: the closed loops by the delay algebra (ss
+% with internal delays), Li = C*P and Lo = P*C in their product class;
+% Poles and Stable are NaN (MATLAB, round-14 reference)
+nu = dnio(P, 2);
+ny = dnio(P, 1);
+Li = ctrl_mex('dmtimes', C, P);
+Lo = ctrl_mex('dmtimes', P, C);
+f = @(x, y) ctrl_mex('dconvert', ctrl_mex('dfeedback', x, y, -1), 'ss');
+Rs = struct('cls', 'fields', 'names', ...
+    {{'Si', 'Ti', 'Li', 'So', 'To', 'Lo', 'PSi', 'CSo', 'Poles', 'Stable'}}, ...
+    'vals', {{f(eye(nu), Li), f(Li, eye(nu)), Li, f(eye(ny), Lo), f(Lo, eye(ny)), Lo, ...
+    f(P, C), f(C, P), NaN, NaN}});
+end
+
+function n = dnio(p, k)
+% outputs (k = 1) / inputs (k = 2) of packed data that may carry delays
+if isstruct(p) && isfield(p, 'delay')
+    if k == 1
+        n = numel(p.delay.To);
+    else
+        n = numel(p.delay.Ti);
+    end
+else
+    [ny, nu] = ctrl_dims(p);
+    n = ny * (k == 1) + nu * (k == 2);
+end
+end
+
+function c = ddiskmargin(p, sg, r20)
+% [DM, MM] = diskmargin(L) with time delays. Discrete: absorbed (exact).
+% Continuous: from the exact response on a grid that resolves the delays
+% (dmargins' grid), peaks refined by golden-section search; loop k alone:
+% 1/max|S_kk - a|, all loops: 1/peak of the mussv bounds of S - aI
+% (a = (1 - sigma)/2, S = (I + L)^-1). An unstable closed loop (Nyquist
+% count of det(I + L), input/output delays only) gives zero margins.
+if p.Ts ~= 0
+    c = ctrl_mex('diskmargin', ctrl_mex('dabsorb', p), sg, r20);
+    return;
+end
+q = ctrl_mex('dconvert', p, 'ss');
+n = numel(q.delay.To);
+if n ~= numel(q.delay.Ti)
+    error('Robust:analysis:diskmargin1', 'The open-loop response L must be square.');
+end
+a = (1 - sg) / 2;
+Sf = @(w) dsens(ctrl_mex('dfreqresp', q, w));
+w = ddmgrid(q);
+st = ddmstable(q, w);
+DM = repmat(ddmzero(sg, r20, n), n, 1);
+MM = ddmzero(sg, r20, n);
+if ~st
+    c = {DM, MM};
+    return;
+end
+S = Sf(w);
+for k = 1:n
+    v = abs(reshape(S(k, k, :), 1, []) - a);
+    [pk, wk] = ddmpeak(@(x) abs(dpage(Sf(x), k, k) - a), w, v);
+    d = zeros(n, 1);
+    if pk > 0
+        d(k) = 1 / (dpage(Sf(wk), k, k) - a);
+    end
+    DM(k) = ddmfill(1 / pk, 1 / pk, wk, sg, r20, d, 0);
+end
+if n == 1
+    MM = DM(1);
+else
+    blk = repmat([1 1], n, 1);
+    mu = @(x) ddmmu(dsubI(Sf(x), a), blk);
+    [pk, wk] = ddmpeak(@(x) mu(x), w, mu(w));
+    c1 = ctrl_mex('mussv', dsubI(Sf(wk), a), blk);
+    lb = c1{1}(2);
+    d = reshape(c1{4}, [], 1);
+    MM = ddmfill(1 / pk, 1 / max(lb, eps), wk, sg, r20, d, 0);
+end
+c = {DM, MM};
+end
+
+function R = ddiskmargin_io(P, C, sg, r20)
+% MMIO = diskmargin(P, C) with time delays: all plant inputs and outputs
+% at once, mussv of [Si, -C So; P Si, So] - aI on the exact response
+if P.Ts ~= 0 || (isstruct(C) && C.Ts ~= 0)
+    R = ctrl_mex('diskmargin_io', ctrl_mex('dabsorb', P), ddabs(C), sg, r20);
+    return;
+end
+nu = dnio(P, 2);
+ny = dnio(P, 1);
+a = (1 - sg) / 2;
+L = ctrl_mex('dconvert', ctrl_mex('dmtimes', P, C), 'ss');
+w = ddmgrid(L);
+blk = repmat([1 1], nu + ny, 1);
+Mf = @(x) dsubI(dioM(ctrl_mex('dfreqresp', P, x), dcfr(C, x, nu, ny)), a);
+if ~ddmstable(L, w)
+    R = ddmzero(sg, r20, [nu, ny]);
+    return;
+end
+mu = @(x) ddmmu(Mf(x), blk);
+[pk, wk] = ddmpeak(mu, w, mu(w));
+c1 = ctrl_mex('mussv', Mf(wk), blk);
+d = reshape(c1{4}, [], 1);
+R = ddmfill(1 / pk, 1 / max(c1{1}(2), eps), wk, sg, r20, d, [nu, ny]);
+end
+
+function q = ddabs(C)
+q = C;
+if isstruct(C) && isfield(C, 'delay')
+    q = ctrl_mex('dabsorb', C);
+end
+end
+
+function H = dcfr(C, w, nu, ny)
+% frequency response of C (a numeric matrix: constant)
+if isnumeric(C)
+    H = repmat(double(C), [1, 1, numel(w)]);
+    if isscalar(C) && nu * ny > 1
+        H = repmat(double(C) * eye(nu, ny), [1, 1, numel(w)]);
+    end
+else
+    H = ctrl_mex('dfreqresp', C, w);
+end
+end
+
+function M = dioM(P, C)
+[ny, nu, N] = size(P);
+M = zeros(nu + ny, nu + ny, N);
+for i = 1:N
+    Pi = P(:, :, i);
+    Ci = C(:, :, i);
+    Si = inv(eye(nu) + Ci * Pi);
+    So = inv(eye(ny) + Pi * Ci);
+    M(:, :, i) = [Si, -Ci * So; Pi * Si, So];
+end
+end
+
+function M = dsubI(M, a)
+% M(:, :, i) - a I on every page
+for i = 1:size(M, 3)
+    M(:, :, i) = M(:, :, i) - a * eye(size(M, 1));
+end
+end
+
+function S = dsens(H)
+[n, ~, N] = size(H);
+S = zeros(n, n, N);
+for i = 1:N
+    S(:, :, i) = inv(eye(n) + H(:, :, i));
+end
+end
+
+function v = dpage(S, i, j)
+v = S(i, j, 1);
+end
+
+function m = ddmmu(M, blk)
+c = ctrl_mex('mussv', M, blk);
+m = reshape(c{1}(1, 1, :), 1, []);
+end
+
+function w = ddmgrid(q)
+% dmargins' grid: delays resolved (spacing pi/(16 T)) up to
+% max(110 max|pole, zero|, 10 pi/T)
+d = q.delay;
+p0 = ctrl_mex('nodelay', q);
+T = max(sum([max([d.To(:); 0]), max([d.Ti(:); 0]), sum(d.tau(:))]), eps);
+r = ctrl_mex('pole', p0);
+if size(p0.D, 1) == size(p0.D, 2)
+    r = [r; dzeros(p0)];
+end
+r = abs(r(isfinite(r) & abs(r) > 0));
+wmax = max([110 * max([r; 0]), 10 * pi / T]);
+wmin = 1e-3;
+if ~isempty(r)
+    wmin = min(r) / 100;
+end
+w = unique([0, logspace(log10(wmin) - 2, log10(wmax), 4000), wmin:pi / (16 * T):wmax]);
+end
+
+function [pk, wk] = ddmpeak(f, w, v)
+% largest value of f on the grid w (values v), the five largest local
+% maxima refined by golden-section search between their neighbours
+v(~isfinite(v)) = Inf;
+[~, o] = sort(v, 'descend');
+loc = find([true, v(2:end-1) >= v(1:end-2) & v(2:end-1) >= v(3:end), true]);
+loc = intersect(o, loc, 'stable');
+pk = v(o(1));
+wk = w(o(1));
+if ~isfinite(pk)
+    return;
+end
+g = (sqrt(5) - 1) / 2;
+for i = loc(1:min(5, end))
+    lo = w(max(i - 1, 1));
+    hi = w(min(i + 1, numel(w)));
+    x1 = hi - g * (hi - lo);
+    x2 = lo + g * (hi - lo);
+    f1 = f(x1);
+    f2 = f(x2);
+    for it = 1:80
+        if f1 >= f2
+            hi = x2; x2 = x1; f2 = f1;
+            x1 = hi - g * (hi - lo); f1 = f(x1);
+        else
+            lo = x1; x1 = x2; f1 = f2;
+            x2 = lo + g * (hi - lo); f2 = f(x2);
+        end
+        if hi - lo <= 1e-12 * max(hi, 1e-300)
+            break;
+        end
+    end
+    [fm, j] = max([f1, f2, v(i)]);
+    xs = [x1, x2, w(i)];
+    if fm > pk
+        pk = fm;
+        wk = xs(j);
+    end
+end
+end
+
+function st = ddmstable(q, w)
+% closed-loop stability of feedback(L, I) with time delays: Nyquist count
+% of det(I + L(jw)) (open-loop poles: those of the zero-delay model;
+% input/output delays). Internal delays: assumed stable (not decided).
+st = true;
+if dint(q)
+    return;
+end
+p0 = ctrl_mex('nodelay', q);
+pl = ctrl_mex('pole', p0);
+sc = max([abs(pl); 1]);
+if any(abs(real(pl)) <= 1e-10 * sc & abs(pl) > 1e-10 * sc)
+    return;
+end
+m = nnz(abs(pl) <= 1e-10 * sc);
+P = nnz(real(pl) > 1e-10 * sc);
+lo = max(min(w(w > 0)) * 1e-3, 1e-9);
+W = max(w) * 10;
+T = max(sum([max([q.delay.To(:); 0]), max([q.delay.Ti(:); 0])]), eps);
+ww = unique([logspace(log10(lo), log10(W), 20000), lo:pi / (32 * T):W]);
+H = ctrl_mex('dfreqresp', q, ww);
+n = size(H, 1);
+g = zeros(1, numel(ww));
+for i = 1:numel(ww)
+    g(i) = det(eye(n) + H(:, :, i));
+end
+D1 = sum(angle(g(2:end) ./ g(1:end-1)));
+Z = P - (2 * D1 - m * pi) / (2 * pi);
+st = abs(Z) < 0.25;
+end
+
+function S = ddmfill(alpha, ub, wk, sg, r20, d, io)
+% one diskmargin struct (ctrl_diskm_fill; R2020a: negative gmin and
+% WorstPerturbation from the disk perturbations d at wk)
+a = (1 - sg) / 2;
+b = (1 + sg) / 2;
+if ~isfinite(alpha)
+    g1 = -Inf;
+    if b > 0
+        g1 = -a / b;
+    end
+    g2 = g1;
+    gmax = Inf;
+else
+    g1 = (1 - a * alpha) / (1 + b * alpha);
+    if 1 - b * alpha ~= 0
+        g2 = (1 + a * alpha) / (1 - b * alpha);
+    else
+        g2 = Inf;
+    end
+    gmax = Inf;
+    if b * alpha < 1
+        gmax = g2;
+    end
+end
+if isinf(g2) && g2 > 0
+    cc = g1;
+elseif g1 == -Inf || g1 + g2 == 0
+    cc = -1;
+else
+    cc = (1 + g1 * g2) / (g1 + g2);
+end
+cc = min(max(cc, -1), 1);
+pm = acos(cc) * 180 / pi;
+gmin = max(g1, 0);
+if r20
+    gmin = g1;
+end
+S = struct('GainMargin', [gmin, gmax], 'PhaseMargin', [-pm, pm], 'DiskMargin', alpha, ...
+    'LowerBound', alpha, 'UpperBound', ub, 'Frequency', wk);
+if r20
+    if isscalar(io)
+        S.WorstPerturbation = ctrl_mex('diskmwp', d, wk, sg, 0);
+    else
+        S.WorstPerturbation = struct('Input', ctrl_mex('diskmwp', d(1:io(1)), wk, sg, 0), ...
+            'Output', ctrl_mex('diskmwp', d(io(1)+1:end), wk, sg, 0));
+    end
+end
+end
+
+function S = ddmzero(sg, r20, n)
+% the margins of an unstable closed loop
+S = struct('GainMargin', [1, 1], 'PhaseMargin', [-0, 0], 'DiskMargin', 0, ...
+    'LowerBound', 0, 'UpperBound', 0, 'Frequency', NaN);
+if r20
+    if isscalar(n)
+        S.WorstPerturbation = ctrl_mex('diskmwp', zeros(n, 1), 0, sg, 0);
+    else
+        S.WorstPerturbation = struct('Input', ctrl_mex('diskmwp', zeros(n(1), 1), 0, sg, 0), ...
+            'Output', ctrl_mex('diskmwp', zeros(n(2), 1), 0, sg, 0));
+    end
+end
 end
 
 function t = dint(p)

@@ -914,7 +914,34 @@ for k = 1:nout
         det = sprintf('cikis %d: struct boyutu / alanlari', k);
         return;
     end
+    dex = '';
+    if k == 1 && ~io && ~isempty(args) && isa(args{1}, 'lti') && hasdelay(args{1}) && ...
+            args{1}.Ts == 0 && size(args{1}, 1) > 1
+        dex = 'x';
+    end
     for j = 1:numel(m)
+        if ~isempty(dex)
+            % MIMO loop with time delays, one loop at a time: MATLAB's
+            % margin is approximate (up to about 1 % measured); C's is
+            % checked against MATLAB's exact freqresp instead
+            [ok, msg] = dmexact(args{1}, c(j), j, sg);
+            if ~ok
+                st = 'FAIL';
+                det = sprintf('cikis %d(%d): %s', k, j, msg);
+                return;
+            end
+            if ~relclose(m(j).DiskMargin, c(j).DiskMargin, 2e-2, 0)
+                st = 'FAIL';
+                det = sprintf('cikis %d(%d): DiskMargin M %.10g / C %.10g (%%2 disinda)', ...
+                    k, j, m(j).DiskMargin, c(j).DiskMargin);
+                return;
+            end
+            m(j).UpperBound = c(j).UpperBound;
+            m(j).LowerBound = c(j).LowerBound;
+            m(j).DiskMargin = c(j).DiskMargin;
+            notes{end + 1} = sprintf('%d(%d) gecikmeli MIMO dongu: C kesin, MATLAB yaklasik (M %.7g / C %.7g)', ...
+                k, j, o{k}(j).DiskMargin, c(j).DiskMargin); %#ok<AGROW>
+        end
         [ok, msg, note] = dmone(m(j), c(j), sg);
         if ~ok
             st = 'FAIL';
@@ -927,6 +954,47 @@ for k = 1:nout
     end
 end
 inf = strjoin(notes, '; ');
+end
+
+function [ok, msg] = dmexact(L, c, k, sg)
+% C's loop-at-a-time disk margin of loop k against MATLAB's freqresp of L
+% (time delays exact): |S_kk - a| = 1/DM at C's Frequency and nowhere
+% larger on a dense grid (S = (I + L)^-1, a = (1 - sigma)/2)
+ok = true;
+msg = '';
+if isnan(c.Frequency) || ~isfinite(c.DiskMargin)
+    return;
+end
+a = (1 - sg) / 2;
+n = size(L, 1);
+f = @(w) arrayfun(@(x) abs(skk(freqresp(L, x), k, n) - a), w);
+v0 = f(c.Frequency);
+if abs(v0 * c.DiskMargin - 1) > 1e-6
+    ok = false;
+    msg = sprintf('C DiskMargin %.10g, MATLAB freqresp 1/|S-a| %.10g (w = %g)', c.DiskMargin, 1 / v0, c.Frequency);
+    return;
+end
+T = max([L.InputDelay(:); 0]) + max([L.OutputDelay(:); 0]);
+if isa(L, 'ss')
+    T = T + sum(L.InternalDelay);
+end
+wmax = max(1e3, 40 * pi / max(T, eps));
+w = unique([logspace(-4, log10(wmax), 20000), 0:pi / (32 * max(T, eps)):wmax]);
+H = freqresp(L, w);
+v = zeros(size(w));
+for i = 1:numel(w)
+    v(i) = abs(skk(H(:, :, i), k, n) - a);
+end
+[vm, im] = max(v);
+if vm > v0 * (1 + 1e-6)
+    ok = false;
+    msg = sprintf('C tepesi %.10g, MATLAB freqresp daha yuksek %.10g (w = %g)', v0, vm, w(im));
+end
+end
+
+function s = skk(H, k, n)
+S = inv(eye(n) + H);
+s = S(k, k);
 end
 
 function [ok, msg, note] = dmone(m, c, sg)

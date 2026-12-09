@@ -855,6 +855,110 @@ static int scalar_gain(ctrl_dsys *out, const ctrl_dsys *g, const ctrl_dsys *m, i
     return CTRL_OK;
 }
 
+/* a delay-free static gain (no states): M (ny-by-nu) */
+static int static_gain(const ctrl_dsys *d, ctrl_ss *M, ctrl_arena *ar)
+{
+    ctrl_sys s;
+    if (ctrl_dsys_has(d)) return 0;
+    if (ctrl_sys_convert(&s, &d->s, CTRL_CLS_SS, ar) != CTRL_OK) return 0;
+    if (s.ss.nx != 0 || s.ss.E) return 0;
+    *M = s.ss;
+    return 1;
+}
+
+/* ss model times a delay-free static gain, the delays commuted through the
+ * gain (MATLAB: loopsens(P, eye(2)) keeps Lo = P*eye(2) with P's
+ * InputDelay, round-14 reference): right factor, each column of M only
+ * touching inputs with one input delay (that delay becomes the column's);
+ * left factor, each row only touching outputs with one output delay.
+ * Returns 1 when done, 0 when the delays do not commute. */
+static int commute_gain(ctrl_dsys *out, const ctrl_dsys *g, const ctrl_ss *M, int left,
+                        int *st, ctrl_arena *ar)
+{
+    ctrl_dsys q;
+    ctrl_ss H, R;
+    const double *Td;
+    double *Tn;
+    ctrl_int i, j, k, n, ne, nk, nm;
+    *st = ctrl_dsys_to_ss(&q, g, ar);
+    if (*st) return 1;
+    H = q.s.ss;
+    if (H.E) return 0;
+    nk = left ? q.ny : q.nu;             /* channels the gain meets */
+    nm = left ? M->ny : M->nu;           /* new channels */
+    Td = left ? q.To : q.Ti;
+    Tn = dzeros(nm + 1, ar);
+    if (!Tn) { *st = CTRL_E_NOMEM; return 1; }
+    for (k = 0; k < nm; ++k) {
+        int have = 0;
+        for (j = 0; j < nk; ++j) {
+            double m = left ? M->D[k + CTRL_LD(M->ny) * j] : M->D[j + CTRL_LD(M->ny) * k];
+            double t = Td ? Td[j] : 0.0;
+            if (m == 0.0) continue;
+            if (!have) { Tn[k] = t; have = 1; }
+            else if (t != Tn[k]) return 0;
+        }
+    }
+    n = H.nx;
+    ne = q.nint;
+    if (left) {
+        /* outputs [M y; z]: C, D rows of y replaced by M times them */
+        *st = ctrl_ss_alloc(&R, n, M->ny + ne, H.nu, H.Ts, ar);
+        if (*st) return 1;
+        ctrl__mcopy(n, n, H.A, CTRL_LD(n), R.A, CTRL_LD(n));
+        ctrl__mcopy(n, H.nu, H.B, CTRL_LD(n), R.B, CTRL_LD(n));
+        for (i = 0; i < M->ny; ++i) {
+            for (k = 0; k < n; ++k) {
+                double v = 0.0;
+                for (j = 0; j < q.ny; ++j) v += M->D[i + CTRL_LD(M->ny) * j] * H.C[j + CTRL_LD(H.ny) * k];
+                R.C[i + CTRL_LD(R.ny) * k] = v;
+            }
+            for (k = 0; k < H.nu; ++k) {
+                double v = 0.0;
+                for (j = 0; j < q.ny; ++j) v += M->D[i + CTRL_LD(M->ny) * j] * H.D[j + CTRL_LD(H.ny) * k];
+                R.D[i + CTRL_LD(R.ny) * k] = v;
+            }
+        }
+        for (i = 0; i < ne; ++i) {
+            for (k = 0; k < n; ++k) R.C[M->ny + i + CTRL_LD(R.ny) * k] = H.C[q.ny + i + CTRL_LD(H.ny) * k];
+            for (k = 0; k < H.nu; ++k) R.D[M->ny + i + CTRL_LD(R.ny) * k] = H.D[q.ny + i + CTRL_LD(H.ny) * k];
+        }
+    } else {
+        /* inputs [u; w] with B, D columns of u replaced by them times M */
+        *st = ctrl_ss_alloc(&R, n, H.ny, M->nu + ne, H.Ts, ar);
+        if (*st) return 1;
+        ctrl__mcopy(n, n, H.A, CTRL_LD(n), R.A, CTRL_LD(n));
+        ctrl__mcopy(H.ny, n, H.C, CTRL_LD(H.ny), R.C, CTRL_LD(H.ny));
+        for (k = 0; k < M->nu; ++k) {
+            for (i = 0; i < n; ++i) {
+                double v = 0.0;
+                for (j = 0; j < q.nu; ++j) v += H.B[i + CTRL_LD(n) * j] * M->D[j + CTRL_LD(M->ny) * k];
+                R.B[i + CTRL_LD(n) * k] = v;
+            }
+            for (i = 0; i < H.ny; ++i) {
+                double v = 0.0;
+                for (j = 0; j < q.nu; ++j) v += H.D[i + CTRL_LD(H.ny) * j] * M->D[j + CTRL_LD(M->ny) * k];
+                R.D[i + CTRL_LD(H.ny) * k] = v;
+            }
+        }
+        for (k = 0; k < ne; ++k) {
+            for (i = 0; i < n; ++i) R.B[i + CTRL_LD(n) * (M->nu + k)] = H.B[i + CTRL_LD(n) * (q.nu + k)];
+            for (i = 0; i < H.ny; ++i) R.D[i + CTRL_LD(H.ny) * (M->nu + k)] = H.D[i + CTRL_LD(H.ny) * (q.nu + k)];
+        }
+    }
+    *out = q;
+    ctrl_sys_wrap_ss(&out->s, &R);
+    if (left) {
+        out->ny = M->ny;
+        out->To = Tn;
+    } else {
+        out->nu = M->nu;
+        out->Ti = Tn;
+    }
+    *st = CTRL_OK;
+    return 1;
+}
+
 int ctrl_dsys_mtimes(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, ctrl_arena *ar)
 {
     ctrl_class cls = top_class(a, b);
@@ -879,6 +983,14 @@ int ctrl_dsys_mtimes(ctrl_dsys *out, const ctrl_dsys *a, const ctrl_dsys *b, ctr
         return ctrl_dsys_mtimes(out, a, &e, ar);
     }
     if (a->nu != b->ny) return CTRL_E_DIM;
+    if (cls == CTRL_CLS_SS) {
+        ctrl_ss M;
+        int st;
+        if (static_gain(b, &M, ar) && ctrl_dsys_has(a) && commute_gain(out, a, &M, 0, &st, ar))
+            return st;
+        if (static_gain(a, &M, ar) && ctrl_dsys_has(b) && commute_gain(out, b, &M, 1, &st, ar))
+            return st;
+    }
     if (cls != CTRL_CLS_SS) {
         /* stays tf/zpk when every entry gets one delay: a.Ti(k) + a.Tio(i,k)
          * + b.To(k) + b.Tio(k,j) equal over the k with nonzero terms */
