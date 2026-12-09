@@ -210,8 +210,10 @@ def main():
     n_checks += check_gaincross_all(lib, rng, fails)
     n_checks += check_time(lib, rng, fails)
     n_checks += check_stepinfo_exact(lib, rng, fails)
+    n_checks += check_stepinfo_v(lib, rng, fails)
     n_checks += check_scale(lib, rng, fails)
     n_checks += check_fgrid(lib, rng, fails)
+    n_checks += check_step_cfg(lib, np.random.default_rng(20261211), fails)
     print(f"test_analysis: {n_checks} checks, {len(fails)} failures")
     for f in fails[:40]:
         print("  FAIL", f)
@@ -959,7 +961,7 @@ def check_margin(lib, rng, fails):
 
 class StepInfo(ct.Structure):
     _fields_ = [(n, ct.c_double) for n in ("rise", "settle", "smin", "smax", "overshoot",
-                                            "undershoot", "peak", "tpeak")]
+                                            "undershoot", "peak", "tpeak", "trans")]
 
 
 def stepinfo_ref(y, t, yf, st, rt, disc):
@@ -990,6 +992,83 @@ def stepinfo_ref(y, t, yf, st, rt, disc):
     t1, _ = cross(rt[0]); t2, i2 = cross(rt[1])
     out.update(rise=t2 - t1, smin=y[i2:].min(), smax=y[i2:].max())
     return out
+
+
+def stepinfo_ref_v(y, t, yf, yi, st, rt, disc, mode):
+    """stepinfo(y, t, yfinal, yinit) with MATLAB's documented definitions:
+    mode 0 before R2021b (stepinfo_ref), mode 1 from R2021b (rise from
+    yinit, SettlingTime band ST |yf - yinit|, TransientTime band ST
+    max|y - yf|, peak of |y - yinit|, overshoot of (y - yi)/(yf - yi))"""
+    nan = float("nan")
+    out = stepinfo_ref(y, t, yf, st, rt, disc)
+    out["trans"] = out["settle"]
+    if mode == 0:
+        return out
+    ip = int(np.argmax(np.abs(y - yi)))
+    r = (y - yi) / (yf - yi)
+    out.update(peak=abs(y[ip] - yi), tpeak=t[ip], overshoot=100 * max(0.0, r.max() - 1),
+               undershoot=-100 * min(0.0, r.min()))
+    if True:
+        e = np.abs(y - yf); tol = st * abs(yf - yi)
+        k = np.nonzero(e > tol)[0]
+        if len(k) == 0:
+            out["settle"] = t[0]
+        elif k[-1] == len(y) - 1:
+            out["settle"] = nan
+        elif disc:
+            out["settle"] = t[k[-1] + 1]
+        else:
+            k = k[-1]
+            out["settle"] = t[k] + (e[k] - tol) / (e[k] - e[k + 1]) * (t[k + 1] - t[k])
+    dy = yf - yi; z = (y - yi) * np.sign(dy)
+
+    def cross(lv):
+        i = int(np.nonzero(z >= lv * abs(dy))[0][0])
+        if i == 0 or disc:
+            return t[i], i
+        return t[i - 1] + (lv * abs(dy) - z[i - 1]) / (z[i] - z[i - 1]) * (t[i] - t[i - 1]), i
+    t1, _ = cross(rt[0]); t2, i2 = cross(rt[1])
+    out.update(rise=t2 - t1, smin=y[i2:].min(), smax=y[i2:].max())
+    return out
+
+
+def check_stepinfo_v(lib, rng, fails):
+    """stepinfo(y, t, yfinal, yinit) with the R2021b definitions (and the
+    earlier ones through the same entry point) against stepinfo_ref_v"""
+    L = lib.L
+    nc_ = 0
+    names = ("rise", "settle", "trans", "smin", "smax", "overshoot", "undershoot", "peak", "tpeak")
+    for trial in range(60):
+        ns = 200
+        t = np.linspace(0, 10, ns)
+        w = rng.uniform(0.5, 3); z = rng.uniform(0.1, 0.9)
+        yi = rng.uniform(-1, 1) if trial % 3 else 0.0
+        yf = yi + rng.uniform(0.5, 2) * (1 if trial % 2 else -1)
+        y = yf + (yi - yf) * np.exp(-z * w * t) * np.cos(w * np.sqrt(1 - z * z) * t)
+        y[0] += rng.uniform(-0.3, 0.3) * (trial % 4 == 1)
+        st_ = 0.02 if trial % 5 else 0.05
+        rt_ = (0.1, 0.9) if trial % 7 else (0.05, 0.95)
+        disc = trial % 6 == 5
+        for mode in (0, 1):
+            si = StepInfo()
+            L.ctrl_stepinfo_data_v(ct.byref(si), ptr(np.asfortranarray(y)), ptr(np.asfortranarray(t)),
+                                   ct.c_ssize_t(ns), ct.c_double(yf), ct.c_double(yi), ct.c_double(st_),
+                                   (ct.c_double * 2)(*rt_), ct.c_int(disc), ct.c_int(mode))
+            ref = stepinfo_ref_v(y, t, yf, yi, st_, rt_, disc, mode)
+            for f in names:
+                a, b = getattr(si, f), ref[f]
+                if not (a == b or abs(a - b) <= 1e-12 * max(1, abs(b)) or (np.isnan(a) and np.isnan(b))):
+                    fails.append(f"stepinfo_data_v mode {mode} {f} trial {trial}: {a} vs {b}")
+            nc_ += 1
+    # yfinal == yinit, the response away from it at the end: SettlingTime NaN
+    y = np.sin(np.linspace(0, 3, 50)); t = np.linspace(0, 3, 50)
+    si = StepInfo()
+    L.ctrl_stepinfo_data_v(ct.byref(si), ptr(np.asfortranarray(y)), ptr(np.asfortranarray(t)),
+                           ct.c_ssize_t(50), ct.c_double(0.0), ct.c_double(0.0), ct.c_double(0.02),
+                           (ct.c_double * 2)(0.1, 0.9), ct.c_int(0), ct.c_int(1))
+    if not np.isnan(si.settle):
+        fails.append(f"stepinfo_data_v yf == yinit: settle {si.settle}")
+    return nc_ + 1
 
 
 def check_time(lib, rng, fails):
@@ -1087,6 +1166,86 @@ def check_time(lib, rng, fails):
     return nc_
 
 
+def check_step_cfg(lib, rng, fails):
+    """step with a response configuration (bias U, amplitudes dU, delay Td,
+    x(0)) against closed-form piecewise-constant solutions: the augmented
+    exponential from t = 0 and from Td (continuous), the recursion
+    (discrete); default x(0) the (minimum-norm) steady state for U"""
+    L = lib.L
+    nc_ = 0
+    for trial in range(36):
+        Ts = 0.0 if trial % 3 else 0.25
+        n = 1 + trial % 4
+        p, m = 1 + trial % 2, 1 + (trial // 2) % 2
+        A, B, C, D = rss(rng, n, p, m, Ts)
+        if trial % 9 == 4 and Ts == 0:
+            A[:, 0] = 0.0                      # singular A: min-norm steady state
+        E = None
+        if trial % 7 == 5:
+            E = np.eye(n) + 0.2 * rng.standard_normal((n, n))
+        U = rng.standard_normal(m) if trial % 4 else np.zeros(m)
+        dU = rng.standard_normal(m) if trial % 5 else np.ones(m)
+        dt = 0.05 if Ts == 0 else Ts
+        nt = 50
+        Td = [0.0, 0.3, 0.37, 0.5 * dt, 1.0][trial % 5]
+        if Ts:
+            Td = [0.0, 0.5, 0.6, 1.0, 0.1][trial % 5]
+        given = trial % 6 == 1
+        x0 = rng.standard_normal(n) if given else None
+        lib.reset()
+        s = lib.mk(E @ A if E is not None else A, E @ B if E is not None else B, C, D, Ts, E)
+        y = arr(nt * p * m); x = arr(nt * n * m)
+        Up = np.asfortranarray(U); dUp = np.asfortranarray(dU)
+        x0p = np.asfortranarray(x0) if given else None
+        st = L.ctrl_ss_step_cfg(ptr(y), ptr(x), ct.byref(s), ct.c_double(dt), ct.c_ssize_t(nt),
+                                ptr(Up), ptr(dUp), ct.c_double(Td),
+                                ptr(x0p) if given else None, ct.byref(lib.ar))
+        if st != 0:
+            fails.append(f"step_cfg trial {trial}: status {st}")
+            continue
+        Y = y.reshape((nt, p, m), order="F"); X = x.reshape((nt, n, m), order="F")
+        if given:
+            xs = x0
+        elif not U.any():
+            xs = np.zeros(n)
+        elif Ts == 0:
+            xs = np.linalg.lstsq(A, -B @ U, rcond=None)[0]
+        else:
+            xs = np.linalg.solve(np.eye(n) - A, B @ U)
+        Yw = np.zeros_like(Y); Xw = np.zeros_like(X)
+
+        def flow(xa, u, h):
+            M = np.zeros((n + 1, n + 1)); M[:n, :n] = A; M[:n, n] = B @ u
+            F = sl.expm(M * h)
+            return F[:n, :n] @ xa + F[:n, n]
+        ksw = int(np.ceil(Td / dt - 1e-9))
+        for j in range(m):
+            u1 = U.copy(); u1[j] += dU[j]
+            xk = xs.copy()
+            xTd = flow(xs, U, Td) if Ts == 0 else None
+            for k in range(nt):
+                tk = k * dt
+                if Ts == 0:
+                    xk = flow(xs, U, tk) if tk < Td - 1e-12 else flow(xTd, u1, tk - Td)
+                uk = u1 if k >= ksw else U
+                Xw[k, :, j] = xk; Yw[k, :, j] = C @ xk + D @ uk
+                if Ts:
+                    xk = A @ xk + B @ uk
+        check(f"step_cfg y trial {trial}", Y, Yw, 1e-9, fails)
+        check(f"step_cfg x trial {trial}", X, Xw, 1e-9, fails)
+        nc_ += 2
+        # the default configuration is plain step
+        if trial % 8 == 0:
+            y2 = arr(nt * p * m)
+            L.ctrl_ss_step(ptr(y2), None, ct.byref(s), ct.c_double(dt), ct.c_ssize_t(nt), ct.byref(lib.ar))
+            y3 = arr(nt * p * m)
+            L.ctrl_ss_step_cfg(ptr(y3), None, ct.byref(s), ct.c_double(dt), ct.c_ssize_t(nt),
+                               None, None, ct.c_double(0.0), None, ct.byref(lib.ar))
+            check(f"step_cfg default trial {trial}", y3, y2, 1e-12, fails)
+            nc_ += 1
+    return nc_
+
+
 def modal_sys(rng, units, Ts=0.0):
     """real model with the given modes (real r, or complex (re, im)) in a
     random well-conditioned basis"""
@@ -1105,7 +1264,7 @@ def modal_sys(rng, units, Ts=0.0):
     return T @ Am @ np.linalg.inv(T)
 
 
-def si_exact_cont(A, B, C, D, i, j, st=0.02, rt=(0.1, 0.9)):
+def si_exact_cont(A, B, C, D, i, j, st=0.02, rt=(0.1, 0.9), mode=0):
     """exact stepinfo of channel (i, j) of a stable continuous model from the
     closed form y(t) = yf + sum c_k exp(lambda_k t): extrema at the roots of
     y', crossings and the settling exit refined by brentq; the limit t -> Inf
@@ -1147,7 +1306,18 @@ def si_exact_cont(A, B, C, D, i, j, st=0.02, rt=(0.1, 0.9)):
     e = np.abs(YP - yf)
     kk = np.nonzero(e > tol)[0][-1]
     out["settle"] = brentq(lambda s: abs(y(s) - yf) - tol, P[kk], P[kk + 1], xtol=1e-16, rtol=1e-15)
-    y0 = Y[0]; dyv = yf - y0; sg = np.sign(dyv); z = (YP - y0) * sg
+    out["trans"] = out["settle"]
+    if mode == 1:
+        # R2021b: band ST |yf| (yinit = 0), rise from 0
+        tol2 = st * abs(yf)
+        kx = np.nonzero(e > tol2)[0]
+        if len(kx) == 0:
+            out["settle"] = 0.0
+        else:
+            kx = kx[-1]
+            out["settle"] = brentq(lambda s: abs(y(s) - yf) - tol2, P[kx], P[kx + 1], xtol=1e-16, rtol=1e-15)
+    y0 = Y[0] if mode == 0 else 0.0
+    dyv = yf - y0; sg = np.sign(dyv); z = (YP - y0) * sg
 
     def cross(lv):
         kc = int(np.nonzero(z >= lv * abs(dyv))[0][0])
@@ -1158,6 +1328,8 @@ def si_exact_cont(A, B, C, D, i, j, st=0.02, rt=(0.1, 0.9)):
     out["rise"] = t90 - t10
     after = ye[np.array(ext) >= t90] if len(ext) else np.array([])
     lv = y0 + rt[1] * dyv
+    if t90 == 0.0:
+        lv = Y[0]   # risen at t = 0 (feedthrough beyond the level): y(0) counts
     out["smin"] = min([lv, yf] + list(after)); out["smax"] = max([lv, yf] + list(after))
     return out, S
 
@@ -1234,23 +1406,26 @@ def check_stepinfo_exact(lib, rng, fails):
         n = A.shape[0]; p, m = 1 + trial % 2, 1
         cases.append((f"disc{trial}", A, rng.standard_normal((n, m)), rng.standard_normal((p, n)),
                       rng.standard_normal((p, m)) if trial % 2 else np.zeros((p, m)), 0.2))
-    names = ("rise", "settle", "smin", "smax", "overshoot", "undershoot", "peak", "tpeak")
+    names = ("rise", "settle", "trans", "smin", "smax", "overshoot", "undershoot", "peak", "tpeak")
     rt = (ct.c_double * 2)(0.1, 0.9)
-    for nm, A, B, C, D, Ts in cases:
+    for (nm, A, B, C, D, Ts), mode in [(c, 0) for c in cases] + [(c, 1) for c in cases if c[5] == 0]:
         lib.reset()
         s = lib.mk(A, B, C, D, Ts)
         p, m = D.shape
         si = (StepInfo * (p * m))()
-        st = L.ctrl_ss_stepinfo(si, ct.byref(s), ct.c_double(0.02), rt, ct.byref(lib.ar))
+        st = L.ctrl_ss_stepinfo_v(si, ct.byref(s), ct.c_double(0.02), rt, ct.c_int(mode),
+                                  ct.byref(lib.ar))
         if st != 0:
             fails.append(f"stepinfo exact {nm}: status {st}")
             continue
+        nm = nm + ("/R2021b" if mode else "")
         for j in range(m):
             for i in range(p):
                 if Ts == 0:
-                    ref, S = si_exact_cont(A, B, C, D, i, j)
+                    ref, S = si_exact_cont(A, B, C, D, i, j, mode=mode)
                 else:
                     ref, S = si_exact_disc(A, B, C, D, Ts, i, j)
+                    ref["trans"] = ref["settle"]
                 got = si[i + p * j]
                 for f in names:
                     if f not in ref:

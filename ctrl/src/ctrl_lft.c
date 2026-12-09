@@ -327,6 +327,81 @@ int ctrl_lft_value(ctrl_ss *out, const ctrl_lft *g, ctrl_arena *ar)
     return st;
 }
 
+int ctrl_lft_fold_known(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar)
+{
+    ctrl_int NW = ctrl_lft_nw(g), NZ = ctrl_lft_nz(g), q, i, j, nr = 0, nc = 0, nwk = 0, nzk = 0;
+    ctrl_int *rows, *cols, *map, nbu = 0, nocu = 0, ro, co, pass;
+    ctrl_ss Mp, Dk;
+    size_t mark;
+    int st;
+    if (!ctrl_lft_has_tunable(g)) { *out = *g; return CTRL_OK; }
+    for (q = 0; q < g->nocc; ++q)
+        if (g->blk[g->occ[q]].type != CTRL_BLK_ULTIDYN) {
+            nwk += g->blk[g->occ[q]].ny;
+            nzk += g->blk[g->occ[q]].nu;
+        }
+    /* result blocks: the uncertain ones, in their order */
+    out->blk = (ctrl_block *)ctrl_arena_alloc(ar, (size_t)(g->nblk + 1) * sizeof(ctrl_block));
+    out->occ = ctrl_arena_ints(ar, g->nocc + 1);
+    map = ctrl_arena_ints(ar, g->nblk + 1);
+    if (!out->blk || !out->occ || !map) return CTRL_E_NOMEM;
+    for (i = 0; i < g->nblk; ++i) {
+        map[i] = -1;
+        if (g->blk[i].type == CTRL_BLK_ULTIDYN) {
+            CTRL_TRY(copy_block(&out->blk[nbu], &g->blk[i], ar));
+            map[i] = nbu++;
+        }
+    }
+    for (q = 0; q < g->nocc; ++q)
+        if (map[g->occ[q]] >= 0) out->occ[nocu++] = map[g->occ[q]];
+    mark = ctrl_arena_mark(ar);
+    /* M with channels [y; z unc; z known] x [u; w unc; w known] */
+    rows = ctrl_arena_ints(ar, g->ny + NZ + 1);
+    cols = ctrl_arena_ints(ar, g->nu + NW + 1);
+    if (!rows || !cols) { ctrl_arena_release(ar, mark); return CTRL_E_NOMEM; }
+    for (i = 0; i < g->ny; ++i) rows[nr++] = i;
+    for (j = 0; j < g->nu; ++j) cols[nc++] = j;
+    for (pass = 0; pass < 2; ++pass) {
+        ro = g->ny;
+        co = g->nu;
+        for (q = 0; q < g->nocc; ++q) {
+            const ctrl_block *b = &g->blk[g->occ[q]];
+            int known = b->type != CTRL_BLK_ULTIDYN;
+            if (known == pass) {
+                for (i = 0; i < b->nu; ++i) rows[nr++] = ro + i;
+                for (j = 0; j < b->ny; ++j) cols[nc++] = co + j;
+            }
+            ro += b->nu;
+            co += b->ny;
+        }
+    }
+    st = ctrl_ss_subsys(&Mp, &g->M, nr, rows, nc, cols, ar);
+    if (!st) st = ctrl_ss_alloc(&Dk, 0, nwk, nzk, g->M.Ts, ar);
+    if (st) { ctrl_arena_release(ar, mark); return st; }
+    ro = co = 0;
+    for (q = 0; q < g->nocc; ++q) {
+        const ctrl_block *b = &g->blk[g->occ[q]];
+        if (b->type == CTRL_BLK_ULTIDYN) continue;
+        for (j = 0; j < b->nu; ++j)
+            for (i = 0; i < b->ny; ++i) {
+                double v = b->value[i + j * b->ny];
+                if (b->offset) v -= b->offset[i + j * b->ny];
+                Dk.D[(ro + i) + (co + j) * nwk] = v;
+            }
+        ro += b->ny;
+        co += b->nu;
+    }
+    /* the scratch above stays allocated (small): the result follows it */
+    st = ctrl_ss_lft(&out->M, &Mp, &Dk, nwk, nzk, ar);
+    if (st) { ctrl_arena_release(ar, mark); return st; }
+    out->ny = g->ny;
+    out->nu = g->nu;
+    out->nblk = nbu;
+    out->nocc = nocu;
+    out->kind = CTRL_LFT_USS;
+    return CTRL_OK;
+}
+
 int ctrl_lft_set_value(ctrl_lft *out, const ctrl_lft *g, ctrl_int id, ctrl_int vny, ctrl_int vnu,
                        const double *value, ctrl_arena *ar)
 {

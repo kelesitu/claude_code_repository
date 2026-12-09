@@ -40,9 +40,12 @@
  *     Points after a channel's own modes have died (all within SI_ALIVE
  *     of its scale) are part of that limit for the peak, overshoot,
  *     undershoot and SettlingMin/Max.
- * The definitions are MATLAB's (ctrl_stepinfo_data): rise from y(0) to
- * yfinal, settling band ST max|y - yfinal|, overshoot and undershoot
- * relative to yfinal and 0, SettlingMin/Max from the end of the rise.
+ * The definitions are MATLAB's (ctrl_stepinfo_data_v), by release:
+ * before R2021b rise from y(0) to yfinal and settling band ST max|y -
+ * yfinal|; from R2021b (CTRL_SI_R2021B) rise from yinit = 0, SettlingTime
+ * of the band ST |yfinal| and TransientTime of the band ST max|y -
+ * yfinal| (the earlier SettlingTime). Overshoot and undershoot relative
+ * to yfinal and 0, SettlingMin/Max from the end of the rise, in both.
  * Differences below SI_NOISE times the channel scale (the larger of
  * max|y - yfinal| and |yfinal|) are rounding: no overshoot or undershoot
  * of that size, and a peak within it of |yfinal| is the limit.
@@ -278,6 +281,9 @@ typedef struct {
     double tx, side, *xx;  /* the step exponent of its interval, time, side, state */
     int after;
     double smn, smx;
+    double tol2;           /* R2021b SettlingTime: fixed band ST |yfinal| ... */
+    int hx2, xend2, sx2;   /* ... its last point outside: as hx, xend, sx, */
+    double tx2, side2, *xx2; /* tx, side, xx */
     double gp;             /* dy/dt at the previous sample */
     int fir;               /* discrete: only modes at z = 0 (reaches yfinal) */
 } si_out;
@@ -290,13 +296,14 @@ typedef struct {
     ctrl_int p, n, j;
     const double *xl;
     double tl, stt, rt1;
-    int s, discrete;
+    int s, discrete, mode;
     double *xs, *xt;            /* work states of the searches */
 } si_ctx;
 
 #define SK_EXT   0   /* keep while dy/dt has the sign of the previous sample */
 #define SK_CROSS 1   /* keep while below the rise level (stop: before the extremum) */
 #define SK_EXIT  2   /* keep while outside the settling band */
+#define SK_EXIT2 3   /* keep while outside the band ST |yfinal| (R2021b) */
 
 static int si_keep(const si_ctx *cx, const si_out *o, ctrl_int i, int kind, int k, int stop,
                    const double *x)
@@ -314,6 +321,9 @@ static int si_keep(const si_ctx *cx, const si_out *o, ctrl_int i, int kind, int 
             return g * o->gp > 0.0;
         }
         return 1;
+    case SK_EXIT2:
+        y = si_dot(cx->C + i, cx->p, x, cx->n) + o->d;
+        return o->side2 * (y - o->yf) > o->tol2;
     default:
         y = si_dot(cx->C + i, cx->p, x, cx->n) + o->d;
         return o->side * (y - o->yf) > o->tol;
@@ -375,6 +385,14 @@ static int si_point(si_out *o, const si_ctx *cx, ctrl_int i, double t, double y,
         o->xend = last;
         memcpy(o->xx, x, (size_t)cx->n * sizeof(double));
     }
+    if (cx->mode == CTRL_SI_R2021B && ae > o->tol2) {
+        o->hx2 = 1;
+        o->tx2 = t;
+        o->side2 = e > 0.0 ? 1.0 : -1.0;
+        o->sx2 = sx;
+        o->xend2 = last;
+        memcpy(o->xx2, x, (size_t)cx->n * sizeof(double));
+    }
     for (k = 0; k < 2; ++k) {
         if (o->got[k] || !((y - o->y0) * o->sg >= o->lev[k])) continue;
         o->got[k] = 1;
@@ -434,18 +452,35 @@ static int si_final(ctrl_stepinfo *si, si_out *o, si_ctx *cx, ctrl_int i, double
         si->overshoot = o->ymx > o->noise ? HUGE_VAL : 0.0;
         si->undershoot = o->ymn < -o->noise ? HUGE_VAL : -0.0;
     }
-    /* settling: the last exit from the band */
+    /* settling: the last exit from the band ST max|y - yfinal| (MATLAB's
+     * SettlingTime before R2021b, TransientTime from R2021b) */
     if (!o->hx) {
-        si->settle = 0.0;
+        si->trans = 0.0;
     } else if (o->xend) {
-        si->settle = nan;
+        si->trans = nan;
     } else if (Ts > 0.0) {
-        si->settle = o->tx + Ts;
+        si->trans = o->tx + Ts;
     } else {
         double tau;
         st = si_search(&tau, cx, o, i, SK_EXIT, 0, 0, o->xx, o->sx);
         if (st) return st;
-        si->settle = o->tx + tau + ldexp(cx->c->h0, o->sx - SI_NB - 1);
+        si->trans = o->tx + tau + ldexp(cx->c->h0, o->sx - SI_NB - 1);
+    }
+    si->settle = si->trans;
+    /* R2021b SettlingTime: the last exit from the band ST |yfinal| */
+    if (cx->mode == CTRL_SI_R2021B) {
+        if (!o->hx2) {
+            si->settle = 0.0;
+        } else if (o->xend2) {
+            si->settle = nan;
+        } else if (Ts > 0.0) {
+            si->settle = o->tx2 + Ts;
+        } else {
+            double tau;
+            st = si_search(&tau, cx, o, i, SK_EXIT2, 0, 0, o->xx2, o->sx2);
+            if (st) return st;
+            si->settle = o->tx2 + tau + ldexp(cx->c->h0, o->sx2 - SI_NB - 1);
+        }
     }
     /* rise, SettlingMin/Max (with the limit) */
     if (o->got[0] && o->got[1]) {
@@ -492,6 +527,12 @@ static double si_count(const double *T, const int *sk, ctrl_int n, double h0)
 int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const double rt[2],
                      ctrl_arena *ar)
 {
+    return ctrl_ss_stepinfo_v(si, s, stt, rt, CTRL_SI_PRE2021B, ar);
+}
+
+int ctrl_ss_stepinfo_v(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const double rt[2],
+                       int mode, ctrl_arena *ar)
+{
     ctrl_ss e;
     ctrl_int n, p, m, i, j, k, ch;
     ctrl_cplx *ev;
@@ -509,7 +550,7 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
     st = ctrl__stable_margin(&stable, s, ar);
     if (st) FAIL(st);
     if (s->nx == 0 || !stable) {
-        st = ctrl_ss_stepinfo_grid(si, s, stt, rt, ar);
+        st = ctrl_ss_stepinfo_grid_v(si, s, stt, rt, mode, ar);
         FAIL(st);
     }
     st = ctrl_ss_explicit(&e, s, ar);
@@ -518,7 +559,7 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
     p = e.ny;
     m = e.nu;
     if (n == 0) {
-        st = ctrl_ss_stepinfo_grid(si, s, stt, rt, ar);
+        st = ctrl_ss_stepinfo_grid_v(si, s, stt, rt, mode, ar);
         FAIL(st);
     }
     discrete = e.Ts != 0.0;
@@ -551,7 +592,8 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
         FAIL(CTRL_E_NOMEM);
     for (i = 0; i < p; ++i) {
         out[i].xx = ctrl_arena_doubles(ar, n);
-        if (!out[i].xx) FAIL(CTRL_E_NOMEM);
+        out[i].xx2 = ctrl_arena_doubles(ar, n);
+        if (!out[i].xx || !out[i].xx2) FAIL(CTRL_E_NOMEM);
     }
     st = ctrl__step_modes(ev, res, sgn, &cond, &e, discrete, ar);
     if (st) FAIL(st);
@@ -565,7 +607,7 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
     if (cf > SI_COND) cf = SI_COND;
     for (ch = 0; ch < p * m; ++ch) {
         if (!(yf[ch] == yf[ch]) || fabs(yf[ch]) == HUGE_VAL) {
-            st = ctrl_ss_stepinfo_grid(si, s, stt, rt, ar);
+            st = ctrl_ss_stepinfo_grid_v(si, s, stt, rt, mode, ar);
             FAIL(st);
         }
         S[ch] = fabs(yf[ch] - e.D[ch]);
@@ -576,7 +618,7 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
     for (k = 0; k < n; ++k) {
         double a = hypot(ev[k].re, ev[k].im);
         if (discrete ? !(a < 1.0) : !(ev[k].re < 0.0)) {
-            st = ctrl_ss_stepinfo_grid(si, s, stt, rt, ar);
+            st = ctrl_ss_stepinfo_grid_v(si, s, stt, rt, mode, ar);
             FAIL(st);
         }
     }
@@ -649,7 +691,7 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
             }
             if (worst <= SI_CAP) break;
             if (res0 * 2.0 > SI_RESMAX) {
-                st = ctrl_ss_stepinfo_grid(si, s, stt, rt, ar);
+                st = ctrl_ss_stepinfo_grid_v(si, s, stt, rt, mode, ar);
                 FAIL(st);
             }
             res0 *= 2.0;
@@ -672,7 +714,7 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
         for (j = 0; j < m; ++j)
             for (k = 0; k < n; ++k)
                 if (T[k + n * j] > SI_CAP) {
-                    st = ctrl_ss_stepinfo_grid(si, s, stt, rt, ar);
+                    st = ctrl_ss_stepinfo_grid_v(si, s, stt, rt, mode, ar);
                     FAIL(st);
                 }
         cache.n = n;
@@ -694,6 +736,7 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
     cx.stt = stt;
     cx.rt1 = rt[1];
     cx.discrete = discrete;
+    cx.mode = mode;
     cx.xl = xl;
 
     for (j = 0; j < m; ++j) {
@@ -707,7 +750,7 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
             ch = i + p * j;
             o->yf = yf[ch];
             o->d = e.D[ch];
-            o->y0 = o->d;
+            o->y0 = mode == CTRL_SI_R2021B ? 0.0 : o->d;   /* rise from yinit = 0 */
             o->dy = o->yf - o->y0;
             o->sg = o->dy > 0.0 ? 1.0 : (o->dy < 0.0 ? -1.0 : 0.0);
             o->lev[0] = rt[0] * fabs(o->dy);
@@ -723,6 +766,9 @@ int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double stt, const doub
             o->emax = o->tol = 0.0;
             o->hx = o->xend = o->sx = 0;
             o->tx = o->side = 0.0;
+            o->tol2 = stt * fabs(o->yf);
+            o->hx2 = o->xend2 = o->sx2 = 0;
+            o->tx2 = o->side2 = 0.0;
             o->after = 0;
             o->smn = o->smx = 0.0;
             o->gp = cx.cb[i];

@@ -24,7 +24,8 @@ function [Rs, reg, info] = ctrl_eval(op, varargin)
 
 reg = ctrl_reg();
 info = struct('InputName', {{}}, 'OutputName', {{}}, 'out', {{}});
-a = varargin;
+op = char(op);
+a = cellfun(@str2chr, varargin, 'UniformOutput', false);   % "..." as '...'
 nout = 1;                         % 'op:n' = call with n outputs
 k = find(op == ':', 1);
 if ~isempty(k)
@@ -39,15 +40,24 @@ lftops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', 
     'ssdata', 'dssdata', 'tfdata', 'zpkdata', 'isreal', 'isfinite', 'getPeakGain', ...
     'tzero', 'zero', 'damp', 'setValue', 'getLoopTransfer', 'getIOTransfer', ...
     'getSensitivity', 'getCompSensitivity', 'c2d', 'd2c', 'd2d', 'freqresp', 'step', ...
-    'stepinfo', 'getGainCrossover', 'loopsens', 'robstab'};
+    'stepinfo', 'getGainCrossover', 'loopsens', 'robstab', 'diskmargin', 'allmargin', ...
+    'margin', 'bandwidth'};
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
 
 switch op
     case 'connect'
+        % connect(blocks..., inputs, outputs[, APs][, connectOptions]); the
+        % options also as a struct with the field Simplify
+        simp = true;
+        if ~isempty(a) && (isstruct(a{end}) || (isobject(a{end}) && ~ctrl_ismodel(a{end})))
+            o = ctrl_opts('connect', a(end), {'simp', {'Simplify'}, true});
+            simp = logical(o.simp);
+            a = a(1:end-1);
+        end
         [P, nv, in_src, out_src, reg, vin, zout] = ctrl_connect_plan(a, reg);
-        Rs = ctrl_mex('connect', P, nv, in_src, out_src, 1);
+        Rs = ctrl_mex('connect', P, nv, in_src, out_src, double(simp));
         info.InputName = vin;
         info.OutputName = zout;
 
@@ -546,19 +556,29 @@ switch op
             error('Control:general:FirstArgSISOModel', ...
                 'The first input argument of the "bandwidth" command must be a SISO model.');
         end
-        [p, reg] = ctrl_pack(a{1}, reg);
+        [p, reg] = pack_value(a{1}, reg);       % genss/uss: current / nominal value
         Rs = ctrl_mex('bandwidth', p, drop);
 
     case {'allmargin', 'margin'}
-        % allmargin(L), [Gm, Pm, Wcg, Wcp] = margin(L) for models only
-        if numel(a) ~= 1 || isnumeric(a{1})
-            error('ctrl:unsupported', '%s: only %s(sys)', op, op);
+        % allmargin(L), [Gm, Pm, Wcg, Wcp] = margin(L) for models, with the
+        % R2024a option 'Focus', [fmin fmax] (rad/TimeUnit): only the
+        % margins at frequencies in the band
+        if isempty(a) || ~ctrl_ismodel(a{1})
+            error('ctrl:unsupported', '%s: only %s(sys[, ''Focus'', [fmin fmax]])', op, op);
         end
+        o = ctrl_opts(op, a(2:end), {'focus', {'Focus'}, []});
         if strcmp(op, 'margin') && ~isequal(size(a{1}), [1 1])
             error('Control:analysis:margin1', 'MARGIN requires a SISO model.');
         end
-        [p, reg] = ctrl_pack(a{1}, reg);
+        [p, reg] = pack_value(a{1}, reg);       % genss/uss: current / nominal value
         S = ctrl_mex('allmargin', p);
+        if ~isempty(o.focus)
+            f = double(o.focus);
+            if numel(f) ~= 2 || ~isreal(f) || any(isnan(f)) || f(1) < 0 || f(2) <= f(1)
+                error('ctrl:arg', '%s: Focus must be [fmin fmax] with 0 <= fmin < fmax', op);
+            end
+            S = focus_margins(S, f);
+        end
         if strcmp(op, 'allmargin')
             Rs = S;
         else
@@ -665,30 +685,50 @@ switch op
 
     case {'c2d', 'd2c', 'd2d'}
         % c2d(sys, Ts[, method | c2dOptions]), d2c(sys[, method | d2cOptions]),
-        % d2d(sys, Ts[, method | d2dOptions]); the result has the input class
+        % d2d(sys, Ts[, method | d2dOptions]); the options also as name/value
+        % pairs or a struct, by every name used since R2019b. The result has
+        % the input class. FractDelayApproxOrder / ThiranOrder, DelayModeling
+        % and Consistency concern time delays, which ctrl does not model
+        % (ctrl_pack rejects them), so they are accepted and have no effect.
         notclass(a{1}, op, {'genss'});
         nfix = 1 + ~strcmp(op, 'd2c');          % sys (and Ts)
-        if numel(a) < nfix || numel(a) > nfix + 1 || ~ctrl_ismodel(a{1}) || islftlike(a{1})
-            error('ctrl:unsupported', '%s: only %s(ss/tf/zpk%s[, method])', op, op, ...
+        if numel(a) < nfix || ~ctrl_ismodel(a{1}) || islftlike(a{1})
+            error('ctrl:unsupported', '%s: only %s(ss/tf/zpk%s[, method | options])', op, op, ...
                 repmat(', Ts', 1, nfix - 1));
         end
-        method = 'zoh';  w0 = 0;
-        if numel(a) == nfix + 1
-            if ischar(a{end})
-                method = lower(a{end});
-            else
-                method = a{end}.Method;
-                if isprop(a{end}, 'PrewarpFrequency') || isfield(a{end}, 'PrewarpFrequency')
-                    w0 = a{end}.PrewarpFrequency;
-                end
-            end
+        rest = a(nfix+1:end);
+        mth = {};
+        if ~isempty(rest) && ischar(rest{1}) && mod(numel(rest), 2) == 1
+            mth = rest(1);                      % (..., method[, name, value ...])
+            rest = rest(2:end);
         end
-        codes = struct('zoh', 0, 'foh', 1, 'impulse', 2, 'tustin', 3, 'matched', 4);
+        o = ctrl_opts(op, rest, {'method', {'Method'}, 'zoh'; ...
+            'w0', {'PrewarpFrequency'}, 0; ...
+            'thiran', {'ThiranOrder', 'FractDelayApproxOrder'}, 0; ...
+            'dmodel', {'DelayModeling'}, ''; 'consist', {'Consistency'}, ''; ...
+            'fitord', {'FitOrder'}, []});
+        if ~isempty(mth)
+            o.method = mth{1};
+        end
         allowed = struct('c2d', {{'zoh', 'foh', 'impulse', 'tustin', 'matched'}}, ...
             'd2c', {{'zoh', 'tustin', 'matched'}}, 'd2d', {{'zoh', 'tustin'}});
-        if ~any(strcmp(method, allowed.(op)))
-            error('ctrl:unsupported', '%s: method %s is not supported', op, method);
+        if ~ischar(o.method)
+            error('ctrl:arg', '%s: the method must be a character vector', op);
         end
+        method = lower(o.method);
+        hit = find(strncmp(allowed.(op), method, max(numel(method), 1)));
+        if numel(hit) == 1
+            method = allowed.(op){hit};
+        elseif any(strcmp(method, {'least-squares', 'lsq'}))
+            error('ctrl:unsupported', '%s: method least-squares is not supported', op);
+        else
+            error('ctrl:unsupported', '%s: method %s is not supported', op, o.method);
+        end
+        w0 = double(o.w0);
+        if ~(isscalar(w0) && isreal(w0) && w0 >= 0)
+            error('ctrl:arg', '%s: PrewarpFrequency must be a nonnegative scalar', op);
+        end
+        codes = struct('zoh', 0, 'foh', 1, 'impulse', 2, 'tustin', 3, 'matched', 4);
         if ~strcmp(method, 'tustin')
             w0 = 0;
         end
@@ -738,23 +778,78 @@ switch op
         info.out = {w(:)};
 
     case 'step'
-        % [y, t, x] = step(sys), step(sys, Tfinal), step(sys, t); y is
-        % nt-by-ny-by-nu, t a column, x nt-by-nx-by-nu (ss models)
-        if numel(a) > 2 || (numel(a) == 2 && ~isnumeric(a{2})) || isnumeric(a{1})
-            error('ctrl:unsupported', 'step: only step(sys), step(sys, Tfinal) and step(sys, t)');
+        % [y, t, x] = step(sys[, Tfinal | t][, config]); y is nt-by-ny-by-nu,
+        % t a column, x nt-by-nx-by-nu (ss models). config in every form
+        % MATLAB has accepted since R2019b: stepDataOptions (InputOffset,
+        % StepAmplitude), RespConfig (Bias, Amplitude, Delay, InitialState)
+        % or name/value pairs by any of these names (also Time,
+        % InitialCondition). The response of input j is to U for t < Delay
+        % and U + dU(j) e_j after, from InitialState or, by default, from
+        % the steady state for U.
+        k = find(cellfun(@(x) ischar(x) || isstring(x) || isstruct(x) || ...
+            (isobject(x) && ~ctrl_ismodel(x)), a), 1);
+        if isempty(k)
+            k = numel(a) + 1;
         end
-        if nout >= 3 && ~isa(a{1}, 'ss')
+        pos = a(1:k-1);
+        o = ctrl_opts('step', a(k:end), {'bias', {'Bias', 'InputOffset'}, 0; ...
+            'amp', {'Amplitude', 'StepAmplitude'}, 1; 'delay', {'Delay'}, 0; ...
+            'x0', {'InitialState', 'InitialCondition'}, []; 'time', {'Time'}, []; ...
+            'ipar', {'InitialParameter', 'Parameter'}, []});
+        if isempty(pos) || ~ctrl_ismodel(pos{1})
+            error('ctrl:unsupported', 'step: the first argument must be a model');
+        end
+        if numel(pos) > 2 || (numel(pos) == 2 && ~isnumeric(pos{2}))
+            error('ctrl:unsupported', ['step: only step(sys), step(sys, Tfinal) and ' ...
+                'step(sys, t), with options (several models: one call per model)']);
+        end
+        sys = pos{1};
+        if nout >= 3 && ~isa(sys, 'ss')
             error('ctrl:unsupported', 'step: the state trajectory needs an ss model');
         end
-        [p, reg] = ctrl_pack(a{1}, reg);
-        if islftlike(a{1})
+        mode = [];
+        if numel(pos) == 2
+            mode = double(pos{2}(:));
+        end
+        if ~isempty(o.time)
+            if ~isempty(mode)
+                error('ctrl:arg', 'step: the time is given twice');
+            end
+            mode = double(o.time(:));
+        end
+        if ~isempty(o.ipar)
+            error('ctrl:unsupported', 'step: InitialParameter is for LPV/LTV models');
+        end
+        nu = numel(sys.InputName);
+        U = step_vec('Bias', o.bias, nu, 0);
+        dU = step_vec('Amplitude', o.amp, nu, 1);
+        Td = double(o.delay);
+        if ~(isscalar(Td) && isreal(Td) && Td >= 0 && isfinite(Td))
+            error('ctrl:arg', 'step: Delay must be a nonnegative scalar');
+        end
+        x0 = o.x0;
+        if ischar(x0) || isstring(x0) || isstruct(x0) || isobject(x0)
+            error('ctrl:unsupported', ['step: InitialState must be a vector of state ' ...
+                'values (operating points are not supported)']);
+        end
+        if ~isempty(x0)
+            if ~isa(sys, 'ss')
+                error('ctrl:arg', 'step: InitialState needs an ss model');
+            end
+            x0 = double(x0(:));
+            if isscalar(x0)
+                x0 = repmat(x0, numel(sys.StateName), 1);
+            end
+        end
+        [p, reg] = ctrl_pack(sys, reg);
+        if islftlike(sys)
             p = ctrl_mex('getValue', p);
         end
-        mode = [];
-        if numel(a) == 2
-            mode = double(a{2}(:));
+        if all(U == 0) && all(dU == 1) && Td == 0 && isempty(x0)
+            c = ctrl_mex('step', p, mode, double(nout >= 3));
+        else
+            c = ctrl_mex('step', p, mode, double(nout >= 3), U, dU, Td, x0);
         end
-        c = ctrl_mex('step', p, mode, double(nout >= 3));
         Rs = c{1};
         info.out = c(2:3);
 
@@ -884,15 +979,19 @@ switch op
     case 'diskmargin'
         % [DM, MM] = diskmargin(L[, sigma]); MMIO = diskmargin(P, C[, sigma])
         % (R2019b: (P, C) has one output). A numeric scalar second argument
-        % is the skew sigma (MATLAB's E).
+        % is the skew sigma (MATLAB's E). genss / uss operands: the current
+        % / nominal value of their blocks (as MATLAB). From R2020a (by
+        % ctrl_release) the structs have WorstPerturbation and gmin may be
+        % negative.
         if isempty(a) || numel(a) > 3
             error('ctrl:unsupported', 'diskmargin: only (L[, sigma]) or (P, C[, sigma])');
         end
         for i = 1:numel(a)
-            if ~(isnumeric(a{i}) || (ctrl_ismodel(a{i}) && ~islftlike(a{i}) && ~isa(a{i}, 'frd')))
-                error('ctrl:unsupported', 'diskmargin: only ss, tf, zpk and numeric arguments');
+            if ~(isnumeric(a{i}) || (ctrl_ismodel(a{i}) && ~isa(a{i}, 'frd')))
+                error('ctrl:unsupported', 'diskmargin: only ss, tf, zpk, genss, uss and numeric arguments');
             end
         end
+        r20 = double(ctrl_release() >= 2020);
         io = numel(a) == 3 || (numel(a) == 2 && ~(isnumeric(a{2}) && isscalar(a{2})));
         if io
             if nout > 2
@@ -905,7 +1004,7 @@ switch op
                 sg = dm_sigma(a{3});
             end
             [P, reg] = pack_all(a(1:2), reg);
-            Rs = struct('cls', 'struct', 'val', ctrl_mex('diskmargin_io', P{1}, P{2}, sg));
+            Rs = struct('cls', 'struct', 'val', dm_wp(ctrl_mex('diskmargin_io', P{1}, P{2}, sg, r20)));
         else
             if nout > 2
                 error('MATLAB:nargoutchk:tooManyOutputs', 'Too many output arguments.');
@@ -915,47 +1014,111 @@ switch op
                 sg = dm_sigma(a{2});
             end
             [p, reg] = ctrl_pack(a{1}, reg);
-            c = ctrl_mex('diskmargin', p, sg);
-            Rs = struct('cls', 'struct', 'val', c{1});
-            info.out = {struct('cls', 'struct', 'val', c{2})};
+            c = ctrl_mex('diskmargin', p, sg, r20);
+            Rs = struct('cls', 'struct', 'val', dm_wp(c{1}));
+            info.out = {struct('cls', 'struct', 'val', dm_wp(c{2}))};
         end
 
     case 'robstab'
-        % [stabmarg, wcu, info] = robstab(usys): uss with ultidyn blocks
-        % (GainBounded), no options
-        if numel(a) ~= 1
-            error('ctrl:unsupported', 'robstab: only robstab(usys) (no options)');
+        % [stabmarg, wcu, info] = robstab(usys[, w][, opts])
+        %   usys : uss, genss (tunable blocks and analysis points at their
+        %          current value, as MATLAB folds them into the known part)
+        %          or a model without uncertainty; ultidyn uncertainty
+        %          (GainBounded), each block once
+        %   w    : {wmin, wmax} (margin over that band) or a frequency
+        %          vector (= robstab(ufrd(usys, w)))
+        %   opts : robOptions (Display, VaryFrequency, Sensitivity,
+        %          SensitivityPercent, MussvOptions), a struct with these
+        %          fields or name/value pairs
+        if isempty(a) || ~ctrl_ismodel(a{1})
+            error('ctrl:arg', 'robstab: the first argument must be a dynamic system');
         end
         x = a{1};
-        if ~isa(x, 'uss')
-            error('ctrl:unsupported', 'robstab: only uss models');
+        rest = a(2:end);
+        band = [];
+        wv = [];
+        if ~isempty(rest) && (iscell(rest{1}) || isnumeric(rest{1}))
+            wa = rest{1};
+            rest = rest(2:end);
+            if iscell(wa)
+                if numel(wa) ~= 2
+                    error('ctrl:arg', 'robstab: the frequency range must be {wmin, wmax}');
+                end
+                band = [double(wa{1}), double(wa{2})];
+                if ~(isscalar(wa{1}) && isscalar(wa{2}) && band(1) >= 0 && band(2) >= band(1))
+                    error('ctrl:arg', 'robstab: {wmin, wmax} needs 0 <= wmin <= wmax');
+                end
+            elseif ~isempty(wa)
+                wv = double(wa(:));
+                if any(~isfinite(wv)) || any(wv < 0)
+                    error('ctrl:arg', 'robstab: the frequencies must be finite and nonnegative');
+                end
+            end
+        end
+        o = ctrl_opts('robstab', rest, {'disp', {'Display'}, 'off'; ...
+            'vary', {'VaryFrequency'}, 'off'; 'sens', {'Sensitivity'}, 'off'; ...
+            'sensp', {'SensitivityPercent'}, 25; 'muopt', {'MussvOptions'}, ''});
+        sensp = 0;
+        if onoff(o.sens, 'Sensitivity')
+            sensp = double(o.sensp);
+            if ~(isscalar(sensp) && sensp > 0 && isfinite(sensp))
+                error('ctrl:arg', 'robstab: SensitivityPercent must be a positive scalar');
+            end
+        end
+        vary = onoff(o.vary, 'VaryFrequency') && isempty(wv);
+        if ~(ischar(o.muopt) || (isstring(o.muopt) && isscalar(o.muopt)))
+            error('ctrl:arg', 'robstab: MussvOptions must be a character vector');
         end
         [p, reg] = ctrl_pack(x, reg);
-        names = cell(1, numel(p.blk));
-        bnd = ones(1, numel(p.blk));
-        for i = 1:numel(p.blk)
-            names{i} = reg.names{p.blk(i).id};
-            ob = reg.objs{p.blk(i).id};
-            if p.blk(i).type ~= 3 || ~isa(ob, 'ultidyn')
-                error('ctrl:unsupported', 'robstab: only ultidyn uncertainty is supported');
+        names = {};
+        bnd = ones(1, 0);
+        uq = [];                          % the ultidyn blocks of p.blk
+        if isstruct(p) && isfield(p, 'blk')
+            bnd = ones(1, numel(p.blk));
+            for i = 1:numel(p.blk)
+                ob = reg.objs{p.blk(i).id};
+                if p.blk(i).type ~= 3
+                    continue;             % tunable / analysis point: folded
+                end
+                if ~isa(ob, 'ultidyn')
+                    error('ctrl:unsupported', 'robstab: only ultidyn uncertainty is supported');
+                end
+                if ~strcmpi(ob.Type, 'GainBounded')
+                    error('ctrl:unsupported', 'robstab: only GainBounded ultidyn blocks are supported');
+                end
+                bnd(i) = ob.Bound;
+                uq(end+1) = i; %#ok<AGROW>
+                names{end+1} = reg.names{p.blk(i).id}; %#ok<AGROW>
             end
-            if ~strcmpi(ob.Type, 'GainBounded')
-                error('ctrl:unsupported', 'robstab: only GainBounded ultidyn blocks are supported');
+            if numel(unique(p.occ(ismember(p.occ, uq)))) ~= nnz(ismember(p.occ, uq))
+                error('ctrl:unsupported', 'robstab: repeated uncertain blocks are not supported');
             end
-            bnd(i) = ob.Bound;
+        elseif isstruct(p) && isfield(p, 'cls') && any(strcmp(p.cls, {'tunableGain', 'AnalysisPoint', 'ultidyn'}))
+            error('ctrl:unsupported', 'robstab: a lone control design block is not supported');
         end
-        if numel(unique(p.occ)) ~= numel(p.occ)
-            error('ctrl:unsupported', 'robstab: repeated uncertain blocks are not supported');
-        end
-        c = ctrl_mex('robstab', p, bnd);
+        c = ctrl_mex('robstab', p, bnd, band, wv, double(vary), sensp);
         Rs = struct('cls', 'fields', 'names', {{'LowerBound', 'UpperBound', 'CriticalFrequency'}}, ...
             'vals', {{c{1}, c{2}, c{3}}});
-        wcu = struct('cls', 'fields', 'names', {names}, 'vals', {c{4}});
-        sens = struct('cls', 'fields', 'names', {names}, 'vals', {num2cell(NaN(1, numel(names)))});
+        wcu = struct('cls', 'fields', 'names', {names}, 'vals', {c{4}(uq)});
+        if isempty(wv) && ~vary
+            wp = wcu;
+        else
+            W = c{7};
+            wp = struct('cls', 'fields', 'names', {names}, 'vals', {W(:, uq)});
+        end
+        if sensp > 0
+            sens = struct('cls', 'fields', 'names', {names}, 'vals', {num2cell(c{8}(uq))});
+        else
+            % off: NaN per element (what R2019b returns; the page says NaN)
+            sens = struct('cls', 'fields', 'names', {names}, 'vals', {num2cell(NaN(1, numel(uq)))});
+        end
         inf2 = struct('cls', 'fields', 'names', ...
             {{'Model', 'Frequency', 'Bounds', 'WorstPerturbation', 'Sensitivity'}}, ...
-            'vals', {{1, c{3}, [c{1}, c{2}], wcu, sens}});
+            'vals', {{1, c{5}, c{6}, wp, sens}});
         info.out = {wcu, inf2};
+        if onoff(o.disp, 'Display')
+            rob_report(c, x);
+        end
 
     case 'mussvextract'
         % [VDelta, VSigma, VLmi] = mussvextract(muinfo), muinfo from mussv
@@ -1126,6 +1289,23 @@ switch lower(u)
         k = 2 * pi / 60;
     otherwise
         error('ctrl:unsupported', 'freqresp: frequency units ''%s'' are not supported', u);
+end
+end
+
+function S = focus_margins(S, f)
+% allmargin 'Focus': keep the margins at frequencies in [f(1), f(2)] (each
+% loop of a MIMO result)
+in = @(w) w >= f(1) & w <= f(2);
+for i = 1:numel(S)
+    k = in(S(i).GMFrequency);
+    S(i).GainMargin = reshape(S(i).GainMargin(k), 1, []);
+    S(i).GMFrequency = reshape(S(i).GMFrequency(k), 1, []);
+    k = in(S(i).PMFrequency);
+    S(i).PhaseMargin = reshape(S(i).PhaseMargin(k), 1, []);
+    S(i).PMFrequency = reshape(S(i).PMFrequency(k), 1, []);
+    k = in(S(i).DMFrequency);
+    S(i).DelayMargin = reshape(S(i).DelayMargin(k), 1, []);
+    S(i).DMFrequency = reshape(S(i).DMFrequency(k), 1, []);
 end
 end
 
@@ -1650,46 +1830,72 @@ end
 end
 
 % ------------------------------------------------------------------------
+function v = step_vec(name, v, nu, def)
+% Bias / Amplitude of step: a scalar for all inputs or one value per input
+if isempty(v)
+    v = def;
+end
+if ~isnumeric(v) && ~islogical(v)
+    error('ctrl:arg', 'step: %s must be numeric', name);
+end
+v = double(v(:));
+if isscalar(v)
+    v = repmat(v, nu, 1);
+end
+if numel(v) ~= nu || ~isreal(v) || any(~isfinite(v))
+    error('ctrl:arg', 'step: %s must be a scalar or have one finite value per input', name);
+end
+end
+
 function S = stepinfo_eval(a, reg)
-% stepinfo(sys, opts...) and stepinfo(y[, t[, yfinal]], opts...);
-% opts: 'SettlingTimeThreshold', st, 'RiseTimeLimits', [lo hi];
+% stepinfo(sys, opts...) and stepinfo(y[, t[, yfinal[, yinit]]], opts...);
+% opts by any name MATLAB has used since R2019b: 'SettlingTimeThreshold',
+% 'RiseTimeLimits' (also 'RiseTimeThreshold'), any letter case or a unique
+% prefix. Definitions and fields follow ctrl_release(): from R2021b
+% TransientTime, SettlingTime of the band ST |yfinal - yinit|, rise and
+% peak from yinit (stepinfo(y, t, yfinal, yinit) is R2021b syntax).
 % stepinfo(sys) gives the characteristics of the exact response (ctrl
 % extension 'Method', 'grid': on MATLAB's time grid, as MATLAB)
-k = find(cellfun(@ischar, a), 1);
+k = find(cellfun(@(x) ischar(x) || isobject(x) && ~ctrl_ismodel(x), a), 1);
 if isempty(k)
     k = numel(a) + 1;
 end
 pos = a(1:k-1);
-opt = a(k:end);
-st = 0.02;
-rt = [0.1 0.9];
-mop = 'stepinfo';
-if mod(numel(opt), 2) ~= 0
-    error('ctrl:unsupported', 'stepinfo: options come in name/value pairs');
+o = ctrl_opts('stepinfo', a(k:end), {'st', {'SettlingTimeThreshold'}, 0.02; ...
+    'rt', {'RiseTimeLimits', 'RiseTimeThreshold'}, [0.1 0.9]; 'method', {'Method'}, 'exact'});
+st = double(o.st);
+rt = double(o.rt(:)');
+if ~(isscalar(st) && st > 0 && st < 1)
+    error('ctrl:arg', 'stepinfo: SettlingTimeThreshold must be a scalar between 0 and 1');
 end
-for i = 1:2:numel(opt)
-    nm = lower(opt{i});
-    if strcmp(nm, 'method') && ischar(opt{i+1}) && any(strcmpi(opt{i+1}, {'exact', 'grid'}))
-        if strcmpi(opt{i+1}, 'grid')
-            mop = 'stepinfo_grid';
-        end
-        continue;
-    end
-    v = double(opt{i+1});
-    if strncmp(nm, 'settlingtimethreshold', max(numel(nm), 2)) && numel(nm) >= 2
-        st = v;
-    elseif strncmp(nm, 'risetimelimits', max(numel(nm), 2)) && numel(nm) >= 2
-        rt = v(:)';
-    else
-        error('ctrl:unsupported', 'stepinfo: unknown option ''%s''', opt{i});
-    end
+if numel(rt) ~= 2 || any(rt < 0 | rt > 1) || rt(2) < rt(1)
+    error('ctrl:arg', 'stepinfo: RiseTimeLimits must be [lo hi] with 0 <= lo <= hi <= 1');
+end
+if ~ischar(o.method) || ~any(strcmpi(o.method, {'exact', 'grid'}))
+    error('ctrl:arg', 'stepinfo: Method must be ''exact'' or ''grid'' (ctrl extension)');
+end
+mop = 'stepinfo';
+if strcmpi(o.method, 'grid')
+    mop = 'stepinfo_grid';
+end
+mode = double(ctrl_release() >= 2021.5);
+if isempty(pos)
+    error('MATLAB:minrhs', 'Not enough input arguments.');
 end
 if isnumeric(pos{1})
-    % data form: y ns-by-... ; t ([] = 1:ns); yfinal (default y(end,:))
+    % data form: y ns-by-... ; t ([] = 1:ns); yfinal (default y(end,:));
+    % yinit (default 0)
+    if numel(pos) > 4
+        error('MATLAB:TooManyInputs', 'Too many input arguments.');
+    end
     y = double(pos{1});
+    if isvector(y)
+        y = y(:);
+    end
     sz = size(y);
     ns = sz(1);
     Y = reshape(y, ns, []);
+    K = size(Y, 2);
     if numel(sz) == 2
         osz = [sz(2) 1];
     else
@@ -1699,27 +1905,140 @@ if isnumeric(pos{1})
     if numel(pos) >= 2
         t = double(pos{2}(:));
     end
+    yf = Y(end, :);
     if numel(pos) >= 3 && ~isempty(pos{3})
         yf = double(pos{3}(:)');
-    else
-        yf = Y(end, :);
     end
-    if numel(yf) == 1 && size(Y, 2) > 1
-        yf = repmat(yf, 1, size(Y, 2));
+    yi = zeros(1, K);
+    if numel(pos) >= 4 && ~isempty(pos{4})
+        if ~mode
+            error('ctrl:arg', ['stepinfo: stepinfo(y, t, yfinal, yinit) is R2021b syntax; ' ...
+                'call ctrl_release(''R2021b'') to use the R2021b definitions']);
+        end
+        yi = double(pos{4}(:)');
     end
-    S = ctrl_mex('stepinfo_data', Y, t, yf, st, rt, 0);
+    if numel(yf) == 1 && K > 1
+        yf = repmat(yf, 1, K);
+    end
+    if numel(yi) == 1 && K > 1
+        yi = repmat(yi, 1, K);
+    end
+    S = ctrl_mex('stepinfo_data', Y, t, yf, st, rt, 0, yi, mode);
     S = reshape(S, osz);
-    if isvector(y) && size(y, 1) == 1      % a row vector is one response
-        S = ctrl_mex('stepinfo_data', y(:), t, y(end), st, rt, 0);
-    end
 else
     if numel(pos) > 1
-        error('ctrl:unsupported', 'stepinfo: only stepinfo(sys, options)');
+        error('ctrl:unsupported', 'stepinfo: only stepinfo(sys, options) for models');
     end
+    if ~ctrl_ismodel(pos{1})
+        error('ctrl:unsupported', 'stepinfo: models of class %s are not supported', class(pos{1}));
+    end
+    % genss: current value of the tunable blocks; uss: nominal value
     [p, ~] = ctrl_pack(pos{1}, reg);
     if islftlike(pos{1})
         p = ctrl_mex('getValue', p);
     end
-    S = ctrl_mex(mop, p, st, rt);
+    S = ctrl_mex(mop, p, st, rt, mode);
 end
 end
+
+function x = str2chr(x)
+% MATLAB strings (also Name=Value names) as char; cells of strings as
+% cellstr
+if isstring(x)
+    if isscalar(x)
+        x = char(x);
+    else
+        x = cellstr(x);
+    end
+elseif iscell(x)
+    for i = 1:numel(x)
+        if isstring(x{i}) && isscalar(x{i})
+            x{i} = char(x{i});
+        end
+    end
+end
+end
+
+function tf = onoff(v, name)
+% 'on' / 'off' option value (char, string, logical, numeric or an on/off
+% switch state, as the option objects of the releases since R2019b store it)
+if isstring(v) && isscalar(v)
+    v = char(v);
+end
+if ischar(v)
+    if strcmpi(v, 'on')
+        tf = true;
+    elseif strcmpi(v, 'off')
+        tf = false;
+    else
+        error('ctrl:arg', '%s must be ''on'' or ''off''', name);
+    end
+elseif (islogical(v) || isnumeric(v)) && isscalar(v)
+    tf = v ~= 0;
+else
+    try
+        tf = onoff(char(v), name);        % matlab.lang.OnOffSwitchState
+    catch
+        error('ctrl:arg', '%s must be ''on'' or ''off''', name);
+    end
+end
+end
+
+function rob_report(c, x)
+% the summary robOptions('Display', 'on') prints
+lb = c{1};
+ub = c{2};
+try
+    tu = x.TimeUnit;
+catch
+    tu = 'seconds';
+end
+if lb == 0 && ub == 0 && isnan(c{3})
+    fprintf('System is not nominally stable.\n');
+    return;
+end
+if isinf(lb)
+    fprintf('System is robustly stable for the modeled uncertainty.\n');
+    fprintf(' -- It can tolerate any amount of the modeled uncertainty.\n');
+    return;
+end
+if lb >= 1
+    fprintf('System is robustly stable for the modeled uncertainty.\n');
+elseif ub < 1
+    fprintf('System is not robustly stable for the modeled uncertainty.\n');
+else
+    fprintf('Robust stability of the system for the modeled uncertainty is not determined.\n');
+end
+fprintf(' -- It can tolerate up to %s%% of the modeled uncertainty.\n', num2str(100 * lb, 3));
+if isfinite(ub)
+    fprintf(' -- There is a destabilizing perturbation amounting to %s%% of the modeled uncertainty.\n', ...
+        num2str(100 * ub, 3));
+    fprintf(' -- This perturbation causes an instability at the frequency %s rad/%s.\n', ...
+        num2str(c{3}, 3), tu);
+end
+end
+
+function S = dm_wp(S)
+% WorstPerturbation fields of diskmargin structs: ctrl data -> ss
+if ~isfield(S, 'WorstPerturbation')
+    return;
+end
+for i = 1:numel(S)
+    w = S(i).WorstPerturbation;
+    if isfield(w, 'cls')
+        S(i).WorstPerturbation = ctrl_unpack(w);
+    else
+        S(i).WorstPerturbation = struct('Input', ctrl_unpack(w.Input), ...
+            'Output', ctrl_unpack(w.Output));
+    end
+end
+end
+
+function [p, reg] = pack_value(x, reg)
+% packed model; genss / uss data replaced by the current / nominal value
+[p, reg] = ctrl_pack(x, reg);
+if isstruct(p) && isfield(p, 'M') && isfield(p, 'blk')
+    p = ctrl_mex('getValue', p);
+end
+end
+

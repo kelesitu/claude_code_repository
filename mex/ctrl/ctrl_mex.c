@@ -38,21 +38,28 @@
  *          pade(T, N) -> {num, den} | gaincross(g[, all]) -> column
  *          (all: {wc, k}) |
  *          bandwidth(drop) | allmargin -> ny-by-1 struct array |
- *          step(mode, wantx) -> {y, t, x}: mode [] automatic grid, scalar
- *          Tfinal, vector t (uniform, from 0) | stepinfo(st, rt) -> ny-by-nu
- *          struct (exact response; stepinfo_grid: on MATLAB's grid) | stepinfo_data(Y, t, yfinal, st, rt, disc) (Y ns-by-K,
- *          t ns or [] for 1:ns, yfinal K) -> 1-by-K struct |
+ *          step(mode, wantx[, U, dU, Td, x0]) -> {y, t, x}: mode []
+ *          automatic grid, scalar Tfinal, vector t (uniform, from 0); U
+ *          bias, dU amplitude (nu values), Td delay, x0 initial state
+ *          ([]: steady state for U) | stepinfo(st, rt[, mode]) -> ny-by-nu
+ *          struct (exact response; stepinfo_grid: on MATLAB's grid; mode
+ *          CTRL_SI_*: 1 = R2021b definitions, TransientTime field) |
+ *          stepinfo_data(Y, t, yfinal, st, rt, disc[, yinit, mode]) (Y ns-by-K,
+ *          t ns or [] for 1:ns, yfinal and yinit K) -> 1-by-K struct |
  *          prescale(band or []) -> {ss, SL, SR, Freqs, RelAcc} | mugrid
  *   Robust: mussv(H, blk, opt) -> {bnds, dvec, gvec, pvec, sens} |
  *           mussvextract(blk, bnds, dvec, gvec, pvec) -> {VDelta, DL, DR,
  *           GL, GM, GR, Dr, Dc, Grc, Gcr} (arrays 1-by-k[-by-N]) |
  *           loopsens(P, C) -> {Si, Ti, So, To, PSi, CSo, Poles, Stable}
  *           (ss, or genss/uss data when an operand has blocks) |
- *           diskmargin(L, sigma) -> {DM n-by-1 struct, MM struct} |
- *           diskmargin_io(P, C, sigma) -> MMIO struct (ss / numeric operands) |
+ *           diskmargin(L, sigma[, r2020a]) -> {DM n-by-1 struct, MM struct} |
+ *           diskmargin_io(P, C, sigma[, r2020a]) -> MMIO struct (r2020a:
+ *           WorstPerturbation fields, ss data; negative gmin) |
  *           mupeak(sys, blk) -> {[ub lb], Frequency, cert} (ctrl ext.) |
- *           robstab(uss, bounds) -> {LowerBound, UpperBound,
- *           CriticalFrequency, {wcu ss per block}} (ultidyn blocks)
+ *           robstab(sys, bounds[, band, w, vary, sensp]) -> {LowerBound,
+ *           UpperBound, CriticalFrequency, {wcu ss per block}, Frequency,
+ *           Bounds, {worst perturbations per frequency}, Sensitivity,
+ *           nominally stable} (uss/genss/plain; ultidyn uncertainty)
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -548,22 +555,31 @@ static int run_disc(const char *op, int nargs, const mxArray **args, obj *a, mxA
     }
 }
 
-/* stepinfo struct array (r-by-c) from si[r*c] */
-static mxArray *stepinfo_struct(ctrl_int r, ctrl_int c, const ctrl_stepinfo *si)
+/* stepinfo struct array (r-by-c) from si[r*c]; mode CTRL_SI_R2021B adds
+ * TransientTime after RiseTime (MATLAB R2021b and later) */
+static mxArray *stepinfo_struct(ctrl_int r, ctrl_int c, const ctrl_stepinfo *si, int mode)
 {
-    static const char *fn[8] = {"RiseTime", "SettlingTime", "SettlingMin", "SettlingMax",
+    static const char *f0[8] = {"RiseTime", "SettlingTime", "SettlingMin", "SettlingMax",
                                 "Overshoot", "Undershoot", "Peak", "PeakTime"};
-    mxArray *S = mxCreateStructMatrix((mwSize)r, (mwSize)c, 8, fn);
+    static const char *f1[9] = {"RiseTime", "TransientTime", "SettlingTime", "SettlingMin",
+                                "SettlingMax", "Overshoot", "Undershoot", "Peak", "PeakTime"};
+    int nf = mode == CTRL_SI_R2021B ? 9 : 8, q;
+    const char **fn = mode == CTRL_SI_R2021B ? f1 : f0;
+    mxArray *S = mxCreateStructMatrix((mwSize)r, (mwSize)c, nf, fn);
     ctrl_int k;
     for (k = 0; k < r * c; ++k) {
-        mxSetField(S, (mwIndex)k, fn[0], mxCreateDoubleScalar(si[k].rise));
-        mxSetField(S, (mwIndex)k, fn[1], mxCreateDoubleScalar(si[k].settle));
-        mxSetField(S, (mwIndex)k, fn[2], mxCreateDoubleScalar(si[k].smin));
-        mxSetField(S, (mwIndex)k, fn[3], mxCreateDoubleScalar(si[k].smax));
-        mxSetField(S, (mwIndex)k, fn[4], mxCreateDoubleScalar(si[k].overshoot));
-        mxSetField(S, (mwIndex)k, fn[5], mxCreateDoubleScalar(si[k].undershoot));
-        mxSetField(S, (mwIndex)k, fn[6], mxCreateDoubleScalar(si[k].peak));
-        mxSetField(S, (mwIndex)k, fn[7], mxCreateDoubleScalar(si[k].tpeak));
+        double v[9];
+        v[0] = si[k].rise;
+        q = 1;
+        if (mode == CTRL_SI_R2021B) v[q++] = si[k].trans;
+        v[q++] = si[k].settle;
+        v[q++] = si[k].smin;
+        v[q++] = si[k].smax;
+        v[q++] = si[k].overshoot;
+        v[q++] = si[k].undershoot;
+        v[q++] = si[k].peak;
+        v[q++] = si[k].tpeak;
+        for (q = 0; q < nf; ++q) mxSetField(S, (mwIndex)k, fn[q], mxCreateDoubleScalar(v[q]));
     }
     return S;
 }
@@ -627,21 +643,25 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         return CTRL_OK;
     }
     if (!strcmp(op, "stepinfo_data")) {
-        /* stepinfo_data(Y, t, yfinal, st, rt, disc) -> 1-by-K struct */
+        /* stepinfo_data(Y, t, yfinal, st, rt, disc[, yinit, mode]) -> 1-by-K
+         * struct; yinit K values ([] = 0) */
         ctrl_int ns = (ctrl_int)mxGetM(args[0]), K = (ctrl_int)mxGetN(args[0]), k;
         const double *Y = dvals(args[0], "y"), *tv = dvals(args[1], "t");
         const double *yf = dvals(args[2], "yfinal"), *rt = dvals(args[4], "RiseTimeLimits");
+        const double *yi = nargs >= 7 && mxGetNumberOfElements(args[6]) ? dvals(args[6], "yinit") : NULL;
+        int mode = nargs >= 8 ? (int)scalar(args[7]) : CTRL_SI_PRE2021B;
         double *t = ctrl_arena_doubles(ar, ns + 1);
         ctrl_stepinfo *si = (ctrl_stepinfo *)ctrl_arena_alloc(ar, (size_t)(K + 1) * sizeof(ctrl_stepinfo));
         if (!t || !si) return CTRL_E_NOMEM;
         if ((ctrl_int)mxGetNumberOfElements(args[2]) != K || mxGetNumberOfElements(args[4]) != 2 ||
-            (tv && (ctrl_int)mxGetNumberOfElements(args[1]) != ns))
+            (tv && (ctrl_int)mxGetNumberOfElements(args[1]) != ns) ||
+            (yi && (ctrl_int)mxGetNumberOfElements(args[6]) != K))
             return CTRL_E_DIM;
         for (k = 0; k < ns; ++k) t[k] = tv ? tv[k] : (double)(k + 1);
         for (k = 0; k < K; ++k)
-            ctrl_stepinfo_data(&si[k], Y + (size_t)ns * k, t, ns, yf[k], scalar(args[3]), rt,
-                               scalar(args[5]) != 0.0);
-        *res = stepinfo_struct(1, K, si);
+            ctrl_stepinfo_data_v(&si[k], Y + (size_t)ns * k, t, ns, yf[k], yi ? yi[k] : 0.0,
+                                 scalar(args[3]), rt, scalar(args[5]) != 0.0, mode);
+        *res = stepinfo_struct(1, K, si, mode);
         return CTRL_OK;
     }
     if (!strcmp(op, "expm")) {
@@ -887,15 +907,35 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         return CTRL_OK;
     }
     if (!strcmp(op, "step")) {
-        /* step(sys, mode, wantx) -> {y, t, x} */
+        /* step(sys, mode, wantx[, U, dU, Td, x0]) -> {y, t, x}; U, dU, x0
+         * empty: defaults (0, 1, steady state for U) */
         ctrl_int nt, ninfo, nx = 0, k;
-        double dt = 0.0, Ts = x.Ts > 0.0 ? x.Ts : 1.0, *y, *xs = NULL, *t;
+        double dt = 0.0, Ts = x.Ts > 0.0 ? x.Ts : 1.0, *y, *xs = NULL, *t, Td = 0.0;
+        const double *U = NULL, *dU = NULL, *x0 = NULL;
         size_t nm = nargs >= 2 ? mxGetNumberOfElements(args[1]) : 0;
-        int wantx = nargs >= 3 && scalar(args[2]) != 0.0;
+        int wantx = nargs >= 3 && scalar(args[2]) != 0.0, cfg = nargs >= 4;
         mwSize dims[3];
         mxArray *c, *Y, *X;
+        if (cfg) {
+            if (!mxIsEmpty(args[3])) {
+                if (mxGetNumberOfElements(args[3]) != (size_t)x.nu)
+                    mexErrMsgIdAndTxt("ctrl:arg", "step: Bias must have one value per input");
+                U = dvals(args[3], "Bias");
+            }
+            if (nargs >= 5 && !mxIsEmpty(args[4])) {
+                if (mxGetNumberOfElements(args[4]) != (size_t)x.nu)
+                    mexErrMsgIdAndTxt("ctrl:arg", "step: Amplitude must have one value per input");
+                dU = dvals(args[4], "Amplitude");
+            }
+            if (nargs >= 6 && !mxIsEmpty(args[5])) Td = scalar(args[5]);
+            if (!(Td >= 0.0) || mxIsInf(Td))
+                mexErrMsgIdAndTxt("ctrl:arg", "step: Delay must be a nonnegative finite scalar");
+            if (nargs >= 7 && !mxIsEmpty(args[6])) x0 = dvals(args[6], "InitialState");
+        }
         if (nm <= 1) {
             TRY(ctrl_ss_stepgrid(&dt, &nt, &ninfo, &x, nm ? scalar(args[1]) : 0.0, ar));
+            /* automatic horizon: also the delay of the step (provisional) */
+            if (!nm && Td > 0.0 && dt > 0.0) nt += (ctrl_int)ceil(Td / dt - 1e-9);
         } else {
             const double *tv = dvals(args[1], "t");
             dt = tv[1] - tv[0];
@@ -911,11 +951,18 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
                                   "For discrete-time models, the time vector must contain multiples of the sample time.");
         }
         TRY(ctrl_ss_step_nx(&nx, &x, ar));
+        if (x0 && (mxGetNumberOfElements(args[6]) != (size_t)x.nx || nx != x.nx))
+            mexErrMsgIdAndTxt("ctrl:arg", nx != x.nx ?
+                              "step: InitialState needs a model whose state is explicit (E invertible)" :
+                              "step: InitialState must have one value per state");
         y = ctrl_arena_doubles(ar, nt * x.ny * x.nu + 1);
         t = ctrl_arena_doubles(ar, nt + 1);
         if (wantx) xs = ctrl_arena_doubles(ar, nt * nx * x.nu + 1);
         if (!y || !t || (wantx && !xs)) return CTRL_E_NOMEM;
-        TRY(ctrl_ss_step(y, xs, &x, dt, nt, ar));
+        if (cfg && (U || dU || Td > 0.0 || x0))
+            TRY(ctrl_ss_step_cfg(y, xs, &x, dt, nt, U, dU, Td, x0, ar));
+        else
+            TRY(ctrl_ss_step(y, xs, &x, dt, nt, ar));
         if (nm > 1) memcpy(t, dvals(args[1], "t"), (size_t)nt * sizeof(double));
         else for (k = 0; k < nt; ++k) t[k] = (double)k * dt;
         dims[0] = (mwSize)nt; dims[1] = (mwSize)x.ny; dims[2] = (mwSize)x.nu;
@@ -934,9 +981,10 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
         return CTRL_OK;
     }
     if (!strcmp(op, "stepinfo") || !strcmp(op, "stepinfo_grid")) {
-        /* stepinfo(sys, st, rt) -> ny-by-nu struct: of the exact response;
-         * stepinfo_grid: on MATLAB's time grid */
+        /* stepinfo(sys, st, rt[, mode]) -> ny-by-nu struct: of the exact
+         * response; stepinfo_grid: on MATLAB's time grid; mode CTRL_SI_* */
         double rt[2] = {0.1, 0.9};
+        int mode = nargs >= 4 ? (int)scalar(args[3]) : CTRL_SI_PRE2021B;
         ctrl_stepinfo *si = (ctrl_stepinfo *)ctrl_arena_alloc(ar, (size_t)(x.ny * x.nu + 1) * sizeof(ctrl_stepinfo));
         if (!si) return CTRL_E_NOMEM;
         if (nargs >= 3 && mxGetNumberOfElements(args[2]) == 2) {
@@ -944,10 +992,10 @@ static int run_analysis(const char *op, int nargs, const mxArray **args, obj *a,
             rt[1] = dvals(args[2], "rt")[1];
         }
         if (op[8] == '_')
-            TRY(ctrl_ss_stepinfo_grid(si, &x, nargs >= 2 ? scalar(args[1]) : 0.02, rt, ar));
+            TRY(ctrl_ss_stepinfo_grid_v(si, &x, nargs >= 2 ? scalar(args[1]) : 0.02, rt, mode, ar));
         else
-            TRY(ctrl_ss_stepinfo(si, &x, nargs >= 2 ? scalar(args[1]) : 0.02, rt, ar));
-        *res = stepinfo_struct(x.ny, x.nu, si);
+            TRY(ctrl_ss_stepinfo_v(si, &x, nargs >= 2 ? scalar(args[1]) : 0.02, rt, mode, ar));
+        *res = stepinfo_struct(x.ny, x.nu, si, mode);
         return CTRL_OK;
     }
     if (!strcmp(op, "peakgain")) {
@@ -1087,13 +1135,16 @@ static void warn_uncert(const char *fn)
                        "it holds at the computed frequency points only.", fn);
 }
 
-static mxArray *diskm_struct(const ctrl_diskm *d, ctrl_int n)
+/* DM / MM / MMIO structs; wp (NULL: R2019b fields only): the
+ * WorstPerturbation field of each element (R2020a) */
+static mxArray *diskm_struct(const ctrl_diskm *d, ctrl_int n, mxArray **wp)
 {
     const char *f[] = {"GainMargin", "PhaseMargin", "DiskMargin", "LowerBound", "UpperBound",
-                       "Frequency"};
-    mxArray *r = mxCreateStructMatrix((mwSize)n, 1, 6, f);
+                       "Frequency", "WorstPerturbation"};
+    mxArray *r = mxCreateStructMatrix((mwSize)n, 1, wp ? 7 : 6, f);
     ctrl_int i;
     for (i = 0; i < n; ++i) {
+        if (wp) mxSetField(r, (mwIndex)i, "WorstPerturbation", wp[i]);
         mxSetField(r, (mwIndex)i, "GainMargin", dmat(1, 2, d[i].GainMargin));
         mxSetField(r, (mwIndex)i, "PhaseMargin", dmat(1, 2, d[i].PhaseMargin));
         mxSetField(r, (mwIndex)i, "DiskMargin", mxCreateDoubleScalar(d[i].DiskMargin));
@@ -1231,75 +1282,236 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
         return CTRL_OK;
     }
     if (!strcmp(op, "diskmargin")) {
-        /* diskmargin(L[, sigma]) -> {DM (n-by-1 struct), MM (struct)} */
+        /* diskmargin(L[, sigma, r2020a]) -> {DM (n-by-1 struct), MM
+         * (struct)}; L: any model (genss/uss: current / nominal value).
+         * r2020a: WorstPerturbation fields (ss data) and negative gmin */
         ctrl_ss L;
         ctrl_diskm *dm, mm;
+        ctrl_cplx *ddm, *dmm;
         double sg = nargs >= 2 ? scalar(args[1]) : 0.0;
-        mxArray *c;
-        TRY(plain_ss(&L, args[0], 0.0, ar));
+        int r20 = nargs >= 3 && scalar(args[2]) != 0.0;
+        mxArray *c, **wd = NULL, *wm = NULL;
+        obj o;
+        ctrl_int k, n;
+        TRY(read_obj(args[0], &o, ar));
+        if (o.kind == 0) TRY(ctrl_ss_static(&L, o.r, o.c, o.num, 0.0, ar));
+        else TRY(to_ss_value(&L, &o, ar));
         if (L.ny != L.nu)
             mexErrMsgIdAndTxt("Robust:analysis:diskmargin1",
                               "The open-loop response L must be square.");
-        dm = (ctrl_diskm *)ctrl_arena_alloc(ar, (size_t)(L.ny + 1) * sizeof(ctrl_diskm));
-        if (!dm) return CTRL_E_NOMEM;
-        TRY(ctrl_diskmargin(dm, &mm, &L, sg, ar));
+        n = L.ny;
+        dm = (ctrl_diskm *)ctrl_arena_alloc(ar, (size_t)(n + 1) * sizeof(ctrl_diskm));
+        ddm = ctrl_arena_cplx(ar, n + 1);
+        dmm = ctrl_arena_cplx(ar, n + 1);
+        if (!dm || !ddm || !dmm) return CTRL_E_NOMEM;
+        TRY(ctrl_diskmargin_ex(dm, &mm, ddm, dmm, &L, sg, ar));
         {
             int allc = mm.cert;
-            ctrl_int k;
-            for (k = 0; k < L.ny; ++k) allc = allc && dm[k].cert;
+            for (k = 0; k < n; ++k) allc = allc && dm[k].cert;
             if (!allc) warn_uncert("diskmargin");
         }
+        if (r20) {
+            ctrl_cplx *d1 = ctrl_arena_cplx(ar, n + 1);
+            ctrl_ss F;
+            ctrl_int j;
+            wd = (mxArray **)mxCalloc((size_t)(n + 1), sizeof(mxArray *));
+            if (!d1) return CTRL_E_NOMEM;
+            for (k = 0; k < n; ++k) {
+                for (j = 0; j < n; ++j) d1[j].re = d1[j].im = 0.0;
+                d1[k] = ddm[k];
+                TRY(ctrl_diskm_wp(&F, d1, n, dm[k].Frequency, sg, L.Ts, ar));
+                wd[k] = write_ss(&F);
+                ctrl_diskm_gmin(&dm[k], sg);
+            }
+            TRY(ctrl_diskm_wp(&F, dmm, n, mm.Frequency, sg, L.Ts, ar));
+            wm = write_ss(&F);
+            ctrl_diskm_gmin(&mm, sg);
+        }
         c = mxCreateCellMatrix(1, 2);
-        mxSetCell(c, 0, diskm_struct(dm, L.ny));
-        mxSetCell(c, 1, diskm_struct(&mm, 1));
+        mxSetCell(c, 0, diskm_struct(dm, n, wd));
+        mxSetCell(c, 1, diskm_struct(&mm, 1, r20 ? &wm : NULL));
         *res = c;
         return CTRL_OK;
     }
     if (!strcmp(op, "diskmargin_io")) {
-        /* diskmargin(P, C[, sigma]) -> MMIO (struct) */
-        ctrl_ss P, C;
+        /* diskmargin(P, C[, sigma, r2020a]) -> MMIO (struct); r2020a:
+         * WorstPerturbation = struct(Input, Output) (ss data), negative
+         * gmin. P, C: any model (genss/uss: current / nominal value). */
+        ctrl_ss X[2];
         ctrl_diskm mm;
+        ctrl_cplx *dio;
         double sg = nargs >= 3 ? scalar(args[2]) : 0.0, Ts = 0.0;
-        obj o;
+        int r20 = nargs >= 4 && scalar(args[3]) != 0.0;
+        obj o[2];
         int k;
+        mxArray *wp = NULL;
         if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "diskmargin: missing arguments");
         for (k = 0; k < 2; ++k) {
-            TRY(read_obj(args[k], &o, ar));
-            if (o.kind == 1) Ts = ctrl_sys_ts(&o.s);
+            TRY(read_obj(args[k], &o[k], ar));
+            if (o[k].kind == 1) Ts = ctrl_sys_ts(&o[k].s);
+            else if (o[k].kind == 2) Ts = o[k].l.M.Ts;
         }
-        TRY(plain_ss(&P, args[0], Ts, ar));
-        TRY(plain_ss(&C, args[1], Ts, ar));
-        TRY(ctrl_diskmargin_io(&mm, &P, &C, sg, ar));
+        for (k = 0; k < 2; ++k) {
+            if (o[k].kind == 0) TRY(ctrl_ss_static(&X[k], o[k].r, o[k].c, o[k].num, Ts, ar));
+            else TRY(to_ss_value(&X[k], &o[k], ar));
+        }
+        dio = ctrl_arena_cplx(ar, X[0].nu + X[0].ny + 1);
+        if (!dio) return CTRL_E_NOMEM;
+        TRY(ctrl_diskmargin_io_ex(&mm, dio, &X[0], &X[1], sg, ar));
         if (!mm.cert) warn_uncert("diskmargin");
-        *res = diskm_struct(&mm, 1);
+        if (r20) {
+            const char *f[] = {"Input", "Output"};
+            ctrl_ss F;
+            wp = mxCreateStructMatrix(1, 1, 2, f);
+            TRY(ctrl_diskm_wp(&F, dio, X[0].nu, mm.Frequency, sg, Ts, ar));
+            mxSetField(wp, 0, "Input", write_ss(&F));
+            TRY(ctrl_diskm_wp(&F, dio + X[0].nu, X[0].ny, mm.Frequency, sg, Ts, ar));
+            mxSetField(wp, 0, "Output", write_ss(&F));
+            ctrl_diskm_gmin(&mm, sg);
+        }
+        *res = diskm_struct(&mm, 1, r20 ? &wp : NULL);
         return CTRL_OK;
     }
     if (!strcmp(op, "robstab")) {
-        /* robstab(usys, bounds) -> {LowerBound, UpperBound, CriticalFrequency,
-         * {wcu per block (blk order)}} */
+        /* robstab(sys, bounds[, band, w, vary, sensp]) -> {LowerBound,
+         * UpperBound, CriticalFrequency, {wcu per block (blk order)},
+         * Frequency (column), Bounds (nf-by-2), {nf-by-nblk worst
+         * perturbations}, Sensitivity (1-by-nblk; [] when sensp = 0),
+         * nominally stable}. sys: uss/genss data or a plain model (tunable
+         * and analysis-point blocks fold at their value). band: [] or
+         * [wmin wmax]; w: [] or the frequency vector (robstab(usys, w));
+         * vary: VaryFrequency; sensp: SensitivityPercent (0: off). */
         obj o;
+        ctrl_lft g;
         ctrl_stabmarg sm;
-        ctrl_ss *wcu;
-        ctrl_int k;
-        const double *bd = NULL;
-        mxArray *c, *w;
+        ctrl_ss *wcu, *wcf = NULL;
+        ctrl_int k, b, nf = 0, nb;
+        const double *bd = NULL, *wv = NULL;
+        double band[2], *bp = NULL, *fw = NULL, *lbw = NULL, *ubw = NULL, *sens = NULL, sensp = 0.0;
+        int vary = 0, stable = 1;
+        mxArray *c, *w, *B;
         TRY(read_obj(args[0], &o, ar));
-        if (o.kind != 2) mexErrMsgIdAndTxt("ctrl:arg", "robstab: an uncertain model is needed");
+        TRY(to_lft(&g, &o, ar));
+        nb = g.nblk;
         if (nargs >= 2 && mxGetNumberOfElements(args[1]) > 0) {
-            if ((ctrl_int)mxGetNumberOfElements(args[1]) != o.l.nblk) return CTRL_E_DIM;
+            if ((ctrl_int)mxGetNumberOfElements(args[1]) != nb) return CTRL_E_DIM;
             bd = dvals(args[1], "bounds");
         }
-        wcu = (ctrl_ss *)ctrl_arena_alloc(ar, (size_t)(o.l.nblk + 1) * sizeof(ctrl_ss));
+        if (nargs >= 3 && mxGetNumberOfElements(args[2]) > 0) {
+            if (mxGetNumberOfElements(args[2]) != 2) return CTRL_E_DIM;
+            band[0] = dvals(args[2], "band")[0];
+            band[1] = dvals(args[2], "band")[1];
+            bp = band;
+        }
+        if (nargs >= 4 && mxGetNumberOfElements(args[3]) > 0) {
+            nf = (ctrl_int)mxGetNumberOfElements(args[3]);
+            wv = dvals(args[3], "w");
+        }
+        if (nargs >= 5) vary = dvals(args[4], "vary")[0] != 0.0;
+        if (nargs >= 6) sensp = dvals(args[5], "sensp")[0];
+        wcu = (ctrl_ss *)ctrl_arena_alloc(ar, (size_t)(nb + 1) * sizeof(ctrl_ss));
         if (!wcu) return CTRL_E_NOMEM;
-        TRY(ctrl_robstab(&sm, wcu, &o.l, bd, ar));
-        if (!sm.cert) warn_uncert("robstab");
-        c = mxCreateCellMatrix(1, 4);
+        if (wv) {
+            /* robstab(usys, w): frequency by frequency (ufrd) */
+            ctrl_int kc = -1;
+            lbw = ctrl_arena_doubles(ar, nf + 1);
+            ubw = ctrl_arena_doubles(ar, nf + 1);
+            wcf = (ctrl_ss *)ctrl_arena_alloc(ar, (size_t)(nf * nb + 1) * sizeof(ctrl_ss));
+            if (!lbw || !ubw || !wcf) return CTRL_E_NOMEM;
+            TRY(ctrl_robstab_freq(lbw, ubw, wcf, &stable, &g, bd, NULL, wv, nf, ar));
+            fw = (double *)wv;
+            sm.LowerBound = sm.UpperBound = HUGE_VAL;
+            sm.CriticalFrequency = NAN;
+            sm.cert = 0;
+            for (k = 0; k < nf; ++k) {
+                if (lbw[k] < sm.LowerBound) sm.LowerBound = lbw[k];
+                if (ubw[k] < sm.UpperBound || (kc < 0 && ubw[k] == sm.UpperBound)) {
+                    sm.UpperBound = ubw[k];
+                    kc = k;
+                }
+            }
+            if (kc >= 0 && sm.UpperBound != HUGE_VAL) {
+                sm.CriticalFrequency = wv[kc];
+                for (b = 0; b < nb; ++b) wcu[b] = wcf[kc * nb + b];
+            } else {
+                for (b = 0; b < nb; ++b) wcu[b] = wcf[b];
+            }
+            if (!stable) mexWarnMsgIdAndTxt("ctrl:robstab:unstable",
+                "robstab: the nominal model is unstable; the margins at the given frequencies "
+                "assume a nominally stable model (MATLAB: robstab(usys, w) = robstab(ufrd(usys, w)))");
+        } else {
+            TRY(ctrl_robstab_ex(&sm, wcu, &g, bd, NULL, bp, ar));
+            if (!sm.cert) warn_uncert("robstab");
+            stable = !(sm.LowerBound == 0.0 && sm.UpperBound == 0.0 && sm.CriticalFrequency != sm.CriticalFrequency);
+            if (vary) {
+                ctrl_int kc = -1;
+                TRY(ctrl_robstab_grid(&fw, &nf, &g, &sm, bp, ar));
+                lbw = ctrl_arena_doubles(ar, nf + 1);
+                ubw = ctrl_arena_doubles(ar, nf + 1);
+                wcf = (ctrl_ss *)ctrl_arena_alloc(ar, (size_t)(nf * nb + 1) * sizeof(ctrl_ss));
+                if (!lbw || !ubw || !wcf) return CTRL_E_NOMEM;
+                TRY(ctrl_robstab_freq(lbw, ubw, wcf, NULL, &g, bd, NULL, fw, nf, ar));
+                if (!stable)
+                    for (k = 0; k < nf; ++k) {
+                        lbw[k] = ubw[k] = 0.0;
+                        for (b = 0; b < nb; ++b) wcf[k * nb + b] = wcu[b];
+                    }
+                for (k = 0; k < nf; ++k) if (fw[k] == sm.CriticalFrequency) kc = k;
+                if (kc >= 0) {
+                    /* the critical point: the margin's own bounds */
+                    lbw[kc] = sm.LowerBound;
+                    ubw[kc] = sm.UpperBound;
+                    for (b = 0; b < nb; ++b) wcf[kc * nb + b] = wcu[b];
+                }
+            }
+        }
+        if (sensp > 0.0) {
+            sens = ctrl_arena_doubles(ar, nb + 1);
+            if (!sens) return CTRL_E_NOMEM;
+            TRY(ctrl_robstab_sens(sens, &g, bd, bp, wv, nf, sensp, sm.LowerBound, ar));
+        }
+        c = mxCreateCellMatrix(1, 9);
         mxSetCell(c, 0, mxCreateDoubleScalar(sm.LowerBound));
         mxSetCell(c, 1, mxCreateDoubleScalar(sm.UpperBound));
         mxSetCell(c, 2, mxCreateDoubleScalar(sm.CriticalFrequency));
-        w = mxCreateCellMatrix(1, (mwSize)o.l.nblk);
-        for (k = 0; k < o.l.nblk; ++k) mxSetCell(w, (mwIndex)k, write_ss(&wcu[k]));
+        w = mxCreateCellMatrix(1, (mwSize)nb);
+        for (b = 0; b < nb; ++b) mxSetCell(w, (mwIndex)b, write_ss(&wcu[b]));
         mxSetCell(c, 3, w);
+        if (fw) {
+            mxArray *F = mxCreateDoubleMatrix((mwSize)nf, 1, mxREAL);
+            double *pb;
+            B = mxCreateDoubleMatrix((mwSize)nf, 2, mxREAL);
+            pb = mxGetPr(B);
+            for (k = 0; k < nf; ++k) {
+                mxGetPr(F)[k] = fw[k];
+                pb[k] = lbw[k];
+                pb[k + nf] = ubw[k];
+            }
+            mxSetCell(c, 4, F);
+            mxSetCell(c, 5, B);
+            w = mxCreateCellMatrix((mwSize)nf, (mwSize)nb);
+            for (k = 0; k < nf; ++k)
+                for (b = 0; b < nb; ++b)
+                    mxSetCell(w, (mwIndex)(k + b * nf), write_ss(&wcf[k * nb + b]));
+            mxSetCell(c, 6, w);
+        } else {
+            mxSetCell(c, 4, mxCreateDoubleScalar(sm.CriticalFrequency));
+            B = mxCreateDoubleMatrix(1, 2, mxREAL);
+            mxGetPr(B)[0] = sm.LowerBound;
+            mxGetPr(B)[1] = sm.UpperBound;
+            mxSetCell(c, 5, B);
+            w = mxCreateCellMatrix(1, (mwSize)nb);
+            for (b = 0; b < nb; ++b) mxSetCell(w, (mwIndex)b, write_ss(&wcu[b]));
+            mxSetCell(c, 6, w);
+        }
+        if (sens) {
+            mxArray *S = mxCreateDoubleMatrix(1, (mwSize)nb, mxREAL);
+            for (b = 0; b < nb; ++b) mxGetPr(S)[b] = sens[b];
+            mxSetCell(c, 7, S);
+        } else {
+            mxSetCell(c, 7, mxCreateDoubleMatrix(0, 0, mxREAL));
+        }
+        mxSetCell(c, 8, mxCreateLogicalScalar((mxLogical)(stable ? 1 : 0)));
         *res = c;
         return CTRL_OK;
     }

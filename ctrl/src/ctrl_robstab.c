@@ -50,6 +50,7 @@
 
 #include "ctrl/ctrl_robust.h"
 #include "ctrl/ctrl_analysis.h"
+#include "ctrl/ctrl_sys.h"
 #include "ctrl/ctrl_lapack.h"
 #include "ctrl_internal.h"
 
@@ -152,8 +153,10 @@ static void sort_up(double *v, ctrl_int n)
     }
 }
 
-/* frequency grid of the sweep (ascending, unique, finite) */
-static int mu_grid(double **wout, ctrl_int *nwout, const ctrl_ss *G, ctrl_arena *ar)
+/* frequency grid of the sweep (ascending, unique, finite); band (NULL:
+ * all) keeps the points in [band[0], band[1]] and adds its finite ends */
+static int mu_grid(double **wout, ctrl_int *nwout, const ctrl_ss *G, const double *band,
+                   ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
     double Ts = G->Ts, wN = nyq(Ts), *g = NULL, *w;
@@ -169,7 +172,7 @@ static int mu_grid(double **wout, ctrl_int *nwout, const ctrl_ss *G, ctrl_arena 
         st = ctrl_freqgrid(&g, &ng, p, np, Ts, NULL, NULL, NULL, 0, ar);
         if (st) FAIL(st);
     }
-    w = ctrl_arena_doubles(ar, ng + 2 * np + 3);
+    w = ctrl_arena_doubles(ar, ng + 2 * np + 5);
     if (!w) FAIL(CTRL_E_NOMEM);
     for (k = 0; k < ng; ++k)
         if (isfinite(g[k]) && g[k] >= 0.0 && (Ts == 0.0 || g[k] <= wN)) w[n++] = g[k];
@@ -190,6 +193,14 @@ static int mu_grid(double **wout, ctrl_int *nwout, const ctrl_ss *G, ctrl_arena 
     }
     w[n++] = 0.0;
     if (Ts != 0.0) w[n++] = wN;
+    if (band) {
+        ctrl_int m = 0;
+        for (k = 0; k < n; ++k)
+            if (w[k] >= band[0] && w[k] <= band[1]) w[m++] = w[k];
+        n = m;
+        if (isfinite(band[0]) && (Ts == 0.0 || band[0] <= wN)) w[n++] = band[0];
+        if (isfinite(band[1]) && (Ts == 0.0 || band[1] <= wN)) w[n++] = band[1];
+    }
     sort_up(w, n);
     {
         ctrl_int m = 0;
@@ -400,9 +411,10 @@ static int add_ivl(civ *iv, ctrl_int *niv, const ctrl_ss *cs, double gam, double
 }
 
 /* certify the peak pk (from the sweep) of mu(G(jw)), complex blocks only;
- * may move the peak (pk->ub, pk->w) when the sweep missed one */
+ * may move the peak (pk->ub, pk->w) when the sweep missed one. band (NULL:
+ * all): only the frequencies in [band[0], band[1]] are covered. */
 static int mu_cert(mupk *pk, const ctrl_ss *G, const ctrl_mublk *b, ctrl_muwarm *warm,
-                   ctrl_arena *ar)
+                   const double *band, ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
     ctrl_ss c, cs;
@@ -429,7 +441,7 @@ static int mu_cert(mupk *pk, const ctrl_ss *G, const ctrl_mublk *b, ctrl_muwarm 
     dl = ctrl_arena_doubles(ar, ny + 1);
     dr = ctrl_arena_doubles(ar, nu + 1);
     pts = ctrl_arena_doubles(ar, CERT_MAXPTS + 1);
-    iv = (civ *)ctrl_arena_alloc(ar, (size_t)(CERT_MAXPTS + 2 * nx + 4) * sizeof(civ));
+    iv = (civ *)ctrl_arena_alloc(ar, (size_t)(CERT_MAXPTS + 2 * nx + 6) * sizeof(civ));
     if (!cs.B || !cs.C || !cs.D || !wl || !dl || !dr || !pts || !iv) FAIL(CTRL_E_NOMEM);
     gam = pk->ub * (1.0 + CERT_EPS);
     /* 1. the unscaled model */
@@ -439,6 +451,19 @@ static int mu_cert(mupk *pk, const ctrl_ss *G, const ctrl_mublk *b, ctrl_muwarm 
         gam *= 1.0 + 1e-9;
     }
     if (st) FAIL(st);
+    /* outside the band: nothing to cover */
+    if (band) {
+        if (band[0] > 0.0) {
+            iv[niv].lo = -1.0;
+            iv[niv].hi = t_nu(nu_w(band[0], G->Ts));
+            ++niv;
+        }
+        if (band[1] != HUGE_VAL && !(G->Ts != 0.0 && band[1] >= nyq(G->Ts))) {
+            iv[niv].lo = t_nu(nu_w(band[1], G->Ts));
+            iv[niv].hi = 2.0;
+            ++niv;
+        }
+    }
     /* 2. points with their own scaling in the gaps */
     while (npt < CERT_MAXPTS) {
         double g0, g1, nup, wp, ubp, lbp, sp, nupk = nu_w(pk->w, G->Ts);
@@ -475,6 +500,8 @@ static int mu_cert(mupk *pk, const ctrl_ss *G, const ctrl_mublk *b, ctrl_muwarm 
             if (wp != HUGE_VAL) {
                 double lo = w_nu(nu_t(g0), G->Ts), hi = g1 >= 1.0 ? 4.0 * wp + 1.0 : w_nu(nu_t(g1), G->Ts);
                 if (G->Ts != 0.0 && hi > nyq(G->Ts)) hi = nyq(G->Ts);
+                if (band && lo < band[0]) lo = band[0];
+                if (band && hi > band[1]) hi = band[1];
                 if (hi > lo) {
                     st = mu_refine(&pk->w, &pk->ub, G, b, lo, hi, warm, ar);
                     if (st) FAIL(st);
@@ -505,9 +532,11 @@ static int mu_cert(mupk *pk, const ctrl_ss *G, const ctrl_mublk *b, ctrl_muwarm 
     return CTRL_OK;
 }
 
-/* peak over frequency of mu(G(jw)) for the block structure b; G stable.
- * VD (nc-by-nr, optional): the destabilizing perturbation at the peak. */
-static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl_arena *ar)
+/* peak over frequency (band: [band[0], band[1]] only; NULL: all) of
+ * mu(G(jw)) for the block structure b; G stable. VD (nc-by-nr, optional):
+ * the destabilizing perturbation at the peak. */
+static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, const double *band,
+                   ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
     double *w, *sv, *mu, best = 0.0, wbest = 0.0, dum;
@@ -520,7 +549,7 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
     pk->ubc = 0.0;
     pk->cert = 0;
     pk->npts = 0;
-    st = mu_grid(&w, &nw, G, ar);
+    st = mu_grid(&w, &nw, G, band, ar);
     if (st) FAIL(st);
     sv = ctrl_arena_doubles(ar, (ns > 0 ? ns : 1) * nw + 1);
     mu = ctrl_arena_doubles(ar, nw + 1);
@@ -547,7 +576,7 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
         if (st) FAIL(st);
         if (mu[k] > best) { best = mu[k]; wbest = w[k]; }
     }
-    if (G->Ts == 0.0) {
+    if (G->Ts == 0.0 && (!band || band[1] == HUGE_VAL)) {
         /* infinite frequency */
         double minf;
         st = mu_at(&minf, &dum, NULL, G, b, HUGE_VAL, CTRL_MU_OPT_NOLB, &warm, ar);
@@ -596,7 +625,7 @@ static int mu_peak(mupk *pk, cx *VD, const ctrl_ss *G, const ctrl_mublk *b, ctrl
     pk->ub = best;
     pk->w = wbest;
 #ifndef CTRL_NO_MUCERT
-    st = mu_cert(pk, G, b, &warm, ar);
+    st = mu_cert(pk, G, b, &warm, band, ar);
     if (st) FAIL(st);
 #endif
     best = pk->ub;
@@ -631,7 +660,7 @@ int ctrl_mussv_peak(ctrl_mupeak *r, ctrl_cplx *VDelta, const ctrl_ss *G, const c
         st = ctrl_ss_explicit(&x, G, ar);
         if (st) FAIL(st);
     }
-    st = mu_peak(&pk, VDelta, &x, b, ar);
+    st = mu_peak(&pk, VDelta, &x, b, NULL, ar);
     if (st) FAIL(st);
     r->bnds[0] = pk.ubc;
     r->bnds[1] = pk.lb;
@@ -732,18 +761,30 @@ static int below_everywhere(int *ok, const ctrl_ss *G, double g, ctrl_arena *ar)
     return CTRL_OK;
 }
 
-/* multiloop margin of G (injections -> loop signals), G stable */
-static int dm_multi(ctrl_diskm *r, const ctrl_ss *G, double sigma, ctrl_arena *ar)
+/* multiloop margin of G (injections -> loop signals), G stable. dl
+ * (optional, G->ny): the destabilizing disk perturbation per channel at
+ * the critical frequency (det(I - (G - aI) diag(dl)) = 0, |dl| =
+ * UpperBound; 0 when there is none) */
+static int dm_multi(ctrl_diskm *r, cx *dl, const ctrl_ss *G, double sigma, ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
     ctrl_ss Gs;
     ctrl_mublk b;
     mupk pk;
+    ctrl_int n = G->ny, j;
+    cx *VD = ctrl_arena_cplx(ar, n * n + 1);
     int st;
+    if (!VD) FAIL(CTRL_E_NOMEM);
     st = shift_d(&Gs, G, 0.5 * (1.0 - sigma), ar);
     if (!st) st = scalar_blocks(&b, G->ny, ar);
-    if (!st) st = mu_peak(&pk, NULL, &Gs, &b, ar);
+    if (!st) st = mu_peak(&pk, VD, &Gs, &b, NULL, ar);
     if (st) FAIL(st);
+    if (dl)
+        for (j = 0; j < n; ++j) {
+            int ok = pk.lb > 0.0 && pk.lb != HUGE_VAL;
+            dl[j].re = ok ? VD[b.co[j] + b.ro[j] * n].re : 0.0;
+            dl[j].im = ok ? VD[b.co[j] + b.ro[j] * n].im : 0.0;
+        }
     r->cert = pk.cert;
     r->LowerBound = pk.ubc > 0.0 ? 1.0 / pk.ubc : HUGE_VAL;
     r->UpperBound = pk.lb > 0.0 ? 1.0 / pk.lb : HUGE_VAL;
@@ -755,8 +796,11 @@ static int dm_multi(ctrl_diskm *r, const ctrl_ss *G, double sigma, ctrl_arena *a
     return CTRL_OK;
 }
 
-/* one channel: alpha = 1 / ||G_ii - a||_inf */
-static int dm_single(ctrl_diskm *r, const ctrl_ss *G, ctrl_int i, double sigma, ctrl_arena *ar)
+/* one channel: alpha = 1 / ||G_ii - a||_inf; dl (optional): the
+ * destabilizing disk perturbation 1 / (G_ii - a) at the critical
+ * frequency (0 when there is none) */
+static int dm_single(ctrl_diskm *r, cx *dl, const ctrl_ss *G, ctrl_int i, double sigma,
+                     ctrl_arena *ar)
 {
     size_t mark = ctrl_arena_mark(ar);
     ctrl_ss Gi;
@@ -792,6 +836,21 @@ static int dm_single(ctrl_diskm *r, const ctrl_ss *G, ctrl_int i, double sigma, 
     r->LowerBound = alpha;
     r->UpperBound = alpha;
     r->Frequency = f;
+    if (dl) {
+        dl->re = dl->im = 0.0;
+        if (g > 0.0 && g != HUGE_VAL) {
+            cx h;
+            if (f == HUGE_VAL) { h.re = Gi.D[0]; h.im = 0.0; }
+            else {
+                st = ctrl_ss_freqresp(&h, &Gi, 1, &f, ar);
+                if (st) FAIL(st);
+            }
+            {
+                double m = h.re * h.re + h.im * h.im;
+                if (m > 0.0 && isfinite(m)) { dl->re = h.re / m; dl->im = -h.im / m; }
+            }
+        }
+    }
     ctrl_arena_release(ar, mark);
     return CTRL_OK;
 }
@@ -804,6 +863,12 @@ static int as_lft(ctrl_lft *l, const ctrl_ss *s, ctrl_arena *ar)
 int ctrl_diskmargin(ctrl_diskm *dm, ctrl_diskm *mm, const ctrl_ss *L, double sigma,
                     ctrl_arena *ar)
 {
+    return ctrl_diskmargin_ex(dm, mm, NULL, NULL, L, sigma, ar);
+}
+
+int ctrl_diskmargin_ex(ctrl_diskm *dm, ctrl_diskm *mm, ctrl_cplx *ddm, ctrl_cplx *dmm,
+                       const ctrl_ss *L, double sigma, ctrl_arena *ar)
+{
     size_t mark = ctrl_arena_mark(ar);
     ctrl_lft lp, lc, out[6];
     ctrl_ss I, S;
@@ -811,6 +876,10 @@ int ctrl_diskmargin(ctrl_diskm *dm, ctrl_diskm *mm, const ctrl_ss *L, double sig
     double *eye;
     int st, stable;
     if (L->ny != L->nu) return CTRL_E_DIM;
+    for (i = 0; i < n; ++i) {
+        if (ddm) ddm[i].re = ddm[i].im = 0.0;
+        if (dmm) dmm[i].re = dmm[i].im = 0.0;
+    }
     eye = ctrl_arena_doubles(ar, n * n + 1);
     if (!eye) FAIL(CTRL_E_NOMEM);
     for (i = 0; i < n * n; ++i) eye[i] = 0.0;
@@ -830,13 +899,16 @@ int ctrl_diskmargin(ctrl_diskm *dm, ctrl_diskm *mm, const ctrl_ss *L, double sig
     }
     if (dm)
         for (i = 0; i < n; ++i) {
-            st = dm_single(&dm[i], &S, i, sigma, ar);
+            st = dm_single(&dm[i], ddm ? &ddm[i] : NULL, &S, i, sigma, ar);
             if (st) FAIL(st);
         }
     if (mm) {
-        if (n == 1 && dm) *mm = dm[0];
-        else if (n == 1) st = dm_single(mm, &S, 0, sigma, ar);
-        else st = dm_multi(mm, &S, sigma, ar);
+        if (n == 1 && dm) {
+            *mm = dm[0];
+            if (dmm && ddm) dmm[0] = ddm[0];
+            else if (dmm) st = dm_single(mm, dmm, &S, 0, sigma, ar);
+        } else if (n == 1) st = dm_single(mm, dmm, &S, 0, sigma, ar);
+        else st = dm_multi(mm, dmm, &S, sigma, ar);
         if (st) FAIL(st);
     }
     ctrl_arena_release(ar, mark);
@@ -846,11 +918,19 @@ int ctrl_diskmargin(ctrl_diskm *dm, ctrl_diskm *mm, const ctrl_ss *L, double sig
 int ctrl_diskmargin_io(ctrl_diskm *mmio, const ctrl_ss *P, const ctrl_ss *C, double sigma,
                        ctrl_arena *ar)
 {
+    return ctrl_diskmargin_io_ex(mmio, NULL, P, C, sigma, ar);
+}
+
+int ctrl_diskmargin_io_ex(ctrl_diskm *mmio, ctrl_cplx *dio, const ctrl_ss *P, const ctrl_ss *C,
+                          double sigma, ctrl_arena *ar)
+{
     size_t mark = ctrl_arena_mark(ar);
     ctrl_lft lp, lc, g;
     ctrl_ss G;
+    ctrl_int i;
     int st, stable;
     if (C->ny != P->nu || C->nu != P->ny) return CTRL_E_DIM;
+    if (dio) for (i = 0; i < P->nu + P->ny; ++i) dio[i].re = dio[i].im = 0.0;
     st = as_lft(&lp, P, ar);
     if (!st) st = as_lft(&lc, C, ar);
     if (!st) st = ctrl_lft_loopio(&g, &lp, &lc, ar);
@@ -858,7 +938,8 @@ int ctrl_diskmargin_io(ctrl_diskm *mmio, const ctrl_ss *P, const ctrl_ss *C, dou
     if (!st) st = ctrl_ss_isstable(&stable, &G, ar);
     if (st) FAIL(st);
     if (!stable) dm_unstable(mmio);
-    else st = dm_multi(mmio, &G, sigma, ar);
+    else if (G.ny == 1) st = dm_single(mmio, dio, &G, 0, sigma, ar);
+    else st = dm_multi(mmio, dio, &G, sigma, ar);
     ctrl_arena_release(ar, mark);
     return st;
 }
@@ -888,6 +969,12 @@ static void allpass(double *A, double *B, double *C, double *D, int *stat, doubl
         double sg, al;
         if (th > 0.0) { sg = 1.0; al = w0 / tan(0.5 * (PI_ - th)); }
         else { sg = -1.0; al = w0 / tan(-0.5 * th); }
+        if (!(al > 1e-12 * w0 && al < HUGE_VAL)) {
+            *stat = 1;                                 /* see below */
+            *D = cos(th) >= 0.0 ? 1.0 : -1.0;
+            *A = *B = *C = 0.0;
+            return;
+        }
         /* sg*(s - al)/(s + al) = sg*(1 - 2 al/(s + al)) */
         *A = -al;
         *B = 1.0;
@@ -898,6 +985,14 @@ static void allpass(double *A, double *B, double *C, double *D, int *stat, doubl
         if (th < 0.0) { sg = 1.0; t = th; } else { sg = -1.0; t = th - PI_; }
         psi = 0.5 * (t + W);
         al = tan(psi) / (tan(psi) * cos(W) - sin(W));
+        if (!(fabs(al) < 1.0 - 1e-9)) {
+            /* a phase this close to 0 or pi at a frequency this close to
+             * 0 or Nyquist needs a pole on the circle: the sign instead */
+            *stat = 1;
+            *D = cos(th) >= 0.0 ? 1.0 : -1.0;
+            *A = *B = *C = 0.0;
+            return;
+        }
         /* sg*(1 - al z)/(z - al) = sg*(-al + (1 - al^2)/(z - al)) */
         *A = al;
         *B = 1.0;
@@ -1010,72 +1105,192 @@ static int interp_block(ctrl_ss *out, const cx *d, ctrl_int ny, ctrl_int nu, dou
     return CTRL_OK;
 }
 
-int ctrl_robstab(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const double *bound,
-                 ctrl_arena *ar)
+/* the uncertain part of g as a mu problem: tunable and analysis-point
+ * blocks folded at their current value (ctrl_lft_fold_known), the
+ * z <- w part of the folded model with the w channels scaled by the
+ * bounds */
+typedef struct {
+    ctrl_lft u;         /* folded model: the ultidyn blocks of g, in order */
+    ctrl_int *orig;     /* u.blk[k] is g->blk[orig[k]]                     */
+    ctrl_ss Gs;         /* scaled z <- w model (u.nocc > 0)                 */
+    ctrl_mublk mb;      /* one full complex block per occurrence            */
+    int stable;         /* nominal stability (tunable blocks at their value) */
+} rsys;
+
+/* bound of folded block k: bound[orig[k]] times scale[orig[k]] (NULL: 1) */
+static double rs_bound(const rsys *r, const double *bound, const double *scale, ctrl_int k)
 {
-    size_t mark;
-    ctrl_int q, b, i, j, NW = ctrl_lft_nw(g), NZ = ctrl_lft_nz(g), nu = g->nu, ny = g->ny;
-    ctrl_int *cnt, wo, ofs;
+    double bd = bound ? bound[r->orig[k]] : 1.0;
+    if (scale) bd *= scale[r->orig[k]];
+    return bd;
+}
+
+static int rs_init(rsys *r, const ctrl_lft *g, const double *bound, const double *scale,
+                   ctrl_arena *ar)
+{
+    ctrl_int q, b, i, j, k, NW, NZ, nu = g->nu, ny = g->ny, wo, *cnt;
     double *blk, *sc;
-    ctrl_ss Gs;
-    ctrl_mublk mb;
-    mupk pk;
-    cx *VD, *dall;
-    int st, stable;
-    sm->LowerBound = sm->UpperBound = 0.0;
-    sm->CriticalFrequency = NAN;
-    sm->cert = 1;
-    for (b = 0; b < g->nblk; ++b)
-        if (g->blk[b].type != CTRL_BLK_ULTIDYN) return CTRL_E_NOTIMPL;
-    mark = ctrl_arena_mark(ar);
-    cnt = ctrl_arena_ints(ar, g->nblk + 1);
-    if (!cnt) FAIL(CTRL_E_NOMEM);
-    for (b = 0; b < g->nblk; ++b) cnt[b] = 0;
-    for (q = 0; q < g->nocc; ++q)
-        if (++cnt[g->occ[q]] > 1) FAIL(CTRL_E_NOTIMPL);    /* repeated block */
-    ctrl_arena_release(ar, mark);
-    /* results that stay: the worst perturbation (zero until found) and the
-     * destabilizing block values */
-    if (wcu)
-        for (b = 0; b < g->nblk; ++b)
-            CTRL_TRY(ctrl_ss_static(&wcu[b], g->blk[b].ny, g->blk[b].nu, NULL, g->M.Ts, ar));
-    dall = ctrl_arena_cplx(ar, NW * NZ + 1);
-    if (!dall) return CTRL_E_NOMEM;
-    mark = ctrl_arena_mark(ar);
-    st = ctrl_ss_isstable(&stable, &g->M, ar);
-    if (st) FAIL(st);
-    if (!stable || g->nocc == 0) {
-        if (stable) sm->LowerBound = sm->UpperBound = HUGE_VAL;
-        ctrl_arena_release(ar, mark);
-        return CTRL_OK;
-    }
-    /* Gs: z <- w part of M, w channels scaled by the block bounds */
-    st = ctrl_ss_create_dss(&Gs, g->M.nx, NZ, NW, g->M.A, NULL, NULL, NULL, g->M.E, g->M.Ts, ar);
-    blk = ctrl_arena_doubles(ar, 2 * g->nocc);
+    CTRL_TRY(ctrl_lft_fold_known(&r->u, g, ar));
+    r->orig = ctrl_arena_ints(ar, r->u.nblk + 1);
+    cnt = ctrl_arena_ints(ar, r->u.nblk + 1);
+    if (!r->orig || !cnt) return CTRL_E_NOMEM;
+    for (b = 0, k = 0; b < g->nblk; ++b)
+        if (g->blk[b].type == CTRL_BLK_ULTIDYN) r->orig[k++] = b;
+    for (b = 0; b < r->u.nblk; ++b) cnt[b] = 0;
+    for (q = 0; q < r->u.nocc; ++q)
+        if (++cnt[r->u.occ[q]] > 1) return CTRL_E_NOTIMPL;    /* repeated block */
+    CTRL_TRY(ctrl_ss_isstable(&r->stable, &r->u.M, ar));
+    if (r->u.nocc == 0) return CTRL_OK;
+    NW = ctrl_lft_nw(&r->u);
+    NZ = ctrl_lft_nz(&r->u);
+    CTRL_TRY(ctrl_ss_create_dss(&r->Gs, r->u.M.nx, NZ, NW, r->u.M.A, NULL, NULL, NULL, r->u.M.E,
+                                r->u.M.Ts, ar));
+    blk = ctrl_arena_doubles(ar, 2 * r->u.nocc);
     sc = ctrl_arena_doubles(ar, NW + 1);
-    VD = ctrl_arena_cplx(ar, NW * NZ + 1);
-    if (st || !blk || !sc || !VD) FAIL(st ? st : CTRL_E_NOMEM);
+    if (!blk || !sc) return CTRL_E_NOMEM;
     wo = 0;
-    for (q = 0; q < g->nocc; ++q) {
-        const ctrl_block *x = &g->blk[g->occ[q]];
-        double bd = bound ? bound[g->occ[q]] : 1.0;
+    for (q = 0; q < r->u.nocc; ++q) {
+        const ctrl_block *x = &r->u.blk[r->u.occ[q]];
+        double bd = rs_bound(r, bound, scale, r->u.occ[q]);
         blk[q] = (double)x->ny;
-        blk[q + g->nocc] = (double)x->nu;
+        blk[q + r->u.nocc] = (double)x->nu;
         for (i = 0; i < x->ny; ++i) sc[wo + i] = bd;
         wo += x->ny;
     }
     for (j = 0; j < NW; ++j)
-        for (i = 0; i < g->M.nx; ++i)
-            Gs.B[i + j * g->M.nx] = sc[j] * g->M.B[i + (nu + j) * g->M.nx];
-    for (j = 0; j < g->M.nx; ++j)
+        for (i = 0; i < r->u.M.nx; ++i)
+            r->Gs.B[i + j * r->u.M.nx] = sc[j] * r->u.M.B[i + (nu + j) * r->u.M.nx];
+    for (j = 0; j < r->u.M.nx; ++j)
         for (i = 0; i < NZ; ++i)
-            Gs.C[i + j * NZ] = g->M.C[(ny + i) + j * (ny + NZ)];
+            r->Gs.C[i + j * NZ] = r->u.M.C[(ny + i) + j * (ny + NZ)];
     for (j = 0; j < NW; ++j)
         for (i = 0; i < NZ; ++i)
-            Gs.D[i + j * NZ] = sc[j] * g->M.D[(ny + i) + (nu + j) * (ny + NZ)];
-    st = ctrl_mublk_init(&mb, blk, g->nocc, ar);
-    if (!st) st = mu_peak(&pk, VD, &Gs, &mb, ar);
-    if (st) FAIL(st);
+            r->Gs.D[i + j * NZ] = sc[j] * r->u.M.D[(ny + i) + (nu + j) * (ny + NZ)];
+    return ctrl_mublk_init(&r->mb, blk, r->u.nocc, ar);
+}
+
+/* the destabilizing block values of VD (nc-by-nr of r->mb) times their
+ * bounds, by occurrence, into d */
+static void rs_blocks(cx *d, const rsys *r, const cx *VD, const double *bound,
+                      const double *scale)
+{
+    ctrl_int q, i, j, ofs = 0, NW = r->mb.nc;
+    for (q = 0; q < r->u.nocc; ++q) {
+        const ctrl_block *x = &r->u.blk[r->u.occ[q]];
+        double bd = rs_bound(r, bound, scale, r->u.occ[q]);
+        for (j = 0; j < x->nu; ++j)
+            for (i = 0; i < x->ny; ++i) {
+                cx v = VD[(r->mb.co[q] + i) + (r->mb.ro[q] + j) * NW];
+                d[ofs + i + j * x->ny].re = bd * v.re;
+                d[ofs + i + j * x->ny].im = bd * v.im;
+            }
+        ofs += x->ny * x->nu;
+    }
+}
+
+/* wcu[g block] for the blocks of r: interpolants of d (rs_blocks) at w0.
+ * Discrete: w0 beyond the Nyquist frequency is the point e^(j w0 Ts) of
+ * the unit circle, i.e. |theta| / Ts with theta = w0 Ts wrapped to
+ * (-pi, pi] (the conjugate values for theta < 0). */
+static int rs_wcu(ctrl_ss *wcu, const ctrl_lft *u, const ctrl_int *orig, const cx *d, double w0,
+                  ctrl_arena *ar)
+{
+    ctrl_int q, i, ofs = 0;
+    double Ts = u->M.Ts;
+    int cj = 0;
+    if (Ts != 0.0 && w0 != HUGE_VAL && w0 > nyq(Ts)) {
+        double T = Ts > 0.0 ? Ts : 1.0, th = fmod(w0 * T, 2.0 * PI_);
+        if (th > PI_) { th = 2.0 * PI_ - th; cj = 1; }
+        w0 = th / T;
+    }
+    for (q = 0; q < u->nocc; ++q) {
+        const ctrl_block *x = &u->blk[u->occ[q]];
+        ctrl_int n = x->ny * x->nu;
+        cx *dq = (cx *)d + ofs;
+        if (cj) {
+            dq = ctrl_arena_cplx(ar, n + 1);
+            if (!dq) return CTRL_E_NOMEM;
+            for (i = 0; i < n; ++i) { dq[i].re = d[ofs + i].re; dq[i].im = -d[ofs + i].im; }
+        }
+        CTRL_TRY(interp_block(&wcu[orig[u->occ[q]]], dq, x->ny, x->nu, w0, Ts, ar));
+        ofs += n;
+    }
+    return CTRL_OK;
+}
+
+/* wcu[b] = static zero of block b's size (no destabilizing value) */
+static int rs_zero_wcu(ctrl_ss *wcu, const ctrl_lft *g, ctrl_arena *ar)
+{
+    ctrl_int b;
+    if (!wcu) return CTRL_OK;
+    for (b = 0; b < g->nblk; ++b)
+        CTRL_TRY(ctrl_ss_static(&wcu[b], g->blk[b].ny, g->blk[b].nu, NULL, g->M.Ts, ar));
+    return CTRL_OK;
+}
+
+/* entries of the destabilizing values (sum ny*nu over the ultidyn
+ * occurrences of g) */
+static ctrl_int rs_dsize(const ctrl_lft *g)
+{
+    ctrl_int q, n = 0;
+    for (q = 0; q < g->nocc; ++q)
+        if (g->blk[g->occ[q]].type == CTRL_BLK_ULTIDYN)
+            n += g->blk[g->occ[q]].ny * g->blk[g->occ[q]].nu;
+    return n;
+}
+
+/* g with only its ultidyn occurrences (in order; the order of the folded
+ * model's occurrences) and the identity block map: for rs_wcu once the
+ * folded model is released */
+static int rs_ulist(ctrl_lft *u, ctrl_int **orig, const ctrl_lft *g, ctrl_arena *ar)
+{
+    ctrl_int b, q, n = 0;
+    *u = *g;
+    *orig = ctrl_arena_ints(ar, g->nblk + 1);
+    u->occ = ctrl_arena_ints(ar, g->nocc + 1);
+    if (!*orig || !u->occ) return CTRL_E_NOMEM;
+    for (b = 0; b < g->nblk; ++b) (*orig)[b] = b;
+    for (q = 0; q < g->nocc; ++q)
+        if (g->blk[g->occ[q]].type == CTRL_BLK_ULTIDYN) u->occ[n++] = g->occ[q];
+    u->nocc = n;
+    return CTRL_OK;
+}
+
+int ctrl_robstab_ex(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const double *bound,
+                    const double *scale, const double *band, ctrl_arena *ar)
+{
+    size_t mark;
+    rsys r;
+    mupk pk;
+    cx *VD, *dall;
+    ctrl_int *orig;
+    ctrl_lft u;
+    sm->LowerBound = sm->UpperBound = 0.0;
+    sm->CriticalFrequency = NAN;
+    sm->cert = 1;
+    if (band && !(band[0] >= 0.0 && band[1] >= band[0])) return CTRL_E_ARG;
+    /* results that stay: the worst perturbation (zero until found) and the
+     * destabilizing block values */
+    CTRL_TRY(rs_zero_wcu(wcu, g, ar));
+    CTRL_TRY(rs_ulist(&u, &orig, g, ar));
+    dall = ctrl_arena_cplx(ar, rs_dsize(g) + 1);
+    if (!dall) return CTRL_E_NOMEM;
+    mark = ctrl_arena_mark(ar);
+    {
+        int st = rs_init(&r, g, bound, scale, ar);
+        if (st) FAIL(st);
+    }
+    if (!r.stable || r.u.nocc == 0) {
+        if (r.stable) sm->LowerBound = sm->UpperBound = HUGE_VAL;
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    VD = ctrl_arena_cplx(ar, r.mb.nc * r.mb.nr + 1);
+    if (!VD) FAIL(CTRL_E_NOMEM);
+    {
+        int st = mu_peak(&pk, VD, &r.Gs, &r.mb, band, ar);
+        if (st) FAIL(st);
+    }
     if (!(pk.ub > 0.0)) {
         sm->LowerBound = sm->UpperBound = HUGE_VAL;
         ctrl_arena_release(ar, mark);
@@ -1086,28 +1301,214 @@ int ctrl_robstab(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const doubl
     sm->UpperBound = pk.lb > 0.0 ? 1.0 / pk.lb : HUGE_VAL;
     if (sm->UpperBound < sm->LowerBound) sm->UpperBound = sm->LowerBound;
     sm->CriticalFrequency = pk.w;
-    /* block q of VD: rows co[q].. (its w channels), columns ro[q].. (z),
-     * times the bound; stored by block in dall */
-    ofs = 0;
-    for (q = 0; q < g->nocc; ++q) {
-        const ctrl_block *x = &g->blk[g->occ[q]];
-        double bd = bound ? bound[g->occ[q]] : 1.0;
-        for (j = 0; j < x->nu; ++j)
-            for (i = 0; i < x->ny; ++i) {
-                cx v = VD[(mb.co[q] + i) + (mb.ro[q] + j) * NW];
-                dall[ofs + i + j * x->ny].re = bd * v.re;
-                dall[ofs + i + j * x->ny].im = bd * v.im;
-            }
-        ofs += x->ny * x->nu;
-    }
+    rs_blocks(dall, &r, VD, bound, scale);
     ctrl_arena_release(ar, mark);
-    if (wcu && pk.lb > 0.0 && pk.lb != HUGE_VAL) {
-        ofs = 0;
-        for (q = 0; q < g->nocc; ++q) {
-            const ctrl_block *x = &g->blk[g->occ[q]];
-            CTRL_TRY(interp_block(&wcu[g->occ[q]], dall + ofs, x->ny, x->nu, pk.w, g->M.Ts, ar));
-            ofs += x->ny * x->nu;
+    if (wcu && pk.lb > 0.0 && pk.lb != HUGE_VAL) return rs_wcu(wcu, &u, orig, dall, pk.w, ar);
+    return CTRL_OK;
+}
+
+int ctrl_robstab(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const double *bound,
+                 ctrl_arena *ar)
+{
+    return ctrl_robstab_ex(sm, wcu, g, bound, NULL, NULL, ar);
+}
+
+int ctrl_robstab_freq(double *lbw, double *ubw, ctrl_ss *wcu, int *stable, const ctrl_lft *g,
+                      const double *bound, const double *scale, const double *w, ctrl_int nw,
+                      ctrl_arena *ar)
+{
+    size_t mark;
+    rsys r;
+    cx *VD, *dall;
+    ctrl_int k, nd = rs_dsize(g), *orig;
+    ctrl_lft u;
+    ctrl_muwarm warm;
+    int st;
+    if (stable) *stable = 0;
+    for (k = 0; k < nw; ++k) {
+        if (!(w[k] >= 0.0)) return CTRL_E_ARG;
+        lbw[k] = ubw[k] = 0.0;
+    }
+    if (wcu)
+        for (k = 0; k < nw; ++k) CTRL_TRY(rs_zero_wcu(wcu + k * g->nblk, g, ar));
+    CTRL_TRY(rs_ulist(&u, &orig, g, ar));
+    dall = ctrl_arena_cplx(ar, nd * (nw > 0 ? nw : 1) + 1);
+    if (!dall) return CTRL_E_NOMEM;
+    mark = ctrl_arena_mark(ar);
+    st = rs_init(&r, g, bound, scale, ar);
+    if (st) FAIL(st);
+    if (stable) *stable = r.stable;
+    if (r.u.nocc == 0) {
+        for (k = 0; k < nw; ++k) lbw[k] = ubw[k] = HUGE_VAL;
+        ctrl_arena_release(ar, mark);
+        return CTRL_OK;
+    }
+    VD = ctrl_arena_cplx(ar, r.mb.nc * r.mb.nr + 1);
+    warm.a = ctrl_arena_cplx(ar, r.mb.nc + 1);
+    warm.have = 0;
+    if (!VD || !warm.a) FAIL(CTRL_E_NOMEM);
+    for (k = 0; k < nw; ++k) {
+        double ub, lb;
+        st = mu_at(&ub, &lb, VD, &r.Gs, &r.mb, w[k], 0u, &warm, ar);
+        if (st) FAIL(st);
+        lbw[k] = ub > 0.0 ? 1.0 / ub : HUGE_VAL;
+        ubw[k] = lb > 0.0 ? 1.0 / lb : HUGE_VAL;
+        if (ubw[k] < lbw[k]) ubw[k] = lbw[k];
+        if (lb > 0.0 && lb != HUGE_VAL) rs_blocks(dall + k * nd, &r, VD, bound, scale);
+        else {
+            ctrl_int i;
+            for (i = 0; i < nd; ++i) dall[k * nd + i].re = dall[k * nd + i].im = 0.0;
         }
     }
+    ctrl_arena_release(ar, mark);
+    if (wcu)
+        for (k = 0; k < nw; ++k)
+            if (ubw[k] != HUGE_VAL && ubw[k] > 0.0)
+                CTRL_TRY(rs_wcu(wcu + k * g->nblk, &u, orig, dall + k * nd, w[k], ar));
     return CTRL_OK;
+}
+
+int ctrl_robstab_grid(double **w, ctrl_int *nw, const ctrl_lft *g, const ctrl_stabmarg *sm,
+                      const double *band, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_ss v;
+    ctrl_sys x;
+    double *wg, *out, wc = sm ? sm->CriticalFrequency : NAN;
+    ctrl_int ng, n = 0, k;
+    int st;
+    *w = NULL;
+    *nw = 0;
+    st = ctrl_lft_value(&v, g, ar);
+    if (st) FAIL(st);
+    ctrl_sys_wrap_ss(&x, &v);
+    st = ctrl_sys_freqgrid(&wg, &ng, &x, band, CTRL_FG_SIGMA, ar);
+    if (st) FAIL(st);
+    out = ctrl_arena_doubles(ar, ng + 1);
+    if (!out) FAIL(CTRL_E_NOMEM);
+    for (k = 0; k < ng; ++k)
+        if (!band || (wg[k] >= band[0] && wg[k] <= band[1])) out[n++] = wg[k];
+    if (isfinite(wc) && (!band || (wc >= band[0] && wc <= band[1]))) {
+        for (k = 0; k < n && out[k] < wc; ++k) ;
+        if (!(k < n && out[k] == wc)) {
+            memmove(out + k + 1, out + k, (size_t)(n - k) * sizeof(double));
+            out[k] = wc;
+            ++n;
+        }
+    }
+    ctrl_arena_release(ar, mark);
+    *w = ctrl_arena_doubles(ar, n + 1);
+    if (!*w) return CTRL_E_NOMEM;
+    memmove(*w, out, (size_t)n * sizeof(double));
+    *nw = n;
+    return CTRL_OK;
+}
+
+int ctrl_robstab_sens(double *sens, const ctrl_lft *g, const double *bound, const double *band,
+                      const double *w, ctrl_int nw, double pct, double m0, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    double *scale, *lbw = NULL, *ubw = NULL;
+    ctrl_int b, k;
+    int st;
+    if (!(pct > 0.0)) return CTRL_E_ARG;
+    scale = ctrl_arena_doubles(ar, g->nblk + 1);
+    if (w) {
+        lbw = ctrl_arena_doubles(ar, nw + 1);
+        ubw = ctrl_arena_doubles(ar, nw + 1);
+    }
+    if (!scale || (w && (!lbw || !ubw))) FAIL(CTRL_E_NOMEM);
+    for (b = 0; b < g->nblk; ++b) scale[b] = 1.0;
+    for (b = 0; b < g->nblk; ++b) {
+        double m2;
+        sens[b] = NAN;
+        if (g->blk[b].type != CTRL_BLK_ULTIDYN) continue;
+        scale[b] = 1.0 + pct / 100.0;
+        if (w) {
+            st = ctrl_robstab_freq(lbw, ubw, NULL, NULL, g, bound, scale, w, nw, ar);
+            if (st) FAIL(st);
+            m2 = HUGE_VAL;
+            for (k = 0; k < nw; ++k) if (lbw[k] < m2) m2 = lbw[k];
+        } else {
+            ctrl_stabmarg s2;
+            st = ctrl_robstab_ex(&s2, NULL, g, bound, scale, band, ar);
+            if (st) FAIL(st);
+            m2 = s2.LowerBound;
+        }
+        scale[b] = 1.0;
+        if (m0 == HUGE_VAL) sens[b] = m2 == HUGE_VAL ? 0.0 : NAN;
+        else if (m0 > 0.0) sens[b] = 100.0 * (m0 - m2) / m0 / (pct / 100.0);
+    }
+    ctrl_arena_release(ar, mark);
+    return CTRL_OK;
+}
+
+/* ======================================================================
+ * disk-margin worst perturbation (MATLAB R2020a WorstPerturbation)
+ * ==================================================================== */
+int ctrl_diskm_wp(ctrl_ss *F, const ctrl_cplx *dl, ctrl_int n, double w0, double sigma,
+                  double Ts, ctrl_arena *ar)
+{
+    size_t mark;
+    double b = 0.5 * (1.0 + sigma);
+    ctrl_ss *f;
+    ctrl_int j, nx = 0, ox, i, k;
+    f = (ctrl_ss *)ctrl_arena_alloc(ar, (size_t)(n + 1) * sizeof(ctrl_ss));
+    if (!f) return CTRL_E_NOMEM;
+    mark = ctrl_arena_mark(ar);
+    for (j = 0; j < n; ++j) {
+        ctrl_ss d;
+        double one = 1.0, q;
+        int zero = !(dl[j].re != 0.0 || dl[j].im != 0.0) || !isfinite(w0 == HUGE_VAL ? 0.0 : w0) ||
+                   w0 != w0;
+        if (!zero) {
+            int st = interp_block(&d, &dl[j], 1, 1, w0, Ts, ar);
+            if (st) FAIL(st);
+            q = 1.0 - b * d.D[0];
+            if (fabs(q) < 1e-12) zero = 1;
+        }
+        if (zero) {
+            int st = ctrl_ss_static(&f[j], 1, 1, &one, Ts, ar);
+            if (st) FAIL(st);
+            continue;
+        }
+        /* f = 1 + d / (1 - b d) */
+        {
+            int st = ctrl_ss_alloc(&f[j], d.nx, 1, 1, Ts, ar);
+            if (st) FAIL(st);
+        }
+        for (k = 0; k < d.nx; ++k) {
+            for (i = 0; i < d.nx; ++i)
+                f[j].A[i + k * d.nx] = d.A[i + k * d.nx] + b * d.B[i] * d.C[k] / q;
+            f[j].B[k] = d.B[k] / q;
+            f[j].C[k] = d.C[k] / q;
+        }
+        f[j].D[0] = 1.0 + d.D[0] / q;
+        nx += d.nx;
+    }
+    /* F = blkdiag(f_j): the result follows the scratch (kept) */
+    {
+        int st = ctrl_ss_alloc(F, nx, n, n, Ts, ar);
+        if (st) FAIL(st);
+    }
+    ox = 0;
+    for (j = 0; j < n; ++j) {
+        ctrl_int m = f[j].nx;
+        for (k = 0; k < m; ++k) {
+            for (i = 0; i < m; ++i) F->A[(ox + i) + (ox + k) * nx] = f[j].A[i + k * m];
+            F->B[(ox + k) + j * nx] = f[j].B[k];
+            F->C[j + (ox + k) * n] = f[j].C[k];
+        }
+        F->D[j + j * n] = f[j].D[0];
+        ox += m;
+    }
+    return CTRL_OK;
+}
+
+void ctrl_diskm_gmin(ctrl_diskm *r, double sigma)
+{
+    double a = 0.5 * (1.0 - sigma), b = 0.5 * (1.0 + sigma), al = r->DiskMargin;
+    if (al == 0.0) return;
+    if (al == HUGE_VAL) r->GainMargin[0] = b > 0.0 ? -a / b : -HUGE_VAL;
+    else r->GainMargin[0] = (1.0 - a * al) / (1.0 + b * al);
 }

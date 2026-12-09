@@ -160,11 +160,36 @@ int ctrl_diskmargin(ctrl_diskm *dm, ctrl_diskm *mm, const ctrl_ss *L, double sig
  * plant inputs and outputs at once */
 int ctrl_diskmargin_io(ctrl_diskm *mmio, const ctrl_ss *P, const ctrl_ss *C, double sigma,
                        ctrl_arena *ar);
+/* the same with the destabilizing disk perturbations (complex, at the
+ * margin's Frequency; 0 when there is none): ddm[i] (optional, n) of loop
+ * i alone, dmm (optional, n) of all loops at once, dio (optional, nu + ny:
+ * plant inputs, then outputs). With S the injection-to-loop-signal map,
+ * det(I - (S - aI) diag(d)) = 0, a = (1 - sigma)/2; |d| = UpperBound. */
+int ctrl_diskmargin_ex(ctrl_diskm *dm, ctrl_diskm *mm, ctrl_cplx *ddm, ctrl_cplx *dmm,
+                       const ctrl_ss *L, double sigma, ctrl_arena *ar);
+int ctrl_diskmargin_io_ex(ctrl_diskm *mmio, ctrl_cplx *dio, const ctrl_ss *P, const ctrl_ss *C,
+                          double sigma, ctrl_arena *ar);
+/* WorstPerturbation (MATLAB R2020a): F = diag(f_1, ..., f_n) with
+ * f_j(jw0) = (1 + a d_j) / (1 - b d_j), a = (1 - sigma)/2, b = (1 +
+ * sigma)/2, realized as f_j = 1 + delta_j / (1 - b delta_j) with delta_j
+ * the first-order all-pass interpolant of d_j (|delta_j| = |d_j|, as
+ * robstab's wcu); f_j = 1 when d_j = 0. The loop with F inserted has a
+ * pole at jw0 (e^(j w0 Ts)). */
+int ctrl_diskm_wp(ctrl_ss *F, const ctrl_cplx *d, ctrl_int n, double w0, double sigma,
+                  double Ts, ctrl_arena *ar);
+/* R2020a GainMargin: gmin = (1 - a alpha) / (1 + b alpha), negative when
+ * the loop tolerates a sign change (ctrl_diskm_fill keeps R2019b's
+ * max(gmin, 0)) */
+void ctrl_diskm_gmin(ctrl_diskm *r, double sigma);
 
 /* ---- robstab (ctrl_robstab.c) ---------------------------------------------
- * Robust stability margin of an uncertain model g whose blocks are all
- * ultidyn (each occurring once; others: CTRL_E_NOTIMPL). bound[b]: the
- * Bound of block b (g->blk order; NULL = 1). The margin is the largest
+ * Robust stability margin of an uncertain model g (uss or genss). Tunable
+ * and analysis-point blocks are folded at their current value (MATLAB:
+ * "robstab uses the current value of any tunable blocks and folds them
+ * into the known part of the model"); the ultidyn blocks are the
+ * uncertainty (each occurring once; repeated: CTRL_E_NOTIMPL). bound[b]:
+ * the Bound of block b (g->blk order, entries of other blocks unused;
+ * NULL = 1). The margin is the largest
  * factor k such that the loop is stable for all ||Delta_b||_inf < k
  * bound_b: LowerBound = 1/peak mu upper bound, UpperBound = 1/mu lower
  * bound at CriticalFrequency (0, 0, NaN for an unstable nominal model;
@@ -184,6 +209,40 @@ typedef struct {
 
 int ctrl_robstab(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const double *bound,
                  ctrl_arena *ar);
+/* robstab with options. scale (NULL = 1): factors on the bounds (g->blk
+ * order; the Sensitivity option enlarges one block's uncertainty). band
+ * (NULL: every frequency): robstab(usys, {wmin, wmax}), the margin over
+ * 0 <= wmin <= w <= wmax (Inf allowed; CTRL_E_ARG otherwise), certified on
+ * that interval. wcu entries of blocks that are not ultidyn: static 0. */
+int ctrl_robstab_ex(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const double *bound,
+                    const double *scale, const double *band, ctrl_arena *ar);
+/* margins at the frequencies w[0..nw-1] (rad/TimeUnit, >= 0; robstab(usys,
+ * w) = robstab(ufrd(usys, w)) and the VaryFrequency grid): lbw[k] <=
+ * margin at w[k] <= ubw[k] (1 / the mu bounds; Inf without uncertainty).
+ * No stability test enters the bounds (MATLAB assumes a nominally stable
+ * frequency-response model); *stable (optional) reports it. wcu
+ * (optional, nw * g->nblk models, frequency k at wcu + k * g->nblk): the
+ * destabilizing perturbation at each frequency (static 0 when there is
+ * none). */
+int ctrl_robstab_freq(double *lbw, double *ubw, ctrl_ss *wcu, int *stable, const ctrl_lft *g,
+                      const double *bound, const double *scale, const double *w, ctrl_int nw,
+                      ctrl_arena *ar);
+/* the VaryFrequency grid (robOptions): MATLAB's automatic sigma grid of
+ * the nominal model (band: within [band[0], band[1]]) with the critical
+ * frequency sm->CriticalFrequency (when finite; sm may be NULL) added;
+ * ascending, from the arena. The grid points are provisional (MATLAB
+ * picks its own; it guarantees only that the critical frequency is one). */
+int ctrl_robstab_grid(double **w, ctrl_int *nw, const ctrl_lft *g, const ctrl_stabmarg *sm,
+                      const double *band, ctrl_arena *ar);
+/* the Sensitivity option: sens[b] (g->blk order; NaN for blocks that are
+ * not ultidyn) = 100 (m0 - m_b) / m0 / (pct / 100), m_b the margin with
+ * block b's bound enlarged by pct percent (robOptions SensitivityPercent,
+ * MATLAB default 25): the lower bound of ctrl_robstab_ex (band) or, with
+ * w (nw points), the smallest lower bound of ctrl_robstab_freq. m0: the
+ * margin without enlargement (Inf: 0 when m_b is Inf too; 0: NaN). The
+ * use of the lower bound is provisional (MATLAB does not document it). */
+int ctrl_robstab_sens(double *sens, const ctrl_lft *g, const double *bound, const double *band,
+                      const double *w, ctrl_int nw, double pct, double m0, ctrl_arena *ar);
 
 #ifdef __cplusplus
 }

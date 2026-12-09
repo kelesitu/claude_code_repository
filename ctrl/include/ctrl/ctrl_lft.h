@@ -78,6 +78,11 @@ int ctrl_lft_has_uncertain(const ctrl_lft *g);
 
 /* getValue / NominalValue: close all channels with the block values */
 int ctrl_lft_value(ctrl_ss *out, const ctrl_lft *g, ctrl_arena *ar);
+/* the uncertain part of g: every tunable and analysis-point block closed
+ * at its current value (MATLAB robstab and wcgain fold them into the known
+ * part); the ultidyn blocks stay, in their order. Without tunable blocks
+ * *out = *g (shared data). */
+int ctrl_lft_fold_known(ctrl_lft *out, const ctrl_lft *g, ctrl_arena *ar);
 /* setBlockValue: copy of g with block id set to value (vny-by-vnu, which
  * must be the block size: CTRL_E_DIM otherwise, MATLAB
  * Control:lftmodel:setValue2; CTRL_E_INDEX if no block has that id) */

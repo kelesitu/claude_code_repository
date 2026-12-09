@@ -11,7 +11,11 @@ function x = ctrl_unpack(s, reg)
 %   that getValue / NominalValue and the block values are those of the C
 %   result. The state order is that of M.
 
-if ~isstruct(s)
+if ~isstruct(s) || ~isfield(s, 'cls')
+    x = s;              % numeric data, plain struct results (stepinfo, allmargin)
+    return;
+end
+if numel(s) ~= 1
     x = s;
     return;
 end
@@ -45,13 +49,22 @@ switch s.cls
         % plain MATLAB struct (array) result
         x = s.val;
     case 'fields'
-        % struct result (getBlockValue(M)): field names and ctrl data
-        x = struct();
-        for i = 1:numel(s.names)
-            if nargin < 2
-                x.(s.names{i}) = ctrl_unpack(s.vals{i});
-            else
-                x.(s.names{i}) = ctrl_unpack(s.vals{i}, reg);
+        % struct result (getBlockValue(M)): field names and ctrl data; a
+        % vals cell with several rows is a struct array (one row each)
+        nr = size(s.vals, 1);
+        if nr > 1
+            x = repmat(struct(), nr, 1);
+        else
+            x = struct();
+            nr = 1;
+        end
+        for r = 1:nr
+            for i = 1:numel(s.names)
+                if nargin < 2
+                    x(r).(s.names{i}) = ctrl_unpack(s.vals{r, i});
+                else
+                    x(r).(s.names{i}) = ctrl_unpack(s.vals{r, i}, reg);
+                end
             end
         end
     otherwise

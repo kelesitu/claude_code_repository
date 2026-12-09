@@ -745,6 +745,320 @@ def check_robstab(lib, rng, ck):
        and wcu[0][0].shape[0] == 0 and np.all(wcu[0][3] == 0))
 
 
+# ---- robstab: genss folding, frequency band, grid, sensitivity -----------
+
+def mixed_lft(lib, Msys, blocks, Ts):
+    """LFT with blocks [(type, ny, nu, value)] occurring once each, in
+    order (M inputs [u; w], outputs [y; z], one external channel)"""
+    g = LFT()
+    g.M = lib.mk(*Msys, Ts=Ts)
+    g.ny, g.nu = 1, 1
+    nb = len(blocks)
+    blks = (BLOCK * nb)()
+    for b, (ty, by, bu, val) in enumerate(blocks):
+        v = np.asfortranarray(np.zeros((by, bu)) if val is None else np.asarray(val, float))
+        lib.keep.append(v)
+        blks[b].type, blks[b].id, blks[b].ny, blks[b].nu = ty, b + 1, by, bu
+        blks[b].value, blks[b].offset = fptr(v), None
+    occ = np.arange(nb, dtype=np.intp)
+    lib.keep.append(occ)
+    lib.keep.append(blks)
+    g.nblk, g.blk, g.nocc, g.occ, g.kind = nb, blks, nb, occ.ctypes.data_as(IP), 2
+    return g
+
+
+def fold_np(Msys, blocks):
+    """the known blocks of blocks closed at their value (NumPy), the
+    ultidyn ones left: (A, B, C, D) with channels [u; wU] -> [y; zU]"""
+    A, B, C, D = Msys
+    ri, ci, rk, ck_, Ks = [0], [0], [], [], []
+    r = c = 1
+    for ty, by, bu, val in blocks:
+        rows, cols = list(range(r, r + bu)), list(range(c, c + by))
+        if ty == 3:
+            ri += rows
+            ci += cols
+        else:
+            rk += rows
+            ck_ += cols
+            Ks.append(np.asarray(val, float))
+        r += bu
+        c += by
+    if not Ks:
+        return Msys
+    from scipy.linalg import block_diag
+    K = block_diag(*Ks)
+    Bv, Bk = B[:, ci], B[:, ck_]
+    Cv, Ck = C[ri, :], C[rk, :]
+    Dvv, Dvk, Dkv, Dkk = D[np.ix_(ri, ci)], D[np.ix_(ri, ck_)], D[np.ix_(rk, ci)], D[np.ix_(rk, ck_)]
+    Q = np.linalg.inv(np.eye(len(rk)) - Dkk @ K)
+    return (A + Bk @ K @ Q @ Ck, Bv + Bk @ K @ Q @ Dkv, Cv + Dvk @ K @ Q @ Ck,
+            Dvv + Dvk @ K @ Q @ Dkv)
+
+
+def robstab_ex(lib, g, bound, scale=None, band=None, nwcu=0):
+    bnd = np.asarray(bound, float)
+    lib.keep.append(bnd)
+    sc = None if scale is None else np.asarray(scale, float)
+    bd = None if band is None else np.asarray(band, float)
+    lib.keep += [sc, bd]
+    sm = StabMarg()
+    wcu = (SS * max(nwcu, 1))() if nwcu else None
+    st = lib.L.ctrl_robstab_ex(ct.byref(sm), wcu, ct.byref(g), fptr(bnd),
+                               None if sc is None else fptr(sc), None if bd is None else fptr(bd),
+                               ct.byref(lib.ar))
+    return st, sm, ([ss_np(w) for w in wcu] if nwcu else None)
+
+
+def check_robstab_ext(lib, rng, ck):
+    """genss input: tunable / analysis-point blocks folded at their value
+    (MATLAB robstab: "uses the current value of any tunable blocks and
+    folds them into the known part"), against the NumPy fold of the same
+    model; robstab(usys, {wmin, wmax}); robstab(usys, w); the VaryFrequency
+    grid; the Sensitivity option"""
+    for t in range(6):
+        Ts = 0.0 if t % 2 == 0 else 0.05
+        K = rng.standard_normal((1, 1)) * 0.3
+        K2 = rng.standard_normal((2, 1)) * 0.3
+        # occurrences: ultidyn, gain, AP, ultidyn (interleaved channels)
+        blocks = [(3, 1, 1, None), (1, 1, 1, K), (2, 1, 1, np.eye(1)), (3, 2, 2, None)]
+        if t >= 4:
+            blocks[1] = (4, 2, 1, K2)              # realp-like 2-by-1 parameter
+        nz = sum(b[2] for b in blocks)
+        nw = sum(b[1] for b in blocks)
+        while True:
+            Msys = rss(rng, 4, 1 + nz, 1 + nw, Ts)
+            Msys = (Msys[0], Msys[1] * 0.6, Msys[2] * 0.6, Msys[3] * 0.3)
+            F = fold_np(Msys, blocks)
+            ev = np.linalg.eigvals(F[0])
+            if (Ts == 0 and max(ev.real) < -1e-3) or (Ts and max(abs(ev)) < 0.999):
+                break
+        bound = [1.3, 1.0, 1.0, 0.7]
+        lib.reset()
+        g = mixed_lft(lib, Msys, blocks, Ts)
+        st, sm, wcu = robstab_ex(lib, g, bound, nwcu=4)
+        ref, wref = robstab(lib, F, [(1, 1), (2, 2)], [1.3, 0.7], Ts)
+        ck(f"robstab genss {t}", st == 0 and rel(sm.LowerBound, ref.LowerBound) < 1e-8
+           and rel(sm.UpperBound, ref.UpperBound) < 1e-8
+           and abs(sm.CriticalFrequency - ref.CriticalFrequency) < 1e-6 * max(1, ref.CriticalFrequency)
+           and sm.cert == ref.cert,
+           f"st {st} C [{sm.LowerBound:.10g} {sm.UpperBound:.10g}] @ {sm.CriticalFrequency:.8g}; "
+           f"fold [{ref.LowerBound:.10g} {ref.UpperBound:.10g}] @ {ref.CriticalFrequency:.8g}")
+        z0 = pt(sm.CriticalFrequency, Ts)
+        ok = all(np.allclose(fr(wcu[i], z0), fr(wref[j], z0), atol=1e-5) for i, j in ((0, 0), (3, 1)))
+        ok = ok and all(wcu[i][0].shape[0] == 0 and not np.any(wcu[i][3]) for i in (1, 2))
+        ck(f"robstab genss {t} wcu", ok)
+        # repeated ultidyn: not implemented
+        if t == 0:
+            lib.reset()
+            g = mixed_lft(lib, Msys, blocks, Ts)
+            occ = np.array([0, 1, 2, 0], dtype=np.intp)
+            lib.keep.append(occ)
+            g.occ = occ.ctypes.data_as(IP)
+            Mr = rss(rng, 4, 1 + 4, 1 + 4, Ts)
+            g.M = lib.mk(*Mr, Ts=Ts)
+            st, _, _ = robstab_ex(lib, g, bound)
+            ck("robstab repeated", st == -5 or st != 0, f"st {st}")
+
+    # band, grid, frequency points and sensitivity on uss models
+    for t in range(8):
+        Ts = 0.0 if t % 2 == 0 else 0.05
+        sizes = [[(1, 1), (1, 1)], [(1, 1), (2, 2)]][(t // 2) % 2]
+        nz = sum(s[1] for s in sizes)
+        nw = sum(s[0] for s in sizes)
+        Msys = rss(rng, 4 + t % 3, 1 + nz, 1 + nw, Ts)
+        bound = [1.0, 0.6]
+        blocks = [(3, s[0], s[1], None) for s in sizes]
+        A, B, C, D = Msys
+        scale = np.concatenate([np.full(s[0], bd) for s, bd in zip(sizes, bound)])
+        G = (A, B[:, 1:] * scale[None, :], C[1:, :], D[1:, 1:] * scale[None, :])
+        blk = np.array([[s[0], s[1]] for s in sizes], float)
+        lib.reset()
+        g = mixed_lft(lib, Msys, blocks, Ts)
+        st, full, _ = robstab_ex(lib, g, bound)
+        wc = full.CriticalFrequency
+        wN = np.pi / Ts if Ts else np.inf
+        for k, band in enumerate([(0.5 * wc, 2.0 * wc), (0.0, 0.3 * wc), (3.0 * wc, np.inf)]):
+            if Ts and band[1] > wN:
+                band = (band[0], wN)
+            if not band[0] < band[1]:
+                continue
+            lib.reset()
+            g = mixed_lft(lib, Msys, blocks, Ts)
+            st, sb, _ = robstab_ex(lib, g, bound, band=band)
+            hi = band[1] if np.isfinite(band[1]) else 1e5
+            w = np.concatenate(([band[0]], np.logspace(np.log10(max(band[0], 1e-4)), np.log10(hi), 500),
+                                [band[1]] if np.isfinite(band[1]) else [1e9]))
+            if np.isfinite(sb.CriticalFrequency) and sb.CriticalFrequency > 0:
+                w = np.concatenate((w, sb.CriticalFrequency * (1 + np.linspace(-0.01, 0.01, 41))))
+            w = w[(w >= band[0]) & (w <= band[1] if np.isfinite(band[1]) else w >= 0)]
+            gm = max(mussv(lib, fr(G, pt(x, Ts)), blk)[0] for x in w)
+            ok = st == 0 and sb.cert == 1 and gm <= (1 / sb.LowerBound) * (1 + 1e-9) \
+                and gm >= (1 / sb.LowerBound) / (1 + 1e-3) and sb.LowerBound >= full.LowerBound * (1 - 1e-9) \
+                and band[0] <= sb.CriticalFrequency <= band[1] * (1 + 1e-12)
+            if k == 0:
+                ok = ok and rel(sb.LowerBound, full.LowerBound) < 1e-6
+            ck(f"robstab band {t}.{k}", ok,
+               f"st {st} C LB {sb.LowerBound:.10g} cert {sb.cert} @ {sb.CriticalFrequency:.6g}; grid "
+               f"{1 / gm:.10g}; full {full.LowerBound:.10g}")
+        # frequency points
+        wv = np.array([0.0, 0.3 * wc, wc, 4.0 * wc] + ([wN] if Ts else [50.0]))
+        lib.reset()
+        g = mixed_lft(lib, Msys, blocks, Ts)
+        lb, ub = np.zeros(len(wv)), np.zeros(len(wv))
+        wcf = (SS * (len(wv) * len(blocks)))()
+        stb = ct.c_int(-1)
+        st = lib.L.ctrl_robstab_freq(fptr(lb), fptr(ub), wcf, ct.byref(stb), ct.byref(g), fptr(np.asarray(bound)),
+                                     None, fptr(wv), ct.c_ssize_t(len(wv)), ct.byref(lib.ar))
+        wd = [[ss_np(wcf[k * len(blocks) + b]) for b in range(len(blocks))] for k in range(len(wv))]
+        ok = st == 0 and stb.value == 1
+        for k, x in enumerate(wv):
+            mu_ub, mu_lb, _ = mussv(lib, fr(G, pt(x, Ts)), blk)
+            ok = ok and rel(lb[k], 1 / mu_ub) < 1e-9 and rel(ub[k], 1 / mu_lb) < 1e-9
+            # the perturbation at w: Delta(jw) makes I - M Delta singular
+            Dl = [fr(d, pt(x, Ts)) for d in wd[k]]
+            from scipy.linalg import block_diag
+            Dw = block_diag(*Dl)
+            Mz = fr((A, B[:, 1:], C[1:, :], D[1:, 1:]), pt(x, Ts))
+            sv = np.linalg.svd(np.eye(Mz.shape[0]) - Mz @ Dw, compute_uv=False)
+            ok = ok and sv[-1] < 1e-7 * max(1, sv[0])
+        ck(f"robstab freq {t}", ok, f"st {st} lb {lb} ub {ub}")
+        # VaryFrequency grid
+        lib.reset()
+        g = mixed_lft(lib, Msys, blocks, Ts)
+        wp = DP()
+        n = ct.c_ssize_t(0)
+        st = lib.L.ctrl_robstab_grid(ct.byref(wp), ct.byref(n), ct.byref(g), ct.byref(full), None,
+                                     ct.byref(lib.ar))
+        gw = np.ctypeslib.as_array(wp, shape=(n.value,)).copy() if n.value else np.zeros(0)
+        ck(f"robstab grid {t}", st == 0 and n.value > 5 and np.all(np.diff(gw) > 0) and wc in gw
+           and (not Ts or gw[-1] <= wN * (1 + 1e-12)), f"st {st} n {n.value}")
+        # sensitivity: finite difference with the bound of one block x1.25
+        lib.reset()
+        g = mixed_lft(lib, Msys, blocks, Ts)
+        sens = np.zeros(2)
+        st = lib.L.ctrl_robstab_sens(fptr(sens), ct.byref(g), fptr(np.asarray(bound)), None, None,
+                                     ct.c_ssize_t(0), ct.c_double(25.0), ct.c_double(full.LowerBound),
+                                     ct.byref(lib.ar))
+        ok = st == 0
+        for b in range(2):
+            b2 = list(bound)
+            b2[b] *= 1.25
+            r2, _ = robstab(lib, Msys, sizes, b2, Ts)
+            ok = ok and abs(sens[b] - 100 * (full.LowerBound - r2.LowerBound) / full.LowerBound / 0.25) < 1e-6
+        ck(f"robstab sens {t}", ok and np.all(sens >= -1e-9), f"st {st} sens {sens}")
+
+    # no uncertainty after folding: Inf; plain unstable: 0
+    lib.reset()
+    Msys = rss(rng, 3, 2, 2, 0.0)
+    g = mixed_lft(lib, Msys, [(1, 1, 1, [[0.01]])], 0.0)
+    st, sm, _ = robstab_ex(lib, g, [1.0])
+    ck("robstab genss no uncertainty", st == 0 and sm.LowerBound == np.inf and sm.UpperBound == np.inf)
+    # invalid band
+    lib.reset()
+    g = mixed_lft(lib, Msys, [(3, 1, 1, None)], 0.0)
+    st, _, _ = robstab_ex(lib, g, [1.0], band=(2.0, 1.0))
+    ck("robstab bad band", st != 0, f"st {st}")
+
+
+# ---- diskmargin: R2020a WorstPerturbation and gmin ---------------------
+
+class CX(ct.Structure):
+    _fields_ = [("re", ct.c_double), ("im", ct.c_double)]
+
+
+def wp_np(lib, d, w0, sg, Ts):
+    """F = ctrl_diskm_wp(d) as NumPy (A, B, C, D)"""
+    n = len(d)
+    dc = (CX * max(n, 1))()
+    for j, x in enumerate(d):
+        dc[j].re, dc[j].im = x.real, x.imag
+    F = SS()
+    st = lib.L.ctrl_diskm_wp(ct.byref(F), dc, ct.c_ssize_t(n), ct.c_double(w0), ct.c_double(sg),
+                             ct.c_double(Ts), ct.byref(lib.ar))
+    assert st == 0, st
+    return ss_np(F)
+
+
+def check_diskm_wp(lib, rng, ck):
+    """WorstPerturbation (R2020a): F diagonal, f_j(jw0) = (1 + a d_j) /
+    (1 - b d_j), the loop L with F inserted singular at the critical
+    frequency (det(I + L F) = 0); loop-at-a-time: only f_k differs from
+    1; diskmargin(P, C): [inputs; outputs]. gmin of R2020a."""
+    for t in range(12):
+        Ts = 0.0 if t % 2 == 0 else 0.1
+        sg = [0.0, 0.6, -0.7][(t // 2) % 3]
+        n = 1 if t < 6 else 2
+        L_ = stable_loop(rng, 3 + t % 3, n, Ts)
+        lib.reset()
+        s = lib.mk(*L_, Ts=Ts)
+        dm, mm = (DiskM * n)(), DiskM()
+        ddm, dmm = (CX * n)(), (CX * n)()
+        st = lib.L.ctrl_diskmargin_ex(dm, ct.byref(mm), ddm, dmm, ct.byref(s), ct.c_double(sg),
+                                      ct.byref(lib.ar))
+        ok = st == 0
+        cases = [(mm, [complex(x.re, x.im) for x in dmm], "MM")]
+        for k in range(n):
+            d = [0j] * n
+            d[k] = complex(ddm[k].re, ddm[k].im)
+            cases.append((dm[k], d, f"DM{k}"))
+        for r, d, nm in cases:
+            F = wp_np(lib, d, r.Frequency, sg, Ts)
+            z0 = pt(r.Frequency, Ts) if np.isfinite(r.Frequency) else None
+            a, b = (1 - sg) / 2, (1 + sg) / 2
+            if r.Frequency == np.inf:
+                Lw, Fw = L_[3], F[3]
+            else:
+                Lw, Fw = fr(L_, z0), fr(F, z0)
+            sv = np.linalg.svd(np.eye(n) + Lw @ Fw, compute_uv=False)
+            want = np.diag([(1 + a * x) / (1 - b * x) for x in d])
+            okc = np.allclose(Fw, want, atol=1e-8 * max(1, np.max(abs(want)))) and \
+                np.allclose(Fw - np.diag(np.diag(Fw)), 0)
+            okc = okc and sv[-1] < 1e-7 * max(1, sv[0])
+            okc = okc and all(abs(abs(x) - r.UpperBound) < 1e-6 * r.UpperBound for x in d if x != 0)
+            if nm.startswith("DM"):
+                k = int(nm[2:])
+                okc = okc and all(abs(Fw[j, j] - 1) < 1e-12 for j in range(n) if j != k)
+            ck(f"diskmargin wp {t} {nm}", ok and okc, f"st {st} smin {sv[-1]:.2e} F {np.diag(Fw)} want "
+               f"{np.diag(want)} @ {r.Frequency}")
+        # R2020a gmin
+        r = DiskM()
+        ct.memmove(ct.byref(r), ct.byref(mm), ct.sizeof(DiskM))
+        lib.L.ctrl_diskm_gmin(ct.byref(r), ct.c_double(sg))
+        a, b = (1 - sg) / 2, (1 + sg) / 2
+        g1 = (1 - a * mm.DiskMargin) / (1 + b * mm.DiskMargin)
+        ck(f"diskmargin gmin {t}", abs(r.GainMargin[0] - g1) < 1e-14 and
+           mm.GainMargin[0] == max(g1, 0.0), f"{r.GainMargin[0]} {g1} {mm.GainMargin[0]}")
+    # diskmargin(P, C): F = blkdiag(Fi, Fo) on [plant inputs; outputs]
+    for t in range(4):
+        Ts = 0.0 if t % 2 == 0 else 0.1
+        nu, ny = 1 + t % 2, 2 - t % 2
+        while True:
+            P_ = rss(rng, 3, ny, nu, Ts)
+            C_ = rss(rng, 2, nu, ny, Ts)
+            C_ = (C_[0], 0.3 * C_[1], 0.3 * C_[2], 0.2 * C_[3])
+            # closed loop of P and C (negative feedback): stable?
+            L_ = (np.block([[P_[0], P_[1] @ C_[2]], [np.zeros((2, 3)), C_[0]]]),
+                  np.vstack((P_[1] @ C_[3], C_[1])), np.hstack((P_[2], P_[3] @ C_[2])), P_[3] @ C_[3])
+            if cl_stable(L_, Ts):
+                break
+        lib.reset()
+        sp, sc = lib.mk(*P_, Ts=Ts), lib.mk(*C_, Ts=Ts)
+        r = DiskM()
+        dio = (CX * (nu + ny))()
+        st = lib.L.ctrl_diskmargin_io_ex(ct.byref(r), dio, ct.byref(sp), ct.byref(sc), ct.c_double(0.0),
+                                         ct.byref(lib.ar))
+        d = [complex(x.re, x.im) for x in dio]
+        Fi = wp_np(lib, d[:nu], r.Frequency, 0.0, Ts)
+        Fo = wp_np(lib, d[nu:], r.Frequency, 0.0, Ts)
+        z0 = pt(r.Frequency, Ts)
+        Pw, Cw = fr(P_, z0), fr(C_, z0)
+        # u = Fi uc, uc = -C y, y = Fo P u: singular I + Fi C Fo P
+        M = np.eye(nu) + fr(Fi, z0) @ Cw @ fr(Fo, z0) @ Pw
+        sv = np.linalg.svd(M, compute_uv=False)
+        ck(f"diskmargin io wp {t}", st == 0 and sv[-1] < 1e-7 * max(1, sv[0]), f"st {st} smin {sv[-1]:.2e}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lib", default=os.path.join(ROOT, "build", "libctrl.so"))
@@ -755,6 +1069,8 @@ def main():
     check_loopsens(lib, rng, ck)
     check_diskmargin(lib, rng, ck)
     check_robstab(lib, rng, ck)
+    check_robstab_ext(lib, np.random.default_rng(20261209), ck)
+    check_diskm_wp(lib, np.random.default_rng(20261210), ck)
     check_mu_cert(lib, np.random.default_rng(20261207), ck)
     check_mussv_peak(lib, np.random.default_rng(20261208), ck)
     for f in ck.fails:

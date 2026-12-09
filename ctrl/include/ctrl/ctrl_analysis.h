@@ -247,6 +247,20 @@ int ctrl_ss_allmargin(ctrl_margins *m, const ctrl_ss *s, ctrl_int loop, ctrl_are
 int ctrl_ss_step(double *y, double *x, const ctrl_ss *s, double dt, ctrl_int nt,
                  ctrl_arena *ar);
 int ctrl_ss_step_nx(ctrl_int *nx, const ctrl_ss *s, ctrl_arena *ar);
+/* Step response with a response configuration (stepDataOptions
+ * InputOffset / StepAmplitude, RespConfig and the R2026b name-value
+ * arguments Bias / Amplitude / Delay / InitialState-InitialCondition):
+ * the response of input channel j to u(t) = U for t < Td and U + dU_j e_j
+ * for t >= Td (U, dU: nu values; NULL: 0 and 1), from x(0) = x0 (nx
+ * values of the explicit model; CTRL_E_NOTIMPL when making the model
+ * explicit removed states) or, x0 NULL, from the steady state for the
+ * bias (A x + B U = 0, discrete x = A x + B U; minimum-norm least squares
+ * when singular). Continuous: exact for this piecewise-constant input
+ * (the interval that contains Td is split); discrete: the input changes
+ * at the first sample k Ts >= Td. Layout of y and x as ctrl_ss_step. */
+int ctrl_ss_step_cfg(double *y, double *x, const ctrl_ss *s, double dt, ctrl_int nt,
+                     const double *U, const double *dU, double Td, const double *x0,
+                     ctrl_arena *ar);
 
 /* MATLAB's time grid t = (0:nt-1)*dt of step(sys) (tfinal <= 0) or
  * step(sys, tfinal); *ninfo is the number of samples stepinfo(sys) uses.
@@ -255,10 +269,25 @@ int ctrl_ss_step_nx(ctrl_int *nx, const ctrl_ss *s, ctrl_arena *ar);
 int ctrl_ss_stepgrid(double *dt, ctrl_int *nt, ctrl_int *ninfo, const ctrl_ss *s,
                      double tfinal, ctrl_arena *ar);
 
-/* stepinfo characteristics of one response */
+/* stepinfo characteristics of one response. trans is the settling time
+ * of the peak-error band (ST max|y - yfinal|): MATLAB's SettlingTime
+ * before R2021b, its TransientTime from R2021b on. */
 typedef struct {
     double rise, settle, smin, smax, overshoot, undershoot, peak, tpeak;
+    double trans;
 } ctrl_stepinfo;
+
+/* definitions of the characteristics (MATLAB's, by release):
+ * CTRL_SI_PRE2021B  rise from y(0) to yfinal, SettlingTime of the band
+ *                   ST max|y - yfinal|, Peak max|y|;
+ * CTRL_SI_R2021B    rise from yinit to yfinal, SettlingTime of the band
+ *                   ST |yfinal - yinit| (NaN when yfinal = yinit and
+ *                   the response does not end there),
+ *                   TransientTime of the band ST max|y - yfinal|, Peak
+ *                   max|y - yinit|, overshoot and undershoot of
+ *                   (y - yinit)/(yfinal - yinit). yinit = 0 for models. */
+#define CTRL_SI_PRE2021B 0
+#define CTRL_SI_R2021B   1
 
 /* stepinfo(y, t, yfinal, 'SettlingTimeThreshold', st, 'RiseTimeLimits', rt)
  * for one response of ns samples; discrete != 0: staircase (no
@@ -266,12 +295,19 @@ typedef struct {
  * yfinal gives NaN and an infinite peak. */
 void ctrl_stepinfo_data(ctrl_stepinfo *si, const double *y, const double *t, ctrl_int ns,
                         double yfinal, double st, const double rt[2], int discrete);
+/* the same with yinit and the definitions of mode (CTRL_SI_*); with
+ * CTRL_SI_PRE2021B yinit is not used */
+void ctrl_stepinfo_data_v(ctrl_stepinfo *si, const double *y, const double *t, ctrl_int ns,
+                          double yfinal, double yinit, double st, const double rt[2],
+                          int discrete, int mode);
 
 /* stepinfo(sys) as MATLAB computes it: the samples of its automatic time
  * grid (ctrl_ss_stepgrid) through ctrl_stepinfo_data. si[i + ny*j] for
  * each I/O pair; unstable models give NaN and an infinite peak. */
 int ctrl_ss_stepinfo_grid(ctrl_stepinfo *si, const ctrl_ss *s, double st, const double rt[2],
                           ctrl_arena *ar);
+int ctrl_ss_stepinfo_grid_v(ctrl_stepinfo *si, const ctrl_ss *s, double st, const double rt[2],
+                            int mode, ctrl_arena *ar);
 
 /* stepinfo(sys) of the exact step response, independent of any time grid
  * (ctrl_stepinfo.c): the characteristics are those of the continuous
@@ -286,6 +322,9 @@ int ctrl_ss_stepinfo_grid(ctrl_stepinfo *si, const ctrl_ss *s, double st, const 
  * ctrl_ss_stepinfo_grid. */
 int ctrl_ss_stepinfo(ctrl_stepinfo *si, const ctrl_ss *s, double st, const double rt[2],
                      ctrl_arena *ar);
+/* the same with the definitions of mode (CTRL_SI_*) */
+int ctrl_ss_stepinfo_v(ctrl_stepinfo *si, const ctrl_ss *s, double st, const double rt[2],
+                       int mode, ctrl_arena *ar);
 
 /* prescale: scaled model *out and its scalings (powers of 2, nx each):
  * out = (diag(SL) A diag(SR), diag(SL) B, C diag(SR), D, diag(SL) E diag(SR));

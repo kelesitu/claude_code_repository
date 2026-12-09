@@ -29,6 +29,11 @@ end
 if ~ismatrix(x) || numel(size(x)) > 2
     error('ctrl:unsupported', 'model arrays are not supported');
 end
+if has_delay(x)
+    % the C data have no delays: ignoring them would give wrong results
+    error('ctrl:unsupported', ['models with time delays are not supported ' ...
+        '(approximate the delays with pade first)']);
+end
 switch class(x)
     case 'ss'
         s = struct('cls', 'ss', 'A', full(x.A), 'B', full(x.B), 'C', full(x.C), ...
@@ -50,6 +55,19 @@ switch class(x)
 end
 if ~realdata(s)
     error('ctrl:unsupported', 'models with complex data are not supported');
+end
+end
+
+function tf = has_delay(x)
+% any input, output, I/O or internal delay (hasdelay; false where it does
+% not exist)
+tf = false;
+if any(strcmp(class(x), {'ss', 'tf', 'zpk', 'genss', 'uss'}))
+    try
+        tf = logical(hasdelay(x));
+    catch
+        tf = false;
+    end
 end
 end
 
