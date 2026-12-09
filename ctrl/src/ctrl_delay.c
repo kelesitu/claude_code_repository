@@ -1,0 +1,501 @@
+/*
+ * ctrl_delay.c - models with time delays (see ctrl_delay.h)
+ */
+#include <math.h>
+#include <string.h>
+#include "ctrl/ctrl_delay.h"
+#include "ctrl/ctrl_analysis.h"
+#include "ctrl/ctrl_lapack.h"
+
+#define FAIL(code) do { ctrl_arena_release(ar, mark); return (code); } while (0)
+
+void ctrl_dsys_wrap(ctrl_dsys *d, const ctrl_sys *s)
+{
+    memset(d, 0, sizeof *d);
+    d->s = *s;
+    d->ny = ctrl_sys_ny(s);
+    d->nu = ctrl_sys_nu(s);
+}
+
+static int any_nz(const double *v, ctrl_int n)
+{
+    ctrl_int i;
+    if (!v) return 0;
+    for (i = 0; i < n; ++i)
+        if (v[i] != 0.0) return 1;
+    return 0;
+}
+
+int ctrl_dsys_has_internal(const ctrl_dsys *d)
+{
+    return d->nint > 0;
+}
+
+int ctrl_dsys_has(const ctrl_dsys *d)
+{
+    return d->nint > 0 || any_nz(d->Ti, d->nu) || any_nz(d->To, d->ny) ||
+           any_nz(d->Tio, d->ny * d->nu);
+}
+
+double ctrl_dsys_ts(const ctrl_dsys *d)
+{
+    return ctrl_sys_ts(&d->s);
+}
+
+static int bad_delay(double t, int disc)
+{
+    return !(t >= 0.0) || !isfinite(t) || (disc && t != floor(t));
+}
+
+int ctrl_dsys_check(const ctrl_dsys *d)
+{
+    ctrl_int i;
+    int disc = ctrl_dsys_ts(d) != 0.0;
+    ctrl_int sny = ctrl_sys_ny(&d->s), snu = ctrl_sys_nu(&d->s);
+    if (d->nint < 0 || sny != d->ny + d->nint || snu != d->nu + d->nint) return CTRL_E_DIM;
+    if (d->nint > 0 && (d->s.cls != CTRL_CLS_SS || d->Tio)) return CTRL_E_ARG;
+    for (i = 0; i < d->nu; ++i)
+        if (d->Ti && bad_delay(d->Ti[i], disc)) return CTRL_E_ARG;
+    for (i = 0; i < d->ny; ++i)
+        if (d->To && bad_delay(d->To[i], disc)) return CTRL_E_ARG;
+    for (i = 0; i < d->ny * d->nu; ++i)
+        if (d->Tio && bad_delay(d->Tio[i], disc)) return CTRL_E_ARG;
+    for (i = 0; i < d->nint; ++i)
+        if (bad_delay(d->tau[i], disc)) return CTRL_E_ARG;
+    return CTRL_OK;
+}
+
+void ctrl_dsys_totaldelay(double *T, const ctrl_dsys *d)
+{
+    ctrl_int i, j;
+    for (j = 0; j < d->nu; ++j)
+        for (i = 0; i < d->ny; ++i)
+            T[i + d->ny * j] = (d->To ? d->To[i] : 0.0) + (d->Ti ? d->Ti[j] : 0.0) +
+                               (d->Tio ? d->Tio[i + d->ny * j] : 0.0);
+}
+
+/* ---- evaluation ----------------------------------------------------------- */
+
+static ctrl_cplx cmul(ctrl_cplx a, ctrl_cplx b)
+{
+    ctrl_cplx r;
+    r.re = a.re * b.re - a.im * b.im;
+    r.im = a.re * b.im + a.im * b.re;
+    return r;
+}
+
+static ctrl_cplx cdiv(ctrl_cplx a, ctrl_cplx b)
+{
+    /* Smith's algorithm */
+    ctrl_cplx r;
+    if (fabs(b.re) >= fabs(b.im)) {
+        double t = b.im / b.re, den = b.re + b.im * t;
+        r.re = (a.re + a.im * t) / den;
+        r.im = (a.im - a.re * t) / den;
+    } else {
+        double t = b.re / b.im, den = b.re * t + b.im;
+        r.re = (a.re * t + a.im) / den;
+        r.im = (a.im * t - a.re) / den;
+    }
+    return r;
+}
+
+static ctrl_cplx polyval_c(const double *c, ctrl_int n, ctrl_cplx s)
+{
+    ctrl_cplx v = {0.0, 0.0};
+    ctrl_int k;
+    for (k = 0; k < n; ++k) {
+        v = cmul(v, s);
+        v.re += c[k];
+    }
+    return v;
+}
+
+/* the factor of a delay T at the point s: exp(-s T), discrete z^-T */
+static ctrl_cplx dfac(ctrl_cplx s, double T, int disc)
+{
+    ctrl_cplx r;
+    if (T == 0.0) {
+        r.re = 1.0; r.im = 0.0;
+    } else if (!disc) {
+        double m = exp(-s.re * T);
+        r.re = m * cos(s.im * T);
+        r.im = -m * sin(s.im * T);
+    } else {
+        /* z^-T = exp(-T log z) */
+        double lr = log(hypot(s.re, s.im)), th = atan2(s.im, s.re);
+        double m = exp(-T * lr);
+        r.re = m * cos(T * th);
+        r.im = -m * sin(T * th);
+    }
+    return r;
+}
+
+/* delay-free response of a tf / zpk / ss at s, ny-by-nu (column-major) */
+static int eval_sys(ctrl_cplx *H, const ctrl_sys *x, ctrl_cplx s, ctrl_arena *ar)
+{
+    ctrl_int i, j, q;
+    if (x->cls == CTRL_CLS_SS) return ctrl_ss_evalfr(H, &x->ss, s, ar);
+    if (x->cls == CTRL_CLS_TF) {
+        const ctrl_tf *g = &x->tf;
+        for (j = 0; j < g->nu; ++j)
+            for (i = 0; i < g->ny; ++i) {
+                const double *nm, *dn;
+                ctrl_int n = ctrl_tf_entry(g, i, j, &nm, &dn);
+                ctrl_cplx a = polyval_c(nm, n, s), b = polyval_c(dn, n, s);
+                if (b.re == 0.0 && b.im == 0.0) {
+                    H[i + g->ny * j].re = (a.re == 0.0 && a.im == 0.0) ? 0.0 : HUGE_VAL;
+                    H[i + g->ny * j].im = 0.0;
+                } else {
+                    H[i + g->ny * j] = cdiv(a, b);
+                }
+            }
+        return CTRL_OK;
+    }
+    {
+        const ctrl_zpk *h = &x->zpk;
+        for (j = 0; j < h->nu; ++j)
+            for (i = 0; i < h->ny; ++i) {
+                ctrl_int e = i + h->ny * j;
+                ctrl_cplx v;
+                v.re = h->k[e]; v.im = 0.0;
+                for (q = 0; q < h->nz[e]; ++q) {
+                    ctrl_cplx f;
+                    f.re = s.re - h->z[h->zoff[e] + q].re;
+                    f.im = s.im - h->z[h->zoff[e] + q].im;
+                    v = cmul(v, f);
+                }
+                for (q = 0; q < h->np[e]; ++q) {
+                    ctrl_cplx f;
+                    f.re = s.re - h->p[h->poff[e] + q].re;
+                    f.im = s.im - h->p[h->poff[e] + q].im;
+                    if (f.re == 0.0 && f.im == 0.0) {
+                        v.re = HUGE_VAL; v.im = 0.0;
+                        break;
+                    }
+                    v = cdiv(v, f);
+                }
+                H[e] = v;
+            }
+        return CTRL_OK;
+    }
+}
+
+int ctrl_dsys_evalfr(ctrl_cplx *H, const ctrl_dsys *d, ctrl_cplx s, ctrl_arena *ar)
+{
+    size_t mark = ctrl_arena_mark(ar);
+    ctrl_int ny = d->ny, nu = d->nu, n = d->nint, i, j, k;
+    int disc = ctrl_dsys_ts(d) != 0.0, st;
+    if (n == 0) {
+        st = eval_sys(H, &d->s, s, ar);
+        if (st != CTRL_OK && st != CTRL_E_SINGULAR) FAIL(st);
+    } else {
+        /* G = H11 + H12 D (I - H22 D)^-1 H21, D = diag(f(tau)) */
+        ctrl_int N = ny + n, M = nu + n;
+        ctrl_cplx *F = ctrl_arena_cplx(ar, N * M), *W = ctrl_arena_cplx(ar, n * n);
+        ctrl_cplx *R = ctrl_arena_cplx(ar, n * nu), *f = ctrl_arena_cplx(ar, n);
+        ctrl_lint *ipiv = (ctrl_lint *)ctrl_arena_alloc(ar, (size_t)n * sizeof(ctrl_lint));
+        ctrl_lint nn = (ctrl_lint)n, nr = (ctrl_lint)nu, info = 0;
+        if (!F || !W || !R || !f || !ipiv) FAIL(CTRL_E_NOMEM);
+        st = eval_sys(F, &d->s, s, ar);
+        if (st != CTRL_OK) FAIL(st);
+        for (k = 0; k < n; ++k) f[k] = dfac(s, d->tau[k], disc);
+        /* W = I - H22 D */
+        for (j = 0; j < n; ++j)
+            for (i = 0; i < n; ++i) {
+                ctrl_cplx h = cmul(F[(ny + i) + N * (nu + j)], f[j]);
+                W[i + n * j].re = (i == j ? 1.0 : 0.0) - h.re;
+                W[i + n * j].im = -h.im;
+            }
+        for (j = 0; j < nu; ++j)
+            for (i = 0; i < n; ++i) R[i + n * j] = F[(ny + i) + N * j];
+        CTRL_F77(zgetrf)(&nn, &nn, W, &nn, ipiv, &info);
+        if (info != 0) FAIL(CTRL_E_SINGULAR);
+        if (nu > 0)
+            CTRL_F77(zgetrs)("N", &nn, &nr, W, &nn, ipiv, R, &nn, &info CTRL_SL1);
+        if (info != 0) FAIL(CTRL_E_LAPACK);
+        for (j = 0; j < nu; ++j)
+            for (i = 0; i < ny; ++i) {
+                ctrl_cplx g = F[i + N * j];
+                for (k = 0; k < n; ++k) {
+                    ctrl_cplx t = cmul(cmul(F[i + N * (nu + k)], f[k]), R[k + n * j]);
+                    g.re += t.re;
+                    g.im += t.im;
+                }
+                H[i + ny * j] = g;
+            }
+    }
+    for (j = 0; j < nu; ++j)
+        for (i = 0; i < ny; ++i) {
+            double T = (d->To ? d->To[i] : 0.0) + (d->Ti ? d->Ti[j] : 0.0) +
+                       (d->Tio ? d->Tio[i + ny * j] : 0.0);
+            if (T != 0.0) H[i + ny * j] = cmul(H[i + ny * j], dfac(s, T, disc));
+        }
+    ctrl_arena_release(ar, mark);
+    return st == CTRL_E_SINGULAR ? st : CTRL_OK;
+}
+
+int ctrl_dsys_freqresp(ctrl_cplx *H, const ctrl_dsys *d, ctrl_int nw, const double *w,
+                       ctrl_arena *ar)
+{
+    ctrl_int k, blk = d->ny * d->nu;
+    double Ts = ctrl_dsys_ts(d);
+    int st, ret = CTRL_OK;
+    for (k = 0; k < nw; ++k) {
+        ctrl_cplx s;
+        if (Ts == 0.0) {
+            s.re = 0.0; s.im = w[k];
+        } else {
+            double ts = Ts > 0.0 ? Ts : 1.0;
+            s.re = cos(w[k] * ts); s.im = sin(w[k] * ts);
+        }
+        st = ctrl_dsys_evalfr(H + k * blk, d, s, ar);
+        if (st == CTRL_E_SINGULAR) ret = st;
+        else if (st != CTRL_OK) return st;
+    }
+    return ret;
+}
+
+/* ---- delays set to zero / Pade --------------------------------------------- */
+
+/* diag(f_1, ..., f_n) as an ss: f_k = P(T_k) of order N_k (T_k = 0 or
+ * N_k < 0 with T_k = 0: 1; N_k = 0: 1 as well) */
+static int pade_diag(ctrl_ss *out, ctrl_int n, const double *T, const double *N, double Ts,
+                     ctrl_arena *ar)
+{
+    ctrl_int k;
+    int st;
+    for (k = 0; k < n; ++k) {
+        ctrl_ss b, r;
+        if (T[k] == 0.0) {
+            double one = 1.0;
+            st = ctrl_ss_static(&b, 1, 1, &one, Ts, ar);
+        } else {
+            ctrl_int ord = (ctrl_int)N[k];
+            double *nm = ctrl_arena_doubles(ar, ord + 1), *dn = ctrl_arena_doubles(ar, ord + 1);
+            ctrl_tf g;
+            ctrl_int len = ord + 1;
+            if (!nm || !dn) return CTRL_E_NOMEM;
+            st = ctrl_pade(nm, dn, T[k], ord);
+            if (!st) st = ctrl_tf_create(&g, 1, 1, &len, nm, &len, dn, Ts, ar);
+            if (!st) st = ctrl_tf_to_ss(&b, &g, ar);
+        }
+        if (st) return st;
+        if (k == 0) {
+            *out = b;
+        } else {
+            st = ctrl_ss_append(&r, out, &b, ar);
+            if (st) return st;
+            *out = r;
+        }
+    }
+    return CTRL_OK;
+}
+
+int ctrl_dsys_nodelay(ctrl_sys *out, const ctrl_dsys *d, ctrl_arena *ar)
+{
+    ctrl_ss I, r;
+    ctrl_int k;
+    double *one;
+    int st;
+    if (d->nint == 0) {
+        *out = d->s;
+        return CTRL_OK;
+    }
+    one = ctrl_arena_doubles(ar, d->nint * d->nint);
+    if (!one) return CTRL_E_NOMEM;
+    memset(one, 0, (size_t)(d->nint * d->nint) * sizeof(double));
+    for (k = 0; k < d->nint; ++k) one[k + d->nint * k] = 1.0;
+    st = ctrl_ss_static(&I, d->nint, d->nint, one, d->s.ss.Ts, ar);
+    if (!st) st = ctrl_ss_lft(&r, &d->s.ss, &I, d->nint, d->nint, ar);
+    if (st) return st;
+    ctrl_sys_wrap_ss(out, &r);
+    return CTRL_OK;
+}
+
+/* polynomial product c = a * b */
+static void pmul(double *c, const double *a, ctrl_int na, const double *b, ctrl_int nb)
+{
+    ctrl_int i, j;
+    for (i = 0; i < na + nb - 1; ++i) c[i] = 0.0;
+    for (i = 0; i < na; ++i)
+        for (j = 0; j < nb; ++j) c[i + j] += a[i] * b[j];
+}
+
+static int keep_ok(const double *T, const double *N, ctrl_int n)
+{
+    ctrl_int k;
+    if (!T) return 1;
+    for (k = 0; k < n; ++k)
+        if (T[k] != 0.0 && (!N || N[k] < 0.0)) return 0;
+    return 1;
+}
+
+int ctrl_dsys_pade(ctrl_sys *out, const ctrl_dsys *d, const double *Ni, const double *No,
+                   const double *Nx, ctrl_arena *ar)
+{
+    ctrl_int ny = d->ny, nu = d->nu, i, j, q;
+    double Ts = ctrl_dsys_ts(d);
+    int st;
+    st = ctrl_dsys_check(d);
+    if (st) return st;
+    if (!ctrl_dsys_has(d)) {
+        *out = d->s;
+        return CTRL_OK;
+    }
+    if (Ts != 0.0) return CTRL_E_TS;
+    if (!keep_ok(d->Ti, Ni, nu) || !keep_ok(d->To, No, ny) ||
+        !keep_ok(d->Tio, Nx, ny * nu) || !keep_ok(d->tau, Nx, d->nint))
+        return CTRL_E_NOTIMPL;
+    if (d->s.cls == CTRL_CLS_TF) {
+        const ctrl_tf *g = &d->s.tf;
+        ctrl_int ne = ny * nu, tot = 0, e;
+        ctrl_int *len = ctrl_arena_ints(ar, ne + 1);
+        double *nc, *dc;
+        /* lengths: entry length + sum of orders of its nonzero delays */
+        if (!len) return CTRL_E_NOMEM;
+        for (j = 0; j < nu; ++j)
+            for (i = 0; i < ny; ++i) {
+                const double *nm, *dn;
+                e = i + ny * j;
+                len[e] = ctrl_tf_entry(g, i, j, &nm, &dn);
+                if (d->To && d->To[i] != 0.0) len[e] += (ctrl_int)No[i];
+                if (d->Tio && d->Tio[e] != 0.0) len[e] += (ctrl_int)Nx[e];
+                if (d->Ti && d->Ti[j] != 0.0) len[e] += (ctrl_int)Ni[j];
+                tot += len[e];
+            }
+        nc = ctrl_arena_doubles(ar, tot + 1);
+        dc = ctrl_arena_doubles(ar, tot + 1);
+        if (!nc || !dc) return CTRL_E_NOMEM;
+        tot = 0;
+        for (j = 0; j < nu; ++j)
+            for (i = 0; i < ny; ++i) {
+                const double *nm, *dn;
+                double T3[3], N3[3];
+                ctrl_int L = ctrl_tf_entry(g, i, j, &nm, &dn);
+                e = i + ny * j;
+                memcpy(nc + tot, nm, (size_t)L * sizeof(double));
+                memcpy(dc + tot, dn, (size_t)L * sizeof(double));
+                T3[0] = d->To ? d->To[i] : 0.0;   N3[0] = No ? No[i] : 0.0;
+                T3[1] = d->Tio ? d->Tio[e] : 0.0; N3[1] = Nx ? Nx[e] : 0.0;
+                T3[2] = d->Ti ? d->Ti[j] : 0.0;   N3[2] = Ni ? Ni[j] : 0.0;
+                for (q = 0; q < 3; ++q) {
+                    ctrl_int o = (ctrl_int)N3[q];
+                    double *pn, *pd, *tn, *td;
+                    size_t mk;
+                    if (T3[q] == 0.0) continue;
+                    mk = ctrl_arena_mark(ar);
+                    pn = ctrl_arena_doubles(ar, o + 1);
+                    pd = ctrl_arena_doubles(ar, o + 1);
+                    tn = ctrl_arena_doubles(ar, L + o);
+                    td = ctrl_arena_doubles(ar, L + o);
+                    if (!pn || !pd || !tn || !td) return CTRL_E_NOMEM;
+                    st = ctrl_pade(pn, pd, T3[q], o);
+                    if (st) return st;
+                    pmul(tn, nc + tot, L, pn, o + 1);
+                    pmul(td, dc + tot, L, pd, o + 1);
+                    L += o;
+                    memcpy(nc + tot, tn, (size_t)L * sizeof(double));
+                    memcpy(dc + tot, td, (size_t)L * sizeof(double));
+                    ctrl_arena_release(ar, mk);
+                }
+                tot += L;
+            }
+        {
+            ctrl_tf r;
+            st = ctrl_tf_create(&r, ny, nu, len, nc, len, dc, Ts, ar);
+            if (st) return st;
+            ctrl_sys_wrap_tf(out, &r);
+        }
+        return CTRL_OK;
+    }
+    if (d->s.cls == CTRL_CLS_ZPK) {
+        const ctrl_zpk *h = &d->s.zpk;
+        ctrl_int ne = ny * nu, e, totz = 0, totp = 0;
+        ctrl_int *nz = ctrl_arena_ints(ar, ne + 1), *np = ctrl_arena_ints(ar, ne + 1);
+        double *k = ctrl_arena_doubles(ar, ne + 1);
+        ctrl_cplx *z, *p;
+        if (!nz || !np || !k) return CTRL_E_NOMEM;
+        for (e = 0; e < ne; ++e) {
+            ctrl_int add = 0;
+            i = e % ny; j = e / ny;
+            if (d->To && d->To[i] != 0.0) add += (ctrl_int)No[i];
+            if (d->Tio && d->Tio[e] != 0.0) add += (ctrl_int)Nx[e];
+            if (d->Ti && d->Ti[j] != 0.0) add += (ctrl_int)Ni[j];
+            nz[e] = h->nz[e] + add;
+            np[e] = h->np[e] + add;
+            totz += nz[e];
+            totp += np[e];
+        }
+        z = ctrl_arena_cplx(ar, totz + 1);
+        p = ctrl_arena_cplx(ar, totp + 1);
+        if (!z || !p) return CTRL_E_NOMEM;
+        totz = totp = 0;
+        for (e = 0; e < ne; ++e) {
+            double T3[3], N3[3];
+            ctrl_int cz = h->nz[e], cp = h->np[e];
+            i = e % ny; j = e / ny;
+            memcpy(z + totz, h->z + h->zoff[e], (size_t)cz * sizeof(ctrl_cplx));
+            memcpy(p + totp, h->p + h->poff[e], (size_t)cp * sizeof(ctrl_cplx));
+            k[e] = h->k[e];
+            T3[0] = d->To ? d->To[i] : 0.0;   N3[0] = No ? No[i] : 0.0;
+            T3[1] = d->Tio ? d->Tio[e] : 0.0; N3[1] = Nx ? Nx[e] : 0.0;
+            T3[2] = d->Ti ? d->Ti[j] : 0.0;   N3[2] = Ni ? Ni[j] : 0.0;
+            for (q = 0; q < 3; ++q) {
+                ctrl_int o = (ctrl_int)N3[q], nr;
+                double *pn, *pd;
+                size_t mk;
+                if (T3[q] == 0.0) continue;
+                mk = ctrl_arena_mark(ar);
+                pn = ctrl_arena_doubles(ar, o + 1);
+                pd = ctrl_arena_doubles(ar, o + 1);
+                if (!pn || !pd) return CTRL_E_NOMEM;
+                st = ctrl_pade(pn, pd, T3[q], o);
+                if (!st) st = ctrl_roots(pn, o + 1, z + totz + cz, &nr, ar);
+                if (!st) {
+                    cz += nr;
+                    st = ctrl_roots(pd, o + 1, p + totp + cp, &nr, ar);
+                    cp += nr;
+                }
+                if (st) return st;
+                k[e] *= pn[0] / pd[0];
+                ctrl_arena_release(ar, mk);
+            }
+            nz[e] = cz;
+            np[e] = cp;
+            totz += cz;
+            totp += cp;
+        }
+        {
+            ctrl_zpk r;
+            st = ctrl_zpk_create(&r, ny, nu, nz, z, np, p, k, Ts, ar);
+            if (st) return st;
+            ctrl_sys_wrap_zpk(out, &r);
+        }
+        return CTRL_OK;
+    }
+    {
+        /* ss: diag(P(To)) * lft(H, diag(P(tau))) * diag(P(Ti)) */
+        ctrl_ss G = d->s.ss, P, r;
+        if (d->nint > 0) {
+            st = pade_diag(&P, d->nint, d->tau, Nx, Ts, ar);
+            if (!st) st = ctrl_ss_lft(&r, &G, &P, d->nint, d->nint, ar);
+            if (st) return st;
+            G = r;
+        }
+        if (any_nz(d->Ti, nu)) {
+            st = pade_diag(&P, nu, d->Ti, Ni, Ts, ar);
+            if (!st) st = ctrl_ss_mtimes(&r, &G, &P, ar);
+            if (st) return st;
+            G = r;
+        }
+        if (any_nz(d->To, ny)) {
+            st = pade_diag(&P, ny, d->To, No, Ts, ar);
+            if (!st) st = ctrl_ss_mtimes(&r, &P, &G, ar);
+            if (st) return st;
+            G = r;
+        }
+        ctrl_sys_wrap_ss(out, &G);
+        return CTRL_OK;
+    }
+}

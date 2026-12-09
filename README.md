@@ -115,6 +115,7 @@ python3 tests/py/test_analysis.py
 
 ```bash
 python3 tests/py/test_robust.py
+python3 tests/py/test_delay.py
 ```
 
 Gerekenler: gcc, cmake, ILP64 OpenBLAS (`libopenblas64`), Python 3 + numpy + scipy.

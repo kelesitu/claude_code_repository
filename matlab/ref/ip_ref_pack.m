@@ -107,6 +107,9 @@ if isa(x, 'tf') || isa(x, 'zpk')
     s = tryset(s, 'IODelay', @() x.IODelay);
 elseif isa(x, 'ss')
     s = tryset(s, 'InternalDelay', @() x.InternalDelay);
+    if ~isarg
+        s = tryset(s, 'DelayModel', @() delaymodel(x));
+    end
 end
 if depth == 0
     s = tryset(s, 'length', @() length(x));
@@ -242,4 +245,16 @@ catch err
     s.(field) = [];
     s.notes{end+1} = sprintf('%s: %s', field, err.message);
 end
+end
+
+function d = delaymodel(x)
+% getDelayModel of an ss with internal delays: H = [A B1 B2; C1 D11 D12;
+% C2 D21 D22] and tau (empty struct when there are none)
+d = struct();
+if isempty(x.InternalDelay)
+    return;
+end
+[A, B1, B2, C1, C2, D11, D12, D21, D22, E, tau] = getDelayModel(x);
+d = struct('A', A, 'B1', B1, 'B2', B2, 'C1', C1, 'C2', C2, 'D11', D11, ...
+    'D12', D12, 'D21', D21, 'D22', D22, 'E', E, 'tau', tau);
 end
