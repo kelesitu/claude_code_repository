@@ -1029,6 +1029,15 @@ switch op
                 x0 = repmat(x0, size(sys.A, 1), 1);
             end
         end
+        if has_dly(sys)
+            if ~(all(U == 0) && all(dU == 1) && Td == 0 && isempty(x0))
+                error('ctrl:unsupported', ['step: Bias, Amplitude, Delay and InitialState ' ...
+                    'are not supported for models with time delays']);
+            end
+            [p, reg] = ctrl_pack(sys, reg, true);
+            [Rs, info] = dstep_eval(p, mode, nout, info);
+            return;
+        end
         [p, reg] = ctrl_pack(sys, reg);
         if islftlike(sys)
             p = ctrl_mex('getValue', p);
@@ -2187,6 +2196,10 @@ else
     if ~ctrl_ismodel(pos{1})
         error('ctrl:unsupported', 'stepinfo: models of class %s are not supported', class(pos{1}));
     end
+    if has_dly(pos{1})
+        S = dstepinfo(pos{1}, reg, mop, st, rt, mode);
+        return;
+    end
     % genss: current value of the tunable blocks; uss: nominal value
     [p, ~] = ctrl_pack(pos{1}, reg);
     if islftlike(pos{1})
@@ -2860,4 +2873,99 @@ g = 1 + reshape(ctrl_mex('dfreqresp', q, w), 1, []);
 D1 = sum(angle(g(2:end) ./ g(1:end-1)));
 Z = P - (2 * D1 - m * pi) / (2 * pi);
 st = double(abs(Z) < 0.25);
+end
+
+function [Rs, info] = dstep_eval(p, mode, nout, info)
+% step of a model with time delays. Discrete: the delays are absorbed
+% (exact; the states returned are those of the model without the added
+% delay states). Continuous: the time grid of the zero-delay model (the
+% automatic horizon extended by the largest delay: provisional), the
+% response by ctrl_dsys_step (input/output delays exact, internal delays
+% by an exponential integrator with Hermite history, error ~1e-10)
+if p.Ts ~= 0
+    q = ctrl_mex('dabsorb', p);
+    c = ctrl_mex('step', q, mode, 0);
+    Rs = c{1};
+    x = [];
+    if nout >= 3
+        % states of H: the internal delays absorbed after its states, the
+        % input delays as a shift of each input's response
+        q1 = ctrl_mex('nodelay', ctrl_mex('dabsorb', p, 1));
+        c1 = ctrl_mex('step', q1, c{2}(end), 1);
+        nx = size(p.A, 1);
+        x = c1{3}(1:numel(c{2}), 1:nx, :);
+        if isfield(p, 'delay') && ~isempty(p.delay.Ti)
+            for j = 1:size(x, 3)
+                k = round(p.delay.Ti(j));
+                x(:, :, j) = [zeros(min(k, size(x, 1)), nx); x(1:end-k, :, j)];
+            end
+        end
+    end
+    info.out = {c{2}, x};
+    return;
+end
+q = ctrl_mex('dconvert', p, 'ss');
+p0 = ctrl_mex('nodelay', q);
+if numel(mode) > 1 && dint(q) && all(isfinite(mode)) && isreal(mode) && ...
+        mode(1) >= 0 && all(diff(mode) > 0)
+    % internal delays: MATLAB's own time vectors are not evenly spaced
+    % (extra samples at the delay breakpoints); any increasing t is taken
+    t = mode(:);
+else
+    c = ctrl_mex('step', p0, mode, 0);
+    t = c{2}(:);
+end
+if isempty(mode) && numel(t) > 1
+    d = q.delay;
+    T = max([d.Ti(:); 0]) + max([d.To(:); 0]) + sum(d.tau(:));
+    dt = t(2) - t(1);
+    t = (0:numel(t) - 1 + ceil(T / dt - 1e-9))' * dt;
+end
+r = ctrl_mex('dstep', q, t, double(nout >= 3));
+Rs = r{1};
+info.out = {t, r{2}};
+end
+
+function S = dstepinfo(sys, reg, mop, st, rt, mode)
+% stepinfo(sys) with time delays. Discrete: delays absorbed. Continuous
+% with input/output delays only: the characteristics of the zero-delay
+% model, the times after the step (SettlingTime, TransientTime, PeakTime)
+% moved by the entry's total delay (exact). Internal delays: from the
+% response (ctrl_dsys_step) on a grid of 20000 samples over the horizon
+% (accurate to the grid spacing)
+[p, ~] = ctrl_pack(sys, reg, true);
+if p.Ts ~= 0
+    S = ctrl_mex(mop, ctrl_mex('dabsorb', p), st, rt, mode);
+    return;
+end
+q = ctrl_mex('dconvert', p, 'ss');
+if ~dint(q)
+    T = ctrl_mex('totaldelay', p);
+    S = ctrl_mex(mop, ctrl_mex('nodelay', p), st, rt, mode);
+    f = intersect({'SettlingTime', 'TransientTime', 'PeakTime'}, fieldnames(S));
+    for k = 1:numel(S)
+        for i = 1:numel(f)
+            S(k).(f{i}) = S(k).(f{i}) + T(k);
+        end
+    end
+    return;
+end
+[~, info] = dstep_eval(p, [], 2, struct('out', {{}}));
+T = info.out{1}(end);
+yf = reshape(ctrl_mex('dcgain', ctrl_mex('nodelay', q)), 1, []);
+for it = 1:8
+    % the horizon doubled until the last fifth of every response stays
+    % within a tenth of the settling band
+    t = linspace(0, T, 20001)';
+    r = ctrl_mex('dstep', q, t, 0);
+    Y = r{1};
+    [ns, ny, nu] = size(Y);
+    E = abs(reshape(Y(ceil(0.8 * ns):end, :), [], ny * nu) - yf);
+    if all(isfinite(yf)) && all(max(E, [], 1) <= 0.1 * st * max(abs(yf), eps))
+        break;
+    end
+    T = 2 * T;
+end
+S = ctrl_mex('stepinfo_data', reshape(Y, ns, []), t, yf, st, rt, 0, zeros(1, ny * nu), mode);
+S = reshape(S, ny, nu);
 end

@@ -51,6 +51,15 @@ int ctrl_dsys_evalfr(ctrl_cplx *H, const ctrl_dsys *d, ctrl_cplx s, ctrl_arena *
 int ctrl_dsys_freqresp(ctrl_cplx *H, const ctrl_dsys *d, ctrl_int nw, const double *w,
                        ctrl_arena *ar);
 
+/* step response of a continuous ss model with delays (ctrl_dstep.c) at
+ * the times t[0..nt-1] (any order, >= 0): unit step on each input at
+ * t = 0, zero initial conditions; y[k + nt (i + ny j)], x (NULL: not
+ * wanted) [k + nt (i + nx j)] the states of H. Internal delays by an
+ * exponential integrator with Hermite history (error O((h |lambda|)^4),
+ * h <= tau_min / 16); right limits at jumps. */
+int ctrl_dsys_step(double *y, double *x, const ctrl_dsys *d, const double *t, ctrl_int nt,
+                   ctrl_arena *ar);
+
 /* the delay-free model with every delay set to zero (exp(-s T) -> 1):
  * for ss lft(H, I) */
 int ctrl_dsys_nodelay(ctrl_sys *out, const ctrl_dsys *d, ctrl_arena *ar);

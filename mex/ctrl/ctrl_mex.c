@@ -1648,9 +1648,35 @@ static int run_delay(const char *op, int nargs, const mxArray **args, mxArray **
     ctrl_dsys d;
     ctrl_int i;
     if (strcmp(op, "dfreqresp") && strcmp(op, "devalfr") && strcmp(op, "dpade") &&
-        strcmp(op, "totaldelay") && strcmp(op, "hasdelay") && strcmp(op, "nodelay"))
+        strcmp(op, "totaldelay") && strcmp(op, "hasdelay") && strcmp(op, "nodelay") &&
+        strcmp(op, "dstep"))
         return -1000;
     TRY(read_dsys(args[0], &d, ar));
+    if (!strcmp(op, "dstep")) {
+        /* dstep(ss, t, wantx) -> {y nt-by-ny-by-nu, x nt-by-nx-by-nu} */
+        ctrl_int nt, nx;
+        int wantx = nargs >= 3 && scalar(args[2]) != 0.0;
+        mwSize dims[3];
+        mxArray *c, *Y, *X;
+        if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "dstep: usage dstep(sys, t[, wantx])");
+        if (d.s.cls != CTRL_CLS_SS) mexErrMsgIdAndTxt("ctrl:arg", "dstep: ss model expected");
+        nt = (ctrl_int)mxGetNumberOfElements(args[1]);
+        nx = d.s.ss.nx;
+        dims[0] = (mwSize)nt; dims[1] = (mwSize)d.ny; dims[2] = (mwSize)d.nu;
+        Y = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxREAL);
+        dims[1] = (mwSize)(wantx ? nx : 0);
+        X = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxREAL);
+        if (nt > 0 && d.ny * d.nu > 0) {
+            int st = ctrl_dsys_step(mxGetDoubles(Y), wantx ? mxGetDoubles(X) : NULL, &d,
+                                    dvals(args[1], "time vector"), nt, ar);
+            if (st) { mxDestroyArray(Y); mxDestroyArray(X); return st; }
+        }
+        c = mxCreateCellMatrix(1, 2);
+        mxSetCell(c, 0, Y);
+        mxSetCell(c, 1, X);
+        *res = c;
+        return CTRL_OK;
+    }
     if (!strcmp(op, "dfreqresp") || !strcmp(op, "devalfr")) {
         ctrl_int nw;
         mwSize dims[3];

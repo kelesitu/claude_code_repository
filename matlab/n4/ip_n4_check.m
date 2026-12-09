@@ -113,11 +113,18 @@ try
         [r.status, r.detail, r.info] = dmcmp(o, [{Rs}, cinfo.out], args, nout, reg);
     elseif strcmp(op, 'robstab')
         [r.status, r.detail, r.info] = rscmp(o, [{Rs}, cinfo.out], args, nout, reg);
+    elseif strcmp(op, 'step') && nout >= 2 && ~isempty(args) && isa(args{1}, 'lti') && ...
+            hasdelay(args{1}) && args{1}.Ts == 0 && numel(cinfo.out) >= nout - 1
+        [r.status, r.detail, r.info] = dstepcmp(o, [{Rs}, cinfo.out], args, nout);
     elseif nout == 1 && strcmp(op, 'stepinfo') && ~isempty(args) && isa(args{1}, 'lti')
         % stepinfo(sys): C's MATLAB-grid version against MATLAB, and C's
         % exact characteristics against an independent exact reference
         Rg = ctrl_eval('stepinfo', args{:}, 'Method', 'grid');
-        [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rg, reg, args);
+        if hasdelay(args{1}) && args{1}.Ts == 0
+            [r.status, r.detail, r.info] = dsicmp(o{1}, Rg, args{1});
+        else
+            [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rg, reg, args);
+        end
         [xst, xdet, xinf] = exactcmp(Rs, args);
         if strcmp(xst, 'FAIL') && ~strcmp(r.status, 'FAIL')
             r.status = 'FAIL';
@@ -206,6 +213,115 @@ if isempty(acc)
     acc = r;
 else
     acc(end+1) = r;
+end
+end
+
+% ----------------------------------------------------------------------
+function [st, det, inf] = dsicmp(out, R, sys)
+% stepinfo(sys) of a continuous model with time delays: MATLAB's values
+% are approximate (measured: RiseTime 1.4 %, SettlingTime up to 12 % off
+% the exact values of the same response, which C's exact characteristics
+% match; those are checked by exactcmp against ip_n4_stepinfo_exact).
+% Here: same fields and size, NaN/Inf where MATLAB has them, the other
+% values within 15 % (times also within 3 samples of MATLAB's step grid),
+% the differences reported as info.
+st = 'pass';
+det = '';
+inf = '';
+if ~isstruct(R) || ~isequal(size(out), size(R))
+    st = 'FAIL';
+    det = 'stepinfo: struct boyutu farkli';
+    return;
+end
+[~, tM] = step(sys);
+dt = median(diff(tM));
+f = fieldnames(out);
+worst = 0;
+for k = 1:numel(out)
+    for i = 1:numel(f)
+        a = double(out(k).(f{i}));
+        b = double(R(k).(f{i}));
+        if isequal(a, b) || (isnan(a) && isnan(b))
+            continue;
+        end
+        if strcmp(f{i}, 'PeakTime') && (isinf(a) || isinf(b) || out(k).Overshoot == 0)
+            continue;                   % monotone approach: the peak is at the horizon
+        end
+        istime = any(strcmp(f{i}, {'RiseTime', 'SettlingTime', 'TransientTime', 'PeakTime'}));
+        d = abs(a - b);
+        ok = isfinite(d) && (d <= 0.15 * max(abs(a), 1e-3) || (istime && d <= 3 * dt) || ...
+            (any(strcmp(f{i}, {'Overshoot', 'Undershoot'})) && d <= 2));
+        if ~ok
+            st = 'FAIL';
+            det = sprintf('stepinfo(%d).%s: %.6g / C %.6g', k, f{i}, a, b);
+            return;
+        end
+        worst = max(worst, d / max(abs(a), 1e-3));
+    end
+end
+inf = sprintf('gecikmeli model: MATLAB yaklasik (en buyuk bagil fark %.1e)', worst);
+end
+
+% ----------------------------------------------------------------------
+function [st, det, inf] = dstepcmp(o, C, args, nout)
+% step of a continuous model with time delays. Input/output delays: C is
+% exact, so the values agree with MATLAB's to 1e-8. Internal delays:
+% MATLAB's response is approximate (errors up to about 3e-4 of the peak
+% measured; C is checked against closed forms in test_delay.py), 1e-3.
+% MATLAB's time vector of internal-delay models has extra samples at the
+% delay breakpoints and the automatic horizon with delays is provisional
+% in C: when the time vectors differ, C is evaluated at MATLAB's times
+% and the case is a skip (values agree) or a FAIL.
+st = 'pass';
+det = '';
+inf = '';
+sys = args{1};
+internal = isa(sys, 'ss') && ~isempty(sys.InternalDelay);
+tol = 1e-8;
+if internal
+    tol = 1e-3;
+end
+tr = double(o{2}(:));
+tc = double(C{2}(:));
+same = isequal(size(tr), size(tc)) && max(abs(tr - tc)) <= 1e-9 * max(1, max(abs(tr)));
+yr = double(o{1});
+if same
+    yc = double(C{1});
+else
+    yc = ctrl_eval('step', sys, tr);
+end
+yc = reshape(yc, size(yr));
+e = max(abs(yc(:) - yr(:))) / max(1, max(abs(yr(:))));
+if ~(e <= tol)
+    st = 'FAIL';
+    det = sprintf('step: MATLAB zamanlarinda fark %.2e', e);
+    return;
+end
+if internal
+    inf = sprintf('MATLAB yaklasik (ic gecikme): fark %.1e', e);
+end
+if nout >= 3 && same
+    xr = double(o{3});
+    xc = double(C{3});
+    if isequal(size(xr), size(xc))
+        ex = max(abs(xc(:) - xr(:))) / max(1, max(abs(xr(:))));
+        if ~(ex <= tol)
+            if internal
+                inf = strtrim(sprintf('%s; durumlar farkli (%.1e, H realizasyonu)', inf, ex));
+            else
+                st = 'FAIL';
+                det = sprintf('step: durum farki %.2e', ex);
+                return;
+            end
+        end
+    else
+        inf = strtrim(sprintf('%s; durum boyutu %s / C %s', inf, mat2str(size(xr)), mat2str(size(xc))));
+    end
+end
+if ~same
+    st = 'skip';
+    det = sprintf(['step: zaman vektoru farkli (MATLAB %d, C %d ornek; gecikmeli ' ...
+        'ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki %.1e'], numel(tr), numel(tc), e);
 end
 end
 

@@ -369,6 +369,104 @@ def main():
             want[:, :, k] = np.diag([1.0, fo]) @ G @ np.diag([fi, 1.0])
         n += check(f"ss partial pade {trial}", Hp, want, 1e-10, fails)
 
+    # ---- step responses (ctrl_dstep.c) against closed forms
+    from scipy.linalg import expm as _expm
+
+    def dstep(d, t, wantx=False, nx=0):
+        t = np.asarray(t, float)
+        y = np.zeros(len(t) * d.ny * d.nu)
+        x = np.zeros(max(1, len(t) * nx * d.nu))
+        st = L.ctrl_dsys_step(y.ctypes.data_as(DP), x.ctypes.data_as(DP) if wantx else None,
+                              ct.byref(d), lib.ptr(t), ct.c_ssize_t(len(t)), ct.byref(lib.ar))
+        assert st == 0, st
+        return (y.reshape((len(t), d.ny, d.nu), order="F"),
+                x[:len(t) * nx * d.nu].reshape((len(t), nx, d.nu), order="F"))
+
+    def lti_step(A, B, C, D, t):
+        """step response of a delay-free SISO model at t >= 0 (expm)"""
+        A, B, C = np.atleast_2d(A), np.reshape(B, (-1, 1)), np.atleast_2d(C)
+        nn = A.shape[0]
+        out = []
+        for ti in t:
+            if ti < 0:
+                out.append(0.0); continue
+            M = np.zeros((nn + 1, nn + 1)); M[:nn, :nn] = A; M[:nn, nn:] = B
+            xs = (_expm(M * ti) @ np.r_[np.zeros(nn), 1.0])[:nn]
+            out.append(float((C @ xs).ravel()[0]) + D)
+        return np.array(out)
+
+    # (1) feedback(G1 e^{-0.3 s}, 1): exact by the method of steps
+    Ag = np.array([[-3.0, -2.0], [1.0, 0.0]]); Bg = np.array([[2.0], [0.0]]); Cg = np.array([[0.0, 1.0]])
+    tau = 0.3
+
+    def fb_exact(t):
+        if t < tau:
+            return 0.0, np.zeros(2)
+        K = int(np.floor(t / tau + 1e-12)); s_ = t - K * tau
+        ends = []
+
+        def prop(Kc, ss_):
+            N = 2 * Kc + 1; M = np.zeros((N, N))
+            for jj in range(Kc):
+                r = 2 * jj; M[r:r + 2, r:r + 2] = Ag; M[r:r + 2, N - 1:N] = Bg
+                if jj < Kc - 1:
+                    M[r:r + 2, r + 2:r + 4] = -Bg @ Cg
+            X0 = np.zeros(N); X0[-1] = 1
+            for jj in range(Kc):
+                idx = Kc - jj - 1
+                X0[2 * jj:2 * jj + 2] = ends[idx - 1] if idx >= 1 else 0
+            return _expm(M * ss_) @ X0
+        for k in range(1, K):
+            ends.append(prop(k, tau)[0:2])
+        X = prop(K, s_)
+        return float((Cg @ X[0:2])[0]), X[0:2]
+    Hb = lib.ss(Ag, np.c_[np.zeros((2, 1)), Bg], np.r_[Cg, -Cg], [[0.0, 0.0], [1.0, 0.0]])
+    d1 = lib.dsys(Hb, 1, 1, None, None, None, [tau])
+    tq = np.r_[0.0, 0.1, 0.29, 0.3, 0.3001, np.linspace(0.31, 3.0, 97), 1.2345, 2.9999]
+    y1, x1 = dstep(d1, tq, True, 2)
+    ref = np.array([fb_exact(t_)[0] for t_ in tq]); xref = np.array([fb_exact(t_)[1] for t_ in tq])
+    n += check("dstep feedback internal delay", y1[:, 0, 0], ref, 1e-9, fails)
+    n += check("dstep feedback states", x1[:, :, 0], xref, 1e-9, fails)
+
+    # (2) jumps through D21 / D22: z = u + 0.5 w, y = x, x' = -x + w, w(t) = z(t - tau)
+    tau2 = 0.25
+    H2 = lib.ss([[-1.0]], [[0.0, 1.0]], [[1.0], [0.0]], [[0.0, 0.0], [1.0, 0.5]])
+    d2 = lib.dsys(H2, 1, 1, None, None, None, [tau2])
+    tq2 = np.r_[np.arange(0, 41) * 0.05, 0.25, 0.5, 0.75, 1.0, 0.2501, 0.7499]
+    y2, _ = dstep(d2, tq2)
+    ref2 = [sum(0.5 ** (k - 1) * (1 - np.exp(-(t_ - k * tau2))) for k in range(1, 40)
+                if k * tau2 <= t_ + 1e-12) for t_ in tq2]
+    n += check("dstep D22 staircase filtered", y2[:, 0, 0], ref2, 1e-9, fails)
+    # static: y = w, z = u + 0.5 w (right limits at the jumps)
+    H3 = lib.ss(np.zeros((0, 0)), np.zeros((0, 2)), np.zeros((2, 0)), [[0.0, 1.0], [1.0, 0.5]])
+    d3s = lib.dsys(H3, 1, 1, None, None, None, [tau2])
+    tq3 = np.r_[0.0, 0.2, 0.25, 0.3, 0.5, 0.74, 0.75, 1.0, 1.6]
+    y3, _ = dstep(d3s, tq3)
+    ref3 = [2 * (1 - 0.5 ** np.floor(t_ / tau2 + 1e-12)) for t_ in tq3]
+    n += check("dstep D22 staircase static", y3[:, 0, 0], ref3, 1e-12, fails)
+
+    # (3) two incommensurate delays: x' = -2 x + w1 + 0.5 w2, z1 = z2 = u
+    ta, tb = 0.3, 0.1 * np.sqrt(2)
+    H4 = lib.ss([[-2.0]], [[0.0, 1.0, 0.5]], [[1.0], [0.0], [0.0]],
+                [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    d4 = lib.dsys(H4, 1, 1, None, None, None, [ta, tb])
+    tq4 = np.linspace(0, 2, 77)
+    y4, _ = dstep(d4, tq4)
+    ref4 = [(0.5 * (1 - np.exp(-2 * (t_ - ta))) if t_ >= ta else 0) +
+            (0.25 * (1 - np.exp(-2 * (t_ - tb))) if t_ >= tb else 0) for t_ in tq4]
+    n += check("dstep two delays", y4[:, 0, 0], ref4, 1e-9, fails)
+
+    # (4) input and output delays only (2x2), against shifted expm responses
+    A5 = np.array([[-1.0, 0.5], [0.0, -3.0]]); B5 = np.array([[1.0, 0.0], [0.5, 2.0]])
+    C5 = np.array([[1.0, 0.0], [1.0, 1.0]]); D5 = np.array([[0.0, 0.3], [0.0, 0.0]])
+    Ti5, To5 = [0.13, 0.0], [0.0, 0.07]
+    d5 = lib.dsys(lib.ss(A5, B5, C5, D5), 2, 2, Ti5, To5)
+    tq5 = np.r_[np.linspace(0, 1.5, 31), 0.13, 0.07, 0.2]
+    y5, x5 = dstep(d5, tq5, True, 2)
+    for i_ in range(2):
+        for j_ in range(2):
+            want5 = lti_step(A5, B5[:, j_], C5[i_], D5[i_, j_], tq5 - Ti5[j_] - To5[i_])
+            n += check(f"dstep io delays {i_}{j_}", y5[:, i_, j_], want5, 1e-11, fails)
     print(f"test_delay: {n} checks, {len(fails)} failures")
     for f in fails[:30]:
         print("  FAIL", f)

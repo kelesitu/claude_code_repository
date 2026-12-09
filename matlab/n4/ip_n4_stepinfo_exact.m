@@ -30,9 +30,27 @@ if nargin < 3 || isempty(rt)
     rt = [0.1 0.9];
 end
 S = [];
+T = [];
 try
     if isa(sys, 'genss') || isa(sys, 'uss') || ~isa(sys, 'lti')
         return;
+    end
+    if hasdelay(sys)
+        % discrete: delays absorbed; continuous input/output delays: the
+        % zero-delay model's characteristics with the times after the step
+        % moved by the total delay; internal delays: not covered
+        if sys.Ts ~= 0
+            sys = absorbDelay(sys);
+        elseif isa(sys, 'ss') && ~isempty(sys.InternalDelay)
+            return;
+        else
+            T = totaldelay(sys);
+            sys.InputDelay = 0 * sys.InputDelay;
+            sys.OutputDelay = 0 * sys.OutputDelay;
+            if ~isa(sys, 'ss')
+                sys.IODelay = 0 * sys.IODelay;
+            end
+        end
     end
     sys = ss(sys, 'explicit');
     [A, B, C, D] = ssdata(sys);
@@ -41,6 +59,14 @@ catch
     return;
 end
 S = ip_n4_stepinfo_exact_abcd(A, B, C, D, Ts, st, rt);
+if ~isempty(S) && ~isempty(T)
+    f = intersect({'SettlingTime', 'TransientTime', 'PeakTime'}, fieldnames(S));
+    for k = 1:numel(S)
+        for i = 1:numel(f)
+            S(k).(f{i}) = S(k).(f{i}) + T(k);
+        end
+    end
+end
 end
 
 % ------------------------------------------------------------------------
