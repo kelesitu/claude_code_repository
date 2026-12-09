@@ -1297,8 +1297,13 @@ int ctrl_robstab_ex(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const do
         int st = rs_init(&r, g, bound, scale, ar);
         if (st) FAIL(st);
     }
+    /* stable for every perturbation: infinite margins, CriticalFrequency 0
+     * (MATLAB); nominally unstable: zero margins, NaN */
     if (!r.stable || r.u.nocc == 0) {
-        if (r.stable) sm->LowerBound = sm->UpperBound = HUGE_VAL;
+        if (r.stable) {
+            sm->LowerBound = sm->UpperBound = HUGE_VAL;
+            sm->CriticalFrequency = 0.0;
+        }
         ctrl_arena_release(ar, mark);
         return CTRL_OK;
     }
@@ -1310,6 +1315,7 @@ int ctrl_robstab_ex(ctrl_stabmarg *sm, ctrl_ss *wcu, const ctrl_lft *g, const do
     }
     if (!(pk.ub > 0.0)) {
         sm->LowerBound = sm->UpperBound = HUGE_VAL;
+        sm->CriticalFrequency = 0.0;
         ctrl_arena_release(ar, mark);
         return CTRL_OK;
     }

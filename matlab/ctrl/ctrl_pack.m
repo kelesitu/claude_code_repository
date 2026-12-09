@@ -167,6 +167,20 @@ for q = 1:numel(B)
     end
     occ(q) = k;
 end
+% ultidyn channels of H for the normalized block (|Delta| <= 1): scaled
+% to the block's own units (the C data take Delta itself)
+sc = udyn_scale(x, H, B, offs);
+if any(sc ~= 1)
+    nu0 = size(x, 2);
+    col = nu0;
+    for q = 1:numel(B)
+        k = size(B{q}, 1);
+        idx = col + (1:k);
+        M.B(:, idx) = M.B(:, idx) * sc(q);
+        M.D(:, idx) = M.D(:, idx) * sc(q);
+        col = col + k;
+    end
+end
 if isa(x, 'uss')
     kind = 1;
 else
@@ -182,6 +196,93 @@ if ~isempty(tau)
     occ = [occ, nb + (1:numel(tau))];
 end
 s = struct('cls', class(x), 'M', M, 'blk', {blk}, 'occ', occ, 'kind', kind);
+end
+
+function sc = udyn_scale(x, H, B, offs)
+% per-occurrence scale of the w channels of H: 1/Bound for an ultidyn
+% block whose channels in H are those of the normalized block (found by
+% substituting a value of the block and comparing with lft(H, .) at two
+% frequencies), else 1
+nb = numel(B);
+sc = ones(1, nb);
+names = {};
+for q = 1:nb
+    b = B{q};
+    if isa(b, 'ultidyn') && ~any(strcmp(names, b.Name)) && isfinite(b.Bound) && ...
+            b.Bound > 0 && b.Bound ~= 1
+        names{end + 1} = b.Name; %#ok<AGROW>
+    end
+end
+if isempty(names)
+    return;
+end
+w = [0.37 1.7];
+if x.Ts > 0
+    w = w * min(1, 0.9 * pi / x.Ts / 1.7);
+end
+try
+    Hf = freqresp(H, w);
+catch
+    return;
+end
+for k = 1:numel(names)
+    occ = false(1, nb);
+    for q = 1:nb
+        occ(q) = isa(B{q}, 'ultidyn') && strcmp(B{q}.Name, names{k});
+    end
+    b = B{find(occ, 1)};
+    g = zeros(size(b));
+    g(1, 1) = 0.5 * b.Bound;
+    try
+        y = replaceBlock(x, names{k}, g);
+        for it = 1:3
+            if isa(y, 'uss')
+                y = y.NominalValue;
+            elseif isa(y, 'genss')
+                y = getValue(y);
+            end
+        end
+        Gf = freqresp(y, w);
+    catch
+        continue;
+    end
+    e = zeros(1, 2);
+    cand = [1, 1 / b.Bound];
+    for c = 1:2
+        Dl = zeros(0, 0);
+        for q = 1:nb
+            if occ(q)
+                Dl = blkdiag(Dl, g * cand(c));
+            else
+                [~, v] = block_info(B{q});
+                o = offs{q};
+                if isempty(o)
+                    o = zeros(size(v));
+                end
+                Dl = blkdiag(Dl, v - o);
+            end
+        end
+        e(c) = lft_err(Hf, Gf, Dl);
+    end
+    if e(2) < 1e-8 && e(1) > 1e-6
+        sc(occ) = 1 / b.Bound;
+    end
+end
+end
+
+function e = lft_err(Hf, Gf, Dl)
+% largest relative 1-norm error of lft(H, Dl) against Gf over the pages
+[nw, nz] = size(Dl);
+[p, m, nf] = size(Hf);
+ny = p - nz;
+nu = m - nw;
+e = 0;
+for i = 1:nf
+    P = Hf(:, :, i);
+    G = P(1:ny, 1:nu) + P(1:ny, nu+1:end) * Dl * ((eye(nz) - P(ny+1:end, nu+1:end) * Dl) \ P(ny+1:end, 1:nu));
+    R = Gf(:, :, i);
+    e = max(e, norm(G - R, 1) / max(1, norm(R, 1)));
+end
 end
 
 function blk = delay_blocks(tau)

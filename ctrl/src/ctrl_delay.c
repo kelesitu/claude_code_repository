@@ -76,11 +76,18 @@ void ctrl_dsys_totaldelay(double *T, const ctrl_dsys *d)
 
 /* ---- evaluation ----------------------------------------------------------- */
 
+/* product; exact zero parts contribute nothing (Inf * (1 + 0i) stays
+ * Inf + 0i, not Inf + NaN i: the response at a pole on the axis) */
+static double tmul(double x, double y)
+{
+    return (x == 0.0 || y == 0.0) ? 0.0 : x * y;
+}
+
 static ctrl_cplx cmul(ctrl_cplx a, ctrl_cplx b)
 {
     ctrl_cplx r;
-    r.re = a.re * b.re - a.im * b.im;
-    r.im = a.re * b.im + a.im * b.re;
+    r.re = tmul(a.re, b.re) - tmul(a.im, b.im);
+    r.im = tmul(a.re, b.im) + tmul(a.im, b.re);
     return r;
 }
 

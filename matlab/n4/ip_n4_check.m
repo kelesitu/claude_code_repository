@@ -160,7 +160,12 @@ try
         else
             r.status = 'pass';
             for k = 1:nout
-                [st1, det1, inf1] = ip_n4_compare(op, o{k}, C{k}, reg);
+                if strcmp(op, 'margin')
+                    % margins of delayed models: the model decides the tolerance
+                    [st1, det1, inf1] = ip_n4_compare(op, o{k}, C{k}, reg, args);
+                else
+                    [st1, det1, inf1] = ip_n4_compare(op, o{k}, C{k}, reg);
+                end
                 if k == 2 && ~strcmp(st1, 'pass') && any(strcmp(op, {'norm', 'getPeakGain'})) ...
                         && strcmp(r.status, 'pass')
                     % the gain agreed: on a flat peak MATLAB stops anywhere

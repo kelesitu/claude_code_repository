@@ -82,10 +82,12 @@ static int seg(double *E, double *g0, double *g1, const double *A, ctrl_int n, c
  * the left (zoh jumps at t = f T) */
 static void coef(double c[3], int foh, double f, double t, double T, int left)
 {
-    double bp = f * T;
+    /* t within 1e4 eps of the jump counts as the jump (delays such as
+     * 3 * 0.1 s are rounded): the held value from there is the new one */
+    double bp = f * T, tol = 1e4 * 2.220446049250313e-16 * T;
     c[0] = c[1] = c[2] = 0.0;
     if (!foh) {
-        if (f > 0.0 && (t < bp || (left && t <= bp))) c[0] = 1.0;
+        if (f > 0.0 && (t < bp - tol || (left && t <= bp + tol))) c[0] = 1.0;
         else c[1] = 1.0;
         return;
     }
@@ -113,7 +115,7 @@ static int prop(double *S, const double *A, ctrl_int n, const double *b, int foh
     if (!E || !g0 || !g1 || !t) return CTRL_E_NOMEM;
     memset(S, 0, (size_t)(3 * n) * sizeof(double));
     pts[np++] = 0.0;
-    if (f > 0.0 && f * T < Lend) pts[np++] = f * T;
+    if (f > 0.0 && f * T < Lend - 1e4 * 2.220446049250313e-16 * T) pts[np++] = f * T;
     pts[np++] = Lend;
     for (s = 0; s + 1 < np; ++s) {
         double t0 = pts[s], t1 = pts[s + 1];

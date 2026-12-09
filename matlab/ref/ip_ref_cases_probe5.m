@@ -34,6 +34,7 @@ s = tf('s');
 G1 = tf(2, [1 3 2]);
 G2 = tf([1 4], [1 2 5]);
 G = {};
+L = {};
 for tau = [0.03 0.1 0.3 1 3]
     for k = [0.5 1 2]
         G(end+1, :) = {sprintf('static_t%g_k%g', tau, k), k * exp(-tau * s)}; %#ok<*AGROW>

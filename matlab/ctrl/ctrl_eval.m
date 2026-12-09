@@ -258,7 +258,8 @@ switch op
         if numel(a) ~= 1
             error('ctrl:arg', 'genss: only genss(sys) is valid');
         end
-        [p, reg] = ctrl_pack(a{1}, reg);
+        % time delays of ss/tf/zpk: delay blocks of the LFT data
+        [p, reg] = ctrl_pack(a{1}, reg, 'lft');
         if isstruct(p) && isfield(p, 'M')
             p.cls = 'genss';
             p.kind = 2;
@@ -1483,9 +1484,15 @@ elseif isa(x, 'frd')
     H = x.ResponseData;
     fr = struct('w', x.Frequency, 'Ts', x.Ts, 'unit', x.FrequencyUnit);
 elseif ctrl_ismodel(x) && ~islftlike(x)
-    [p, reg] = ctrl_pack(x, reg);
-    w = ctrl_mex('mugrid', p);
-    H = ctrl_mex('freqresp', p, w');
+    [p, reg] = ctrl_pack(x, reg, true);
+    if isfield(p, 'delay')
+        % time delays: MATLAB's grid is that of the delay-free model
+        w = ctrl_mex('mugrid', ctrl_mex('nodelay', p));
+        H = ctrl_mex('dfreqresp', p, w');
+    else
+        w = ctrl_mex('mugrid', p);
+        H = ctrl_mex('freqresp', p, w');
+    end
     fr = struct('w', w, 'Ts', x.Ts, 'unit', 'rad/TimeUnit');
 else
     error('ctrl:unsupported', 'mussv: the matrix must be double, frd, ss, tf or zpk');
@@ -2443,11 +2450,14 @@ rnd = any(strcmp(method, {'tustin', 'matched'}));
 [ktau, ftau] = dsplit(dl.tau * sc, Ts);
 if strcmp(p.cls, 'ss')
     frac = any(fTi) || any(fTo) || any(ftau);
-    if frac && rnd
-        dthiran(thiran);
+    if frac && rnd && thiran > 0
+        Rs = dthiran_ss(dplain(op, p0, Ts, code, w0), dl, sc, Ts, thiran, p);
+    elseif frac && rnd
         Rs = dplain(op, p0, Ts, code, w0);
         Rs = dset(Rs, p, round(dl.Ti * sc / Ts), round(dl.To * sc / Ts), [], ...
             round(dl.tau * sc / Ts));
+    elseif frac && strcmp(method, 'impulse')
+        Rs = dimpfrac(p0, dl, Ts);
     elseif frac
         dfracok(method);
         if strcmp(op, 'd2d')
@@ -2472,12 +2482,51 @@ if ~any(fR(:))
     Rs = dset(dplain(op, p0, Ts, code, w0), p, kTi, kTo, kR, []);
     return;
 end
+if rnd && thiran > 0
+    % each fractional entry delay R: floor(R) - (N - 1) samples and the
+    % Thiran filter of order N for the rest (probe6 thiran_*: the product
+    % with the plain discretization); the N - 1 samples come from the
+    % IODelay, for SISO models also from the InputDelay / OutputDelay
+    N = thiran;
+    G = dplain(op, p0, Ts, code, w0);
+    E = cell(ny, nu);
+    for i = 1:ny
+        for j = 1:nu
+            e = ctrl_mex('subsys', G, i, j);
+            if fR(i, j) == 0
+                E{i, j} = e;
+                continue;
+            end
+            need = N - 1;
+            take = min(need, kR(i, j));
+            kR(i, j) = kR(i, j) - take;
+            need = need - take;
+            if need > 0 && ny == 1 && nu == 1
+                take = min(need, kTi(1));
+                kTi(1) = kTi(1) - take;
+                need = need - take;
+                take = min(need, kTo(1));
+                kTo(1) = kTo(1) - take;
+                need = need - take;
+            end
+            if need > 0
+                error('ctrl:unsupported', ['c2d: the delay of entry (%d, %d) is too short for ' ...
+                    'a Thiran filter of order %d'], i, j, N);
+            end
+            E{i, j} = ctrl_mex('mtimes', e, ctrl_mex(p.cls, dthiran_tf(fR(i, j) + N - 1, N, Ts)));
+        end
+    end
+    Rs = dassemble(p.cls, E, ny, nu, Ts);
+    Rs = dset(Rs, p, kTi, kTo, kR, []);
+    return;
+end
 if rnd
-    dthiran(thiran);
     Rs = dset(dplain(op, p0, Ts, code, w0), p, kTi, kTo, round(R), []);
     return;
 end
-dfracok(method);
+if ~strcmp(method, 'impulse')
+    dfracok(method);
+end
 q0 = p0;
 if strcmp(op, 'd2d')
     q0 = ctrl_mex(p.cls, ctrl_mex('d2c', p0, 0, 0));
@@ -2491,7 +2540,18 @@ for i = 1:ny
             continue;
         end
         es = ctrl_mex('ss', ctrl_mex('subsys', q0, i, j));
-        es.delay = struct('Ti', 0, 'To', R(i, j) * Ts, 'Tio', zeros(0), 'tau', zeros(0, 1));
+        dle = struct('Ti', 0, 'To', R(i, j) * Ts, 'Tio', zeros(0), 'tau', zeros(0, 1));
+        if strcmp(method, 'impulse')
+            % the sample delay k + 1 of the fraction: k as IODelay, the
+            % one sample in the numerator (its constant term is zero)
+            r = dimpfrac(es, dle, Ts);
+            kR(i, j) = r.delay.To - 1;
+            r = ctrl_mex('tf', rmfield(r, 'delay'));
+            r.num{1} = [0, r.num{1}(1:end - 1)];
+            E{i, j} = ctrl_mex(p.cls, r);
+            continue;
+        end
+        es.delay = dle;
         r = ctrl_mex('dc2dfrac', es, Ts, double(strcmp(method, 'foh')));
         kR(i, j) = 0;
         if isfield(r, 'delay')
@@ -2501,8 +2561,15 @@ for i = 1:ny
         E{i, j} = ctrl_mex(p.cls, r);
     end
 end
+Rs = dassemble(p.cls, E, ny, nu, Ts);
+Rs = dset(Rs, p, kTi, kTo, kR, []);
+end
+
+function Rs = dassemble(cls, E, ny, nu, Ts)
+% tf / zpk data from SISO entries E (ny-by-nu cell)
 Rs = E{1, 1};
-if strcmp(p.cls, 'tf')
+Rs.Ts = Ts;
+if strcmp(cls, 'tf')
     Rs.num = cell(ny, nu);
     Rs.den = cell(ny, nu);
     for k = 1:ny * nu
@@ -2519,7 +2586,6 @@ else
         Rs.k(k) = E{k}.k(1);
     end
 end
-Rs = dset(Rs, p, kTi, kTo, kR, []);
 end
 
 function Rs = dplain(op, p0, Ts, code, w0)
@@ -2556,11 +2622,126 @@ f = x - k;
 f(near) = 0;
 end
 
-function dthiran(thiran)
-if thiran > 0
-    error('ctrl:unsupported', ['Thiran approximation of fractional delays ' ...
-        '(ThiranOrder / FractDelayApproxOrder > 0) is not supported']);
+function th = dthiran_tf(D, N, Ts)
+% Thiran all-pass filter of order N for a delay of D samples (tf data):
+% den 1 + a_1 z^-1 + ... + a_N z^-N, num its reverse,
+% a_k = (-1)^k C(N, k) prod_{i=0}^{N} (D - N + i) / (D - N + k + i)
+a = zeros(1, N + 1);
+a(1) = 1;
+for k = 1:N
+    v = 1;
+    for i = 0:N
+        v = v * (D - N + i) / (D - N + k + i);
+    end
+    a(k + 1) = (-1)^k * nchoosek(N, k) * v;
 end
+th = struct('cls', 'tf', 'num', {{fliplr(a)}}, 'den', {{a}}, 'Ts', Ts);
+end
+
+function Rs = dthiran_ss(R, dl, sc, Ts, N, p)
+% ss data R (plain discretization of H) with every fractional delay x
+% samples (input, output, internal) as floor(x) - (N - 1) samples and a
+% Thiran filter of order N for the rest on that channel (internal: on the
+% z output of H, inside the delay loop)
+nt = numel(dl.tau);
+[pp, mm] = size(R.D);
+xi = [reshape(dl.Ti * sc / Ts, [], 1); zeros(nt, 1)];
+xo = [reshape(dl.To * sc / Ts, [], 1); reshape(dl.tau * sc / Ts, [], 1)];
+ki = zeros(mm, 1);
+ko = zeros(pp, 1);
+[ki(:), fi] = dsplit(xi, 1);
+[ko(:), fo] = dsplit(xo, 1);
+Fi = dthiran_bank(fi, ki, N, Ts);
+Fo = dthiran_bank(fo, ko, N, Ts);
+ki(fi > 0) = ki(fi > 0) - (N - 1);
+ko(fo > 0) = ko(fo > 0) - (N - 1);
+if any(ki < 0) || any(ko < 0)
+    error('ctrl:unsupported', 'c2d: a delay is too short for a Thiran filter of order %d', N);
+end
+Rs = ctrl_mex('ss', ctrl_mex('mtimes', Fo, ctrl_mex('mtimes', R, Fi)));
+ny = pp - nt;
+nu = mm - nt;
+Rs = dset(Rs, p, ki(1:nu), ko(1:ny), [], ko(ny + 1:end));
+end
+
+function F = dthiran_bank(f, k, N, Ts)
+% diagonal ss: Thiran filter (order N, delay f + N - 1) where f > 0, else 1
+F = [];
+for i = 1:numel(f)
+    if f(i) > 0
+        e = ctrl_mex('ss', dthiran_tf(f(i) + N - 1, N, Ts));
+    else
+        e = struct('cls', 'ss', 'A', zeros(0), 'B', zeros(0, 1), 'C', zeros(1, 0), 'D', 1, ...
+            'E', [], 'Ts', Ts);
+    end
+    if isempty(F)
+        F = e;
+    else
+        F = ctrl_mex('append', F, e);
+    end
+end
+end
+
+function Rs = dimpfrac(p0, dl, Ts)
+% c2d impulse of ss data p0 with delays dl (seconds), some not multiples
+% of Ts: the samples Ts h(n Ts - T) exactly (probe6 imp_*). The delay
+% (k + f) Ts becomes k + 1 samples and the fraction e^{A (1 - f) Ts}
+% enters the delayed side: output i: C_i P, D_i = Ts C_i P B; input j:
+% B_j = Ts Phi P B_j, D_j = Ts C P B_j (Phi = e^{A Ts}; the continuous D
+% is not used, as in the plain impulse method). Fractions on inputs and
+% outputs at once: SISO only (their sum on the output).
+if ~isempty(dl.tau)
+    [~, ft] = dsplit(dl.tau, Ts);
+    if any(ft)
+        error('Control:transformation:c2d04', ['The "impulse" method cannot be used to ' ...
+            'discretize models with fractional internal delays.']);
+    end
+    error('ctrl:unsupported', ['c2d impulse: internal delays together with fractional ' ...
+        'input/output delays are not supported']);
+end
+q = ctrl_mex('ss', p0);
+if ~isempty(q.E)
+    error('ctrl:unsupported', 'c2d impulse: descriptor models with fractional delays are not supported');
+end
+[ny, nu] = size(q.D);
+Ti = zeros(nu, 1);
+To = zeros(ny, 1);
+if ~isempty(dl.Ti), Ti = dl.Ti(:); end
+if ~isempty(dl.To), To = dl.To(:); end
+[kTi, fTi] = dsplit(Ti, Ts);
+[kTo, fTo] = dsplit(To, Ts);
+if any(fTi) && any(fTo)
+    if ny ~= 1 || nu ~= 1
+        error('ctrl:unsupported', ['c2d impulse: fractional input and output delays ' ...
+            'together are supported for SISO models only']);
+    end
+    [kTo, fTo] = dsplit(Ti + To, Ts);
+    kTi = 0;
+    fTi = 0;
+end
+R = ctrl_mex('c2d', q, Ts, 2, 0);
+A = q.A;
+B = q.B;
+C = q.C;
+Phi = R.A;
+for i = 1:ny
+    if fTo(i) > 0
+        P = expm(A * ((1 - fTo(i)) * Ts));
+        R.C(i, :) = C(i, :) * P;
+        R.D(i, :) = Ts * C(i, :) * P * B;
+        kTo(i) = kTo(i) + 1;
+    end
+end
+for j = 1:nu
+    if fTi(j) > 0
+        P = expm(A * ((1 - fTi(j)) * Ts));
+        R.B(:, j) = Ts * Phi * P * B(:, j);
+        R.D(:, j) = Ts * C * P * B(:, j);
+        kTi(j) = kTi(j) + 1;
+    end
+end
+R.delay = struct('Ti', kTi, 'To', kTo, 'Tio', zeros(0), 'tau', zeros(0, 1));
+Rs = R;
 end
 
 function dfracok(method)
@@ -2851,7 +3032,7 @@ end
 function [pk, wk] = ddmpeak(f, w, v)
 % largest value of f on the grid w (values v), the five largest local
 % maxima refined by golden-section search between their neighbours
-v(~isfinite(v)) = Inf;
+v(isnan(v)) = -Inf;              % undefined points (0*Inf at a pole on the axis)
 [~, o] = sort(v, 'descend');
 loc = find([true, v(2:end-1) >= v(1:end-2) & v(2:end-1) >= v(3:end), true]);
 loc = intersect(o, loc, 'stable');
@@ -2992,7 +3173,7 @@ if pk > 0 && isfinite(pk)
 end
 cf = wk;
 if ~isfinite(UB)
-    cf = NaN;
+    cf = 0;                     % stable for every perturbation (MATLAB)
 end
 c = {LB, UB, cf, wcu, cf, [LB, UB], wcu, [], true};
 end
@@ -3809,8 +3990,9 @@ if p.Ts ~= 0
     S = ctrl_mex(mop, ctrl_mex('dabsorb', p), st, rt, mode);
     return;
 end
-q = ctrl_mex('dconvert', p, 'ss');
-if ~dint(q)
+% tf/zpk entry delays (also those an ss realization must make internal)
+% and ss input/output delays: exact
+if ~isfield(p, 'delay') || isempty(p.delay.tau)
     T = ctrl_mex('totaldelay', p);
     S = ctrl_mex(mop, ctrl_mex('nodelay', p), st, rt, mode);
     f = intersect({'SettlingTime', 'TransientTime', 'PeakTime'}, fieldnames(S));
@@ -3821,6 +4003,7 @@ if ~dint(q)
     end
     return;
 end
+q = ctrl_mex('dconvert', p, 'ss');
 [~, info] = dstep_eval(p, [], 2, struct('out', {{}}));
 T = info.out{1}(end);
 yf = reshape(ctrl_mex('dcgain', ctrl_mex('nodelay', q)), 1, []);

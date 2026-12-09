@@ -136,7 +136,11 @@ end
 if isl
     val = Rs.value;      % getValue / NominalValue of the C result
     Ts = Rs.M.Ts;
-    nxc = size(val.A, 1);
+    if isfield(val, 'delay')
+        nxc = ctrl_mex('dorder', val);   % H states (internal delays)
+    else
+        nxc = size(val.A, 1);
+    end
 else
     val = Rs;
     Ts = Rs.Ts;
@@ -148,7 +152,7 @@ else
         nxc = ctrl_mex('order', Rs);
     end
 end
-dly = ~isl && isfield(val, 'delay');
+dly = isfield(val, 'delay');
 if ~isl && any(strcmp(cm, {'ss', 'tf', 'zpk'}))
     [ok, d1, i1] = delaycmp(ref, val, ny, nu);
     if ~ok
@@ -234,10 +238,14 @@ switch cm
         info = joininfo(info, realiz(ref, val));
     case {'genss', 'uss'}
         nm = sort(fieldnames(out.Blocks));
-        if isempty(Rs.blk)
+        bk = Rs.blk;
+        if ~isempty(bk)
+            bk = bk([bk.type] ~= 5);     % delay blocks are not in Blocks
+        end
+        if isempty(bk)
             nc = {};
         else
-            nc = sort(reg.names([Rs.blk.id]));
+            nc = sort(reg.names([bk.id]));
         end
         nm = reshape(nm, 1, []);
         nc = reshape(nc, 1, []);
@@ -260,7 +268,13 @@ switch cm
                 end
             end
         end
-        info = joininfo(info, realiz(ss(ref), val));
+        if dly && ~isempty(val.delay.tau)
+            info = joininfo(info, realiz(getDelayModel(ss(ref)), rmfield(val, 'delay')));
+        elseif dly
+            info = joininfo(info, realiz(ss(ref), rmfield(val, 'delay')));
+        else
+            info = joininfo(info, realiz(ss(ref), val));
+        end
     case 'tf'
         [num, den] = tfdata(out);
         worst = 0;
