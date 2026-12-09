@@ -50,7 +50,7 @@ end
 dops = {'plus', 'minus', 'mtimes', 'horzcat', 'vertcat', 'append', 'blkdiag', ...
     'series', 'parallel', 'feedback', 'lft', 'uminus', 'index', 'ss', 'tf', 'zpk', ...
     'order', 'minreal', 'sminreal', 'inv', 'getValue', 'absorbDelay', 'mrdivide', ...
-    'mldivide', 'mpower', 'getDelayModel'};
+    'mldivide', 'mpower'};
 % queries on the zero-delay model (MATLAB: pole, zero, ssdata, ... ignore
 % the delays; tfdata/zpkdata absorb discrete internal delays)
 qops = {'pole', 'zero', 'tzero', 'damp', 'dcgain', 'ssdata', 'dssdata', 'ctrb', 'obsv', ...
@@ -102,6 +102,43 @@ if any(strcmp(op, fops)) && ~isempty(a) && has_dly(a{1})
         end
         a{1} = ctrl_unpack(ctrl_mex('nodelay', q));
     end
+end
+if strcmp(op, 'getDelayModel')
+    % [H, tau] = getDelayModel(sys): H with inputs [u; w], outputs [y; z]
+    % (I/O delays kept, zero on w and z; channel names w1.., z1..)
+    if numel(a) ~= 1 || ~ctrl_ismodel(a{1}) || islftlike(a{1})
+        error('ctrl:unsupported', 'getDelayModel: only [H, tau] = getDelayModel(sys)');
+    end
+    if ~isa(a{1}, 'ss')
+        error('MATLAB:UndefinedFunction', ...
+            'Undefined function ''getDelayModel'' for input arguments of type ''%s''.', class(a{1}));
+    end
+    [p, reg] = ctrl_pack(a{1}, reg, true);
+    tau = zeros(0, 1);
+    if isfield(p, 'delay')
+        tau = p.delay.tau(:);
+        nt = numel(tau);
+        [ny, nu] = ctrl_dims(p);
+        d = p.delay;
+        Ti = zeros(nu, 1);
+        To = zeros(ny, 1);
+        if ~isempty(d.Ti), Ti = d.Ti(:); end
+        if ~isempty(d.To), To = d.To(:); end
+        p = rmfield(p, 'delay');
+        if any(Ti) || any(To)
+            p.delay = struct('Ti', [Ti; zeros(nt, 1)], 'To', [To; zeros(nt, 1)], ...
+                'Tio', zeros(0, 0), 'tau', zeros(0, 1));
+        end
+        if nt > 0
+            info.InputName = [repmat({''}, nu, 1); arrayfun(@(k) sprintf('w%d', k), (1:nt)', 'UniformOutput', false)];
+            info.OutputName = [repmat({''}, ny, 1); arrayfun(@(k) sprintf('z%d', k), (1:nt)', 'UniformOutput', false)];
+            info.InputName(1:nu) = a{1}.InputName;
+            info.OutputName(1:ny) = a{1}.OutputName;
+        end
+    end
+    Rs = p;
+    info.out = {tau};
+    return;
 end
 if any(strcmp(op, dops)) && any(cellfun(@has_dly, a))
     [Rs, reg] = delay_op(op, a, reg);
@@ -2404,13 +2441,6 @@ switch op
             return;
         end
         error('Control:transformation:inv1', 'Inverse model is noncausal because of delays.');
-    case 'getDelayModel'
-        p = P{1};
-        if ~strcmp(p.cls, 'ss')
-            error('MATLAB:UndefinedFunction', ...
-                'Undefined function ''getDelayModel'' for input arguments of type ''%s''.', p.cls);
-        end
-        error('ctrl:unsupported', 'getDelayModel: use the MATLAB object');
     otherwise
         error('ctrl:unsupported', '%s of models with time delays is not supported', op);
 end
@@ -2537,8 +2567,9 @@ if strcmp(op, 'bandwidth')
     end
     g = abs(ctrl_mex('devalfr', q, 0, 0)) * 10^(drop / 20);
 else
-    if numel(a) ~= 2 || ~isnumeric(a{2}) || ~isscalar(a{2})
-        error('ctrl:unsupported', 'getGainCrossover: only getGainCrossover(sys, gain) for models with internal delays');
+    allsv = numel(a) == 3 && ischar(a{3}) && strcmpi(a{3}, 'all');
+    if ~(numel(a) == 2 || allsv) || ~isnumeric(a{2}) || ~isscalar(a{2})
+        error('ctrl:unsupported', 'getGainCrossover: only getGainCrossover(sys, gain[, ''all''])');
     end
     g = double(a{2});
 end
@@ -2549,37 +2580,59 @@ if isempty(wmin)
     wmin = 1e-3;
 end
 w = unique([logspace(log10(wmin) - 2, log10(wmax), 4000), wmin:pi / (16 * tau):wmax]);
-f = smax(q, w) - g;
-k = find(sign(f(1:end-1)) .* sign(f(2:end)) < 0 | f(1:end-1) == 0);
+S = svk(q, w);
 if strcmp(op, 'bandwidth')
+    f = S(1, :) - g;
+    k = find(sign(f(1:end-1)) .* sign(f(2:end)) < 0 | f(1:end-1) == 0);
     if f(1) < 0
         Rs = 0;
     elseif isempty(k)
         Rs = Inf;
     else
-        Rs = bisect(q, g, w(k(1)), w(k(1) + 1));
+        Rs = bisect(q, g, w(k(1)), w(k(1) + 1), 1);
     end
     return;
 end
-Rs = zeros(numel(k), 1);
-for i = 1:numel(k)
-    Rs(i) = bisect(q, g, w(k(i)), w(k(i) + 1));
+if allsv
+    ns = size(S, 1);
+else
+    ns = 1;
+end
+Rs = zeros(0, 1);
+kk = zeros(0, 1);
+for j = 1:ns
+    f = S(j, :) - g;
+    k = find(sign(f(1:end-1)) .* sign(f(2:end)) < 0 | f(1:end-1) == 0);
+    for i = 1:numel(k)
+        Rs(end + 1, 1) = bisect(q, g, w(k(i)), w(k(i) + 1), j); %#ok<AGROW>
+        kk(end + 1, 1) = j; %#ok<AGROW>
+    end
+end
+if allsv
+    [Rs, o] = sortrows([Rs kk]);
+    kk = kk(o);
+    Rs = Rs(:, 1);
+    info.out = {kk};
 end
 end
 
-function s = smax(q, w)
+function S = svk(q, w)
+% singular values (descending, one row each) of the exact response
 H = ctrl_mex('dfreqresp', q, w);
-s = zeros(size(w));
+[ny, nu] = size(H(:, :, 1));
+S = zeros(min(ny, nu), numel(w));
 for k = 1:numel(w)
-    s(k) = norm(H(:, :, k));
+    S(:, k) = svd(H(:, :, k));
 end
 end
 
-function w = bisect(q, g, lo, hi)
-flo = smax(q, lo) - g;
+function w = bisect(q, g, lo, hi, j)
+flo = svk(q, lo);
+flo = flo(j) - g;
 for it = 1:100
     w = (lo + hi) / 2;
-    fm = smax(q, w) - g;
+    fm = svk(q, w);
+    fm = fm(j) - g;
     if sign(fm) == sign(flo)
         lo = w;
         flo = fm;

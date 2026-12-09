@@ -216,7 +216,8 @@ function [st, det, inf] = allcross(Rs, args)
 % (repeated frequencies once),
 % sigma_k(wc) = g at every entry (1e-8 relative), and every sign change of
 % sigma_k - g on a dense grid (20000 points over sigma's automatic range,
-% widened by 10 on a continuous model) has its entry
+% widened by 10 on a continuous model) has its entry; sign changes where
+% both samples are within 1e-10 of g (rounding) are ignored
 st = 'pass';
 det = '';
 inf = '';
@@ -262,7 +263,10 @@ S = sigma(sys, w);
 ns = size(S, 1);
 for k = 1:ns
     d = S(k, :) - g;
-    for i = find(d(1:end-1) .* d(2:end) < 0)
+    % sign changes of a rounding-level difference (sigma_k equal to g
+    % over a band, e.g. an allpass delay) are not crossings
+    big = abs(d) > 1e-10 * g;
+    for i = find(d(1:end-1) .* d(2:end) < 0 & (big(1:end-1) | big(2:end)))
         if ~any(ka == k & wa >= w(i) * (1 - 1e-6) & wa <= w(i + 1) * (1 + 1e-6))
             bad{end+1} = sprintf('k=%d kesisim [%.6g, %.6g] eksik', k, w(i), w(i + 1)); %#ok<AGROW>
         end

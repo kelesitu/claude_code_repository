@@ -191,6 +191,11 @@ static int tf_plus(ctrl_tf *out, const ctrl_tf *a, const ctrl_tf *b, double sg, 
             ctrl_int lno, ldo;
             CTRL_TRY(tf_entry_plus(TFN(a, ka), TFD(a, ka), a->len[ka], TFN(b, kb), TFD(b, kb),
                                    b->len[kb], sg, &no, &lno, &dno, &ldo, ar));
+            {   /* MATLAB: a zero sum entry becomes 0/1 */
+                ctrl_int q = 0;
+                while (q < lno && no[q] == 0.0) ++q;
+                if (q == lno) { tfb_set_zero(&B, i, j); continue; }
+            }
             tfb_set(&B, i, j, no, lno, dno, ldo);
         }
     return tfb_finish(out, &B, ar);
