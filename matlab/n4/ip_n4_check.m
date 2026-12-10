@@ -47,6 +47,12 @@ function out = ip_n4_check(varargin)
 %   critical frequency (1e-6). Its realization may differ from MATLAB's.
 %   info: fields, Model, Frequency and Bounds.
 %
+%   Model results (one output) that pass: also the object ctrl_call
+%   returns (ctrl_unpack of the C data, objcmp) against MATLAB's object:
+%   class, size, sample time, NaN/Inf pattern of the frequency response
+%   (MATLAB keeps an infinite static gain as NaN) and the response of the
+%   C data kept by the conversion (1e-9).
+%
 %   State-basis dependent results (ssdata/dssdata, ctrb, obsv and the
 %   state trajectory of step for a descriptor model, or an improper model)
 %   that differ element by element are checked with ip_n4_basis: C may use
@@ -200,6 +206,18 @@ try
             end
         end
     end
+    if strcmp(r.status, 'pass') && nout == 1 && cok && ok && ismodelobj(o{1}) && ...
+            isstruct(Rs) && isfield(Rs, 'cls')
+        % round 24: the object ctrl_call returns (ctrl_unpack of the C
+        % result) against MATLAB's object
+        [ost, odet, oinf] = objcmp(o{1}, Rs, reg);
+        if ~strcmp(ost, 'pass')
+            r.status = ost;
+            r.detail = ['ctrl_call nesnesi: ' odet];
+        elseif ~isempty(oinf)
+            r.info = strtrim([r.info ' ' oinf]);
+        end
+    end
     if strcmp(r.status, 'FAIL') && any(strcmp(op, {'step', 'stepinfo'})) && numel(args) == 1 && ...
             ~strncmp(r.detail, 'kesin stepinfo', 14) && restie(args{1})
         % a mode whose residue is 0.1 of the largest to rounding: whether
@@ -222,6 +240,96 @@ end
 end
 
 % ----------------------------------------------------------------------
+function t = ismodelobj(x)
+t = any(strcmp(class(x), {'ss', 'tf', 'zpk', 'genss', 'uss', 'tunableGain', ...
+    'AnalysisPoint', 'ultidyn'}));
+end
+
+function [st, det, inf] = objcmp(out, Rs, reg)
+% the MATLAB object of the C result (ctrl_unpack, as ctrl_call returns it):
+% the class, size and sample time of MATLAB's object; its frequency
+% response (current / nominal value) equal to the C data's (1e-9 relative:
+% the conversion keeps the model), with NaN and Inf where MATLAB's object
+% has them (MATLAB stores an infinite static gain as NaN: ss(Inf).D)
+st = 'pass';
+det = '';
+inf = '';
+try
+    X = ctrl_unpack(Rs, reg);
+catch e
+    st = 'FAIL';
+    det = ['donusturulemedi: ' e.message];
+    return;
+end
+if ~strcmp(class(X), class(out))
+    st = 'FAIL';
+    det = sprintf('sinif %s / ctrl_call %s', class(out), class(X));
+    return;
+end
+if ~isequal(size(X), size(out))
+    st = 'FAIL';
+    det = sprintf('boyut %s / ctrl_call %s', mat2str(size(out)), mat2str(size(X)));
+    return;
+end
+if X.Ts ~= out.Ts
+    st = 'FAIL';
+    det = sprintf('Ts %g / ctrl_call %g', out.Ts, X.Ts);
+    return;
+end
+w = [0.013 0.37 1.9 11 230];
+if out.Ts > 0
+    w = [0.013 0.37 1.9] * min(1, 1 / out.Ts);
+end
+Hm = freqresp(objval(out), w);
+Hx = freqresp(objval(X), w);
+if isstruct(Rs) && isfield(Rs, 'M')
+    if isfield(Rs, 'value')
+        val = Rs.value;
+    else
+        val = ctrl_mex('getValue', Rs);
+    end
+else
+    val = Rs;
+end
+if isfield(val, 'delay')
+    Hc = ctrl_mex('dfreqresp', val, w);
+else
+    Hc = ctrl_mex('freqresp', val, w);
+end
+Hc = reshape(Hc, size(Hx));
+if ~isequal(isnan(Hx), isnan(Hm)) || ~isequal(isinf(Hx), isinf(Hm))
+    st = 'FAIL';
+    det = sprintf('NaN/Inf deseni farkli (MATLAB NaN %d Inf %d / ctrl_call NaN %d Inf %d)', ...
+        nnz(isnan(Hm)), nnz(isinf(Hm)), nnz(isnan(Hx)), nnz(isinf(Hx)));
+    return;
+end
+f = isfinite(Hx) & isfinite(Hc);
+if any(isfinite(Hx(:)) ~= isfinite(Hc(:)))
+    inf = 'ctrl_call: sonlu olmayan kazanc MATLAB bicimiyle (ss(Inf).D = NaN)';
+end
+if any(f(:))
+    e = max(abs(Hx(f) - Hc(f))) / max(1, max(abs(Hc(f))));
+    if ~(e <= 1e-9)
+        st = 'FAIL';
+        det = sprintf('C verisinden donusumde frekans yaniti farki %.2e', e);
+    end
+end
+end
+
+function v = objval(x)
+% current value (genss), nominal value (uss), value of a block
+switch class(x)
+    case 'genss'
+        v = getValue(x);
+    case 'uss'
+        v = x.NominalValue;
+    case {'tunableGain', 'AnalysisPoint', 'ultidyn'}
+        v = ss(getValue(x));
+    otherwise
+        v = x;
+end
+end
+
 function [st, det, inf] = dsicmp(out, R, sys)
 % stepinfo(sys) of a continuous model with time delays: MATLAB's values
 % are approximate (measured: RiseTime 1.4 %, SettlingTime up to 12 % off
