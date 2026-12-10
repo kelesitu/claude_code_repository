@@ -1,19 +1,19 @@
-ip_n4 raporu - 2026-12-10 09:15
+ip_n4 raporu - 2026-12-10 09:36
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev25\matlab\ctrl\ctrl_mex.mexw64 (10-Ara-2026 09:11:34)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev26\matlab\ctrl\ctrl_mex.mexw64 (10-Ara-2026 09:33:11)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-delay        1177   1026      0      117     34      0 |      7.34     27.34
-toplam       1177   1026      0      117     34      0 |      7.34     27.34
+delay        1177   1027      0      117     33      0 |      7.45     27.56
+toplam       1177   1027      0      117     33      0 |      7.45     27.56
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
      216  realizasyon ayni
      178  tf katsayilari ayni
      106  kok sirasi ayni
-      47  realizasyon farkli
+      48  realizasyon farkli
       12  tepe kazanci MATLAB toleransi icinde
       10  MATLAB marji yaklasik (0.0e+00)
        9  kok sirasi farkli
@@ -104,7 +104,6 @@ toplam       1177   1026      0      117     34      0 |      7.34     27.34
        1  step: zaman vektoru farkli (MATLAB 207, C 145 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 5.1e-15
        1  step: zaman vektoru farkli (MATLAB 483, C 789 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 1.6e-14
        1  step: zaman vektoru farkli (MATLAB 506, C 785 ornek; gecikmeli ufuk/kirilma noktalari); MATLAB zamanlarinda deger farki 1.4e-13
-       1  this operation does not support time delays
 
 == 2. parfor testi
    460 cagri: seri sonucla bit duzeyinde ayni 460, ayni iterasyonda tekrar ayni 460, en buyuk bagil fark 0.00e+00, hata 0
@@ -134,26 +133,26 @@ toplam       1177   1026      0      117     34      0 |      7.34     27.34
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 2072.5         33.3     62.3
-   ss(zpk)                    1212.5         28.3     42.9
-   zpk(ss 6)                  2985.0        143.2     20.8
-   tf(ss 6)                   4632.3        162.8     28.5
-   tf(zpk)                     971.0         25.0     38.9
-   feedback ss                1328.3         53.5     24.8
-   mtimes tf*ss               2844.0         50.7     56.1
-   plus zpk+zpk               5528.9         44.1    125.5
-   inv ss (disc.)                NaN         31.3      NaN
-   minreal ss                 3303.2         64.5     51.2
-   ss(improper tf)            1159.1         29.0     40.0
-   freqresp 200 pt            1462.3        173.2      8.4
-   freqresp disc.             1555.0         88.4     17.6
-   connect + AP              19768.8         58.5    337.7
-   getValue genss             1244.2         33.6     37.0
-   setBlockValue              1063.9         43.0     24.7
-   NominalValue uss           1781.2         45.4     39.3
-   mussv 4x4                 10381.3        241.6     43.0
-   loopsens 2x2              19523.2         86.3    226.2
-   diskmargin SISO            6590.4        247.6     26.6
-   diskmargin 2x2            54063.1        885.1     61.1
-   diskmargin(P,C) 2x2       80997.1       3699.3     21.9
-   robstab uss               56398.5        341.9    165.0
+   ss(tf 2x2)                 1578.5         36.1     43.7
+   ss(zpk)                    1077.9         32.1     33.5
+   zpk(ss 6)                  2728.9        159.8     17.1
+   tf(ss 6)                   3901.0        156.7     24.9
+   tf(zpk)                    1024.4         31.4     32.7
+   feedback ss                1045.9         49.4     21.2
+   mtimes tf*ss               3032.3         47.4     63.9
+   plus zpk+zpk               4726.3         49.6     95.3
+   inv ss (disc.)                NaN         35.4      NaN
+   minreal ss                 3460.6         69.6     49.7
+   ss(improper tf)            1060.4         32.6     32.5
+   freqresp 200 pt            1267.5        176.1      7.2
+   freqresp disc.             1173.0         92.7     12.7
+   connect + AP              19200.0         63.7    301.4
+   getValue genss             1194.8         37.7     31.7
+   setBlockValue               870.6         47.3     18.4
+   NominalValue uss           1799.3         48.5     37.1
+   mussv 4x4                 12634.8        249.9     50.6
+   loopsens 2x2              19533.3        101.2    193.1
+   diskmargin SISO            6454.7        252.1     25.6
+   diskmargin 2x2            55272.3        904.1     61.1
+   diskmargin(P,C) 2x2       76153.7       3485.4     21.8
+   robstab uss               62751.1        304.6    206.0
