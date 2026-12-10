@@ -24,7 +24,8 @@ function summary = ip_ref_run(varargin)
 %   delays), probe7 (round 18: tustin ties of MIMO tf delays); robust (round 12: loopsens, mussv,
 %   mussvextract, diskmargin, robstab); classes (round 13: which object
 %   classes each function accepts; meant for ip_n4_run('classes')); delay
-%   (round 14: models with time delays through every function).
+%   (round 14: models with time delays through every function); temel
+%   (Faz1: MATLAB core functions and value semantics, docs/faz1_temel_liste.md).
 %
 %   Please send back the whole matlab/ref/out folder (for example by
 %   committing it to the dev branch). If the summary lists script errors
@@ -41,7 +42,7 @@ end
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
     'sizes', 'names', 'descriptor', 'realize', 'extra', ...
     'query', 'freq', 'time', 'disc', 'loop', 'probe', 'probe2', 'probe3', 'probe4', 'probe5', 'probe6', 'probe7', ...
-    'robust', 'classes', 'delay'};
+    'robust', 'classes', 'delay', 'temel'};
 opts = struct('Parallel', false, 'Resume', true, 'Verbose', false);
 optnames = fieldnames(opts);
 cats = {};

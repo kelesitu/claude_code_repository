@@ -37,6 +37,7 @@ switch cls
         s.kind = 'num';
         s.val = double(x);
         s.size = size(x);   % keeps row/column orientation for readers
+        s.isreal = isreal(x);   % complex flag (complex(1,0) is not real)
     case 'char'
         s.kind = 'char';
         s.val = x;

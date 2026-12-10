@@ -11,16 +11,18 @@ Amaç: amaç ve kısıt fonksiyonlarınızı (MATLAB kodu) C'ye çevirip MEX ola
 - **Paylaşılan durum:** fonksiyonlar arasında `persistent` ya da benzeri bir değişken yok.
 - **Kullanılan fonksiyonlar:** toolbox fonksiyonlarının yanında genel MATLAB matematik fonksiyonları da kullanılıyor.
 - **Envanter:** MATLAB'ın temel dil fonksiyonları envanterde kesin olarak belirlenmeli; tahmin yapılmamalı.
+- **Sıra (10.12.2026, sizin öneriniz):** kendi kodunuzun envanteri şimdilik gerekmiyor. Önce MATLAB'ın temel fonksiyonlarının hepsinin C'de MATLAB gibi çalıştığı denetlenecek. Sonra Control/Robust ve temel fonksiyonlarla benim yazacağım örnek amaç ve kısıt fonksiyonlarında MATLAB ile C'nin uyumu sınanacak.
 
 ## Adımlar
 
 | # | Adım | Durum |
 |---|---|---|
-| 1 | Kod envanteri: `ip_envanter`, sizin makinenizde | Yazıldı; koşunuzu bekliyor |
-| 2 | Tasarım belgesi (envanter sonucuna göre) | Envanterden sonra |
-| 3 | Sayısal fonksiyonlar: MATLAB davranışının ölçülmesi (N2/N4 düzeni), C'de yazılması | Envanterden sonra |
-| 4 | Çevirici ve kabul aracı: x0 çevresinde MATLAB ile C'nin kıyası, sayısal türev tutarlılığı | |
-| 5 | Faz2: interior-point çözücü | |
+| 1 | MATLAB ayrıştırıcısı (dönüştürücünün ön ucu) ve kod envanteri aracı `ip_envanter` | Yazıldı. Envanter, kodunuz hazır olduğunda son denetim olarak kullanılacak (isteğe bağlı) |
+| 2 | Temel fonksiyon ve dil kapsamı listesi ([faz1_temel_liste.md](faz1_temel_liste.md)) ve MATLAB ölçümü `ip_ref_run('temel')` | Liste ve üretici yazıldı (5388 vaka); koşunuzu bekliyor |
+| 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Referanstan sonra |
+| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | |
+| 5 | Örnek amaç ve kısıt fonksiyonları (benim yazdığım): MATLAB ile C'nin değerleri, sayısal türev tutarlılığı, süre, parfor | |
+| 6 | Faz2: interior-point çözücü | |
 
 ## Adım 1: kod envanteri
 

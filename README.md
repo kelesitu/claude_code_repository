@@ -10,13 +10,24 @@ Hedef ortam: Windows 7+, MATLAB R2019b+, Visual Studio 2017 (MSVC), Parallel Com
 |---|---|---|
 | Faz0 Nesne | Desteklenecek nesneler (`ss`, `tf`, `zpk`, `genss`, `tunableGain`, `AnalysisPoint`, `ultidyn`/`uss`) ve C çekirdeği | Tamam; N4'te MATLAB ile doğrulandı (2 tur) |
 | Faz0b | Toolbox fonksiyonlarının C çekirdeği ve MEX'leri | Tamam: listedeki 70 fonksiyon (zaman gecikmeleri dahil) yazıldı ve N4'te MATLAB ile doğrulandı (son koşular 0 FAIL); sayısal fonksiyonlar (`eig`, `svd`, `interp1`, ...) Faz1'in çalışma kütüphanesine kaldı ([plan](docs/faz0b_plan.md)) |
-| Faz1 | MATLAB → C dönüştürücü ve kabul testleri | Başladı: MATLAB ayrıştırıcısı (`matlab/faz1`) ve 1. adım, kod envanteri (`ip_envanter`); koşunuzu bekliyor ([plan](docs/faz1_plan.md)) |
+| Faz1 | MATLAB → C dönüştürücü ve kabul testleri | Başladı: MATLAB ayrıştırıcısı ve kod envanteri aracı (`matlab/faz1`) yazıldı; sırada temel MATLAB fonksiyonlarının ölçümü ([liste](docs/faz1_temel_liste.md)), `ip_ref_run('temel')` koşunuzu bekliyor ([plan](docs/faz1_plan.md)) |
 | Faz2 | Interior-point çözücü çekirdeği ve fmincon doğrulaması | — |
 | Faz3 | Kalan seçenekler, performans, dokümantasyon | — |
 
 Ayrıntılar: [docs/faz0_nesne_spesifikasyon.md](docs/faz0_nesne_spesifikasyon.md)
 
-## Faz1 — kod envanteri (sizin makinenizde)
+## Faz1 — temel fonksiyon referansı (sizin makinenizde)
+
+[Listedeki](docs/faz1_temel_liste.md) MATLAB fonksiyonlarını ve dil kurallarını (indisleme, atama, birleştirme) sabit girdilerle çalıştırıp sonuçları kaydeder. Kodunuzdan hiçbir şey okunmaz.
+
+```matlab
+addpath matlab/ref
+ip_ref_run('temel')
+```
+
+Yüklenecekler: `matlab/ref/out/ref_temel.mat` ve `ref_ozet.txt`.
+
+## Faz1 — kod envanteri (sonra, isteğe bağlı)
 
 Amaç/kısıt kodunuzda kullanılan MATLAB dil yapılarını ve fonksiyonları listeler. Rapor yalnızca dil yapılarını, MATLAB/toolbox fonksiyon adlarını, seçenek sözcüklerini ve satır numaralarını içerir. Ayrıntılar [docs/faz1_plan.md](docs/faz1_plan.md)'de.
 
