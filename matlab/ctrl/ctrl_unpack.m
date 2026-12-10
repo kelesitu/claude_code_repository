@@ -80,13 +80,41 @@ if ~isfield(s, 'delay') || isempty(s.delay)
 end
 d = s.delay;
 if ~isempty(d.tau)
-    x = setDelayModel(x, d.tau(:));
+    x = setdm(x, d.tau(:));
 end
 x.InputDelay = d.Ti(:);
 x.OutputDelay = d.To(:);
 if ~isa(x, 'ss') && ~isempty(d.Tio)
     x.IODelay = d.Tio;
 end
+end
+
+function x = setdm(H, tau)
+% setDelayModel(H, tau). MATLAB needs H with more inputs and outputs than
+% delays; a model without inputs or outputs (an lft closing every channel,
+% delay/ic/mimo_ss/lft: 0x0 with internal delays) gets one unconnected
+% input and output for setDelayModel, removed after by indexing
+nt = numel(tau);
+[p, m] = size(H);
+ny = p - nt;
+nu = m - nt;
+if ny > 0 && nu > 0
+    x = setDelayModel(H, tau);
+    return;
+end
+n = size(H.A, 1);
+B = [H.B(:, 1:nu), zeros(n, 1), H.B(:, nu + 1:end)];
+C = [H.C(1:ny, :); zeros(1, n); H.C(ny + 1:end, :)];
+D = H.D;
+D = [D(1:ny, 1:nu), zeros(ny, 1), D(1:ny, nu + 1:end); zeros(1, m + 1); ...
+    D(ny + 1:end, 1:nu), zeros(nt, 1), D(ny + 1:end, nu + 1:end)];
+if isempty(H.E)
+    Hp = ss(H.A, B, C, D, H.Ts);
+else
+    Hp = dss(H.A, B, C, D, H.E, H.Ts);
+end
+x = setDelayModel(Hp, tau);
+x = x(1:ny, 1:nu);
 end
 
 function x = unpack_ss(s)
@@ -233,7 +261,7 @@ else
     H = dss(A, B, C, D, E, s.M.Ts);
 end
 if ~isempty(tau)
-    H = setDelayModel(H, tau);
+    H = setdm(H, tau);
 end
 H.InputDelay = Ti;
 H.OutputDelay = To;
