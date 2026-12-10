@@ -112,7 +112,7 @@ Denetim: `python3 tests/py/ref_temel_check.py` (Linux, `build/libmrt.so`), böl�
 | 1 | oluşturma, eleman eleman matematik, işleçler | tamam |
 | 2 | dizinleme, birleştirme, biçim fonksiyonları | tamam |
 | 3 | indirgemeler (sum … maxk), sıralama ve küme fonksiyonları | indirge 1209/1212, sirala 264/264 |
-| 4 | doğrusal cebir | sırada |
+| 4 | doğrusal cebir (LAPACK) | lineer 882/890 |
 | 5 | polinom/interp, struct/hücre, metin | sırada |
 | — | rastgele sayılar (rng, rand, randn, randi, randperm, RandStream) | `ref_rasgele.mat` bekleniyor |
 
@@ -120,6 +120,7 @@ Bilinen farklar (MATLAB'ın davranışı modellenemedi; ileride küçük bir yok
 
 - `prod(x,'omitnan')` ve `cumtrapz(x)`: x'te hem NaN hem Inf bulunan karmaşık uç durum (3 vaka).
 - `char` birden çok girdiyle ve hücre girdisiyle (2 vaka; 5. partide).
+- Doğrusal cebirde 8 vaka, hepsi rank eksik ya da tekil girdide yuvarlama gürültüsü (MKL ile OpenBLAS farkı): `cond` (Sg, RD), tekrarlı sütunlu RD'de `svd` sıfır uzayı tabanı ve `qr` yansıtıcısı (6 vaka). Bunlar MATLAB tarafında MKL ile ayrıca denetlenecek (N4).
 
 Ölçülen kurallardan bazıları:
 
@@ -128,4 +129,15 @@ Bilinen farklar (MATLAB'ın davranışı modellenemedi; ileride küçük bir yok
 - `sort`, `sortrows`, `unique` kararlıdır; NaN artan sıralamada sonda, azalanda başta. Küme fonksiyonlarında her NaN ayrı değerdir.
 - `mode` NaN'ları ayrı değer sayar; sanal kısımları sıfır olan karmaşık girdiyi reel işler. `median(x,'all')` da öyle; boyutlu `median` karmaşık sırayı kullanır.
 - `maxk`/`mink` NaN'ı her iki yönde sona koyar; `any` NaN parçası olan elemanı yok sayar.
+
+Doğrusal cebir (4. parti) için ölçülen kurallar:
+
+- Linux denetiminde OpenBLAS `Sandybridge` çekirdekleriyle çalışılır (betik kendisi ayarlar). FMA kullanan çekirdekler tekil matrislerde pivotu tam sıfır yapıyor; MATLAB'ın (MKL) küçük pivotu ve RCOND değerleri bu çekirdekte aynen çıkıyor.
+- `mldivide`: önce alt, sonra üst üçgen kontrolü (trsm + trcon); gerçek pozitif köşegenli Hermitsel matriste Cholesky, olmazsa LDL'; diğerlerinde LU. Dikdörtgen matriste sütun pivotlu QR, rank toleransı `max(m,n)*eps*|R11|`. Uyarı metinleri ve RCOND değerleri MATLAB'la aynı.
+- `mrdivide`: A'nın kendi çarpanlarıyla devrik çözüm ('I' normuyla RCOND).
+- `svd` gesdd ile; `eig` Hermitsel matriste syev/heev, diğerlerinde geev (`'nobalance'` için geevx). `eig(A,B)`: A Hermitsel, B pozitif tanımlıysa sygv (V'BV = I), değilse ggev.
+- `schur`: Hermitsel girdide özdeğer ayrışımı (T köşegen, artan); diğerlerinde dengelemesiz Hessenberg + QR (gehrd, orghr, hseqr). `'complex'` gerçek Schur biçiminden Givens dönüşümleriyle elde edilir.
+- `hess`: Hermitsel girdide sytrd/hetrd (üçlü köşegen), diğerlerinde gehrd.
+- `expm`: Al-Mohy & Higham (2009) ölçekleme-kare alma, üçgen girdide köşegen ve üst köşegen kesin değerle; `sqrtm`/`logm`: Schur yöntemi.
+- Özvektörler (ve karmaşık Schur vektörleri) sütun başına bir işaret ya da faz çarpanı kadar belirsizdir; bu çarpan MKL'de ve OpenBLAS'ta, hatta OpenBLAS çekirdekleri arasında farklı çıkıyor. Denetim bu çarpanı tanır ve ayrıca sayar; geri kalan her şey (değerler, normalleştirme, sıra) MATLAB'la aynı olmalı.
 
