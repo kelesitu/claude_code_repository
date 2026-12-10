@@ -1,16 +1,16 @@
-ip_n4 raporu - 2026-12-10 00:46
+ip_n4 raporu - 2026-12-10 09:11
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev24\matlab\ctrl\ctrl_mex.mexw64 (10-Ara-2026 00:44:41)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev25\matlab\ctrl\ctrl_mex.mexw64 (10-Ara-2026 09:11:34)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-classes       611    520      9       68     14      0 |      4.14      8.90
-toplam        611    520      9       68     14      0 |      4.14      8.90
+classes       611    525      2       70     14      0 |      9.03     10.07
+toplam        611    525      2       70     14      0 |      9.03     10.07
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
-     182  realizasyon ayni
+     185  realizasyon ayni
       78  kok sirasi ayni
       35  tf katsayilari ayni
       13  realizasyon farkli
@@ -25,6 +25,7 @@ toplam        611    520      9       68     14      0 |      4.14      8.90
        2  C [Inf Inf] M [10000 Inf], frekans C 0 / M 0
        2  MATLAB marji yaklasik (0.0e+00)
        2  hata kimligi farkli: MATLAB Control:general:NotSupportedModelsofClass / C MATLAB:TooManyInputs
+       2  hata kimligi farkli: MATLAB Control:general:NotSupportedModelsofClass / C MATLAB:UndefinedFunction
        2  hata kimligi farkli: MATLAB MATLAB:narginchk:notEnoughInputs / C MATLAB:minrhs
        2  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 1.7e-14)
        1  1(1) frekans M 2.47372 / C 2.47373
@@ -50,15 +51,8 @@ toplam        611    520      9       68     14      0 |      4.14      8.90
        1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.0e-12)
        1  w = 0 yakininda kesisim (yuvarlama duzeyi)
 -- FAIL:
-   classes/step/double : cikis 1: step: ortak orneklerde fark 1.00e+00
-   classes/stepinfo/ultidyn : RiseTime(1) 0 / C NaN
-   classes/stepinfo/tunableGain : RiseTime(1) 0 / C NaN
-   classes/minreal/ultidyn : sinif ultidyn / C uss
-   classes/minreal/tunableGain : sinif tunableGain / C genss
-   classes/sminreal/ultidyn : MATLAB hata verdi, C basarili
-   classes/sminreal/tunableGain : MATLAB hata verdi, C basarili
-   classes/inv/ultidyn : MATLAB kabul ediyor, C reddediyor: inv: the inverse of this genss/uss model is not supported
-   classes/inv/tunableGain : derece 0 / C 1
+   classes/step/double : cikis 2: boyut [0 0] / C [50 1]
+   classes/inv/ultidyn : derece 0 / C 1
 -- betik hatalari:
 -- atlanan durumlarin nedenleri:
        5  prescale of genss/uss models is not supported
@@ -96,26 +90,26 @@ toplam        611    520      9       68     14      0 |      4.14      8.90
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1803.2         44.1     40.9
-   ss(zpk)                     713.2         35.0     20.4
-   zpk(ss 6)                  3193.5        160.0     20.0
-   tf(ss 6)                   4130.7        170.3     24.3
-   tf(zpk)                    1064.2         30.5     34.8
-   feedback ss                 916.4         43.1     21.3
-   mtimes tf*ss               2978.4         56.6     52.6
-   plus zpk+zpk               5261.3         74.2     70.9
-   inv ss (disc.)                NaN         36.1      NaN
-   minreal ss                 4168.9         76.6     54.4
-   ss(improper tf)             959.6         34.2     28.1
-   freqresp 200 pt            1598.7        175.9      9.1
-   freqresp disc.             1147.0        119.7      9.6
-   connect + AP              21525.9         62.9    342.3
-   getValue genss              838.1         38.4     21.8
-   setBlockValue               717.4         47.5     15.1
-   NominalValue uss           1815.5         38.5     47.2
-   mussv 4x4                 14798.8        245.9     60.2
-   loopsens 2x2              19011.8         89.8    211.7
-   diskmargin SISO            5394.1        250.6     21.5
-   diskmargin 2x2            50487.6        893.2     56.5
-   diskmargin(P,C) 2x2       82618.0       3518.0     23.5
-   robstab uss               59080.1        370.4    159.5
+   ss(tf 2x2)                 1866.8         38.6     48.3
+   ss(zpk)                     991.4         28.6     34.7
+   zpk(ss 6)                  2524.4        141.7     17.8
+   tf(ss 6)                   4224.3        208.1     20.3
+   tf(zpk)                     988.2         24.8     39.8
+   feedback ss                1149.9         37.9     30.3
+   mtimes tf*ss               2904.6         39.8     73.0
+   plus zpk+zpk               5083.0         54.0     94.1
+   inv ss (disc.)                NaN         31.0      NaN
+   minreal ss                 2824.0         64.0     44.2
+   ss(improper tf)             867.8         28.6     30.4
+   freqresp 200 pt            1631.9        173.5      9.4
+   freqresp disc.             1583.3        124.0     12.8
+   connect + AP              18125.8         83.9    216.0
+   getValue genss             1053.0         33.6     31.4
+   setBlockValue               798.8         42.6     18.7
+   NominalValue uss           2903.7         34.1     85.0
+   mussv 4x4                 10274.0        239.0     43.0
+   loopsens 2x2              17700.2         84.8    208.8
+   diskmargin SISO            5252.3        242.6     21.7
+   diskmargin 2x2            57519.7        883.3     65.1
+   diskmargin(P,C) 2x2      101690.2       6582.6     15.4
+   robstab uss               61005.7        319.3    191.1
