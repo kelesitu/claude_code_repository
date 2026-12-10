@@ -24,9 +24,10 @@ Ayrıntılar: [docs/faz0_nesne_spesifikasyon.md](docs/faz0_nesne_spesifikasyon.m
 addpath matlab/ref
 ip_ref_run('temel')      % yüklendi (10.12.2026)
 ip_ref_run('rasgele')    % rng, rand, randn, randi, randperm, RandStream
+ip_ref_run('temel2')     % 'temel'in kenar durumları (yaklaşık 1 dakika)
 ```
 
-Yüklenecekler: `matlab/ref/out/ref_rasgele.mat` ve `ref_ozet.txt`.
+Yüklenecekler: `matlab/ref/out/ref_rasgele.mat`, `ref_temel2.mat` ve `ref_ozet.txt`.
 
 ## Faz1 — kod envanteri (sonra, isteğe bağlı)
 
