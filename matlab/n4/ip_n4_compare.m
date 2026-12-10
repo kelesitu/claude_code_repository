@@ -874,6 +874,7 @@ end
 hz = {'Peak', 'PeakTime', 'SettlingMin', 'SettlingMax'};
 bad = {};
 badhz = {};
+hzv = {};
 for k = 1:numel(out)
     for j = 1:numel(f)
         a = double(out(k).(f{j}));
@@ -886,6 +887,7 @@ for k = 1:numel(out)
         if ~same
             if any(strcmp(f{j}, hz)) || late
                 badhz{end+1} = f{j}; %#ok<AGROW>
+                hzv{end+1} = sprintf('%s(%d) %.6g / C %.6g', f{j}, k, a, b); %#ok<AGROW>
             else
                 bad{end+1} = sprintf('%s(%d) %.6g / C %.6g', f{j}, k, a, b); %#ok<AGROW>
             end
@@ -899,6 +901,7 @@ elseif ~isempty(badhz)
     status = 'skip';
     detail = ['stepinfo: ufka bagli alanlar gecici ufuk nedeniyle farkli (' ...
         strjoin(unique(badhz), ', ') '); diger alanlar ayni'];
+    info = ['M / C: ' strjoin(hzv(1:min(3, end)), ', ')];
 end
 end
 

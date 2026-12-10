@@ -93,7 +93,9 @@ try
         % round 13: an input MATLAB accepts and ctrl rejects
         r.status = 'FAIL';
         r.detail = ['MATLAB kabul ediyor, C reddediyor: ' cmsg];
-    elseif ~cok && strcmp(cid, 'ctrl:unsupported')
+    elseif ~cok && strcmp(cid, 'ctrl:unsupported') && ok
+        % MATLAB runs it, C does not support it yet; when MATLAB
+        % rejects it too, both errors agree (below)
         r.status = 'skip';
         r.detail = cmsg;
     elseif ~ok
@@ -136,7 +138,8 @@ try
             r.status = 'FAIL';
             r.detail = xdet;
         end
-        r.info = strtrim([r.info ' ' xinf]);
+        ri = {r.info, xinf};
+        r.info = strjoin(ri(~cellfun(@isempty, ri)), '; ');
     elseif nout == 1
         [r.status, r.detail, r.info] = ip_n4_compare(op, o{1}, Rs, reg, args);
         if strcmp(op, 'getGainCrossover') && numel(args) == 2

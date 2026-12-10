@@ -785,15 +785,10 @@ void ctrl_stepinfo_data_v(ctrl_stepinfo *si, const double *y, const double *t, c
     dy = yf - y0;
     sg = dy > 0.0 ? 1.0 : (dy < 0.0 ? -1.0 : 0.0);
     if (dy == 0.0 && data) {
-        /* data form, no rise (MATLAB: RiseTime NaN for stepinfo(2.5)); the
-         * settling range from the start */
-        si->rise = nan;
-        si->smin = HUGE_VAL;
-        si->smax = -HUGE_VAL;
-        for (k = 0; k < ns; ++k) {
-            if (y[k] < si->smin) si->smin = y[k];
-            if (y[k] > si->smax) si->smax = y[k];
-        }
+        /* data form, no rise: MATLAB's RiseTime, SettlingMin and SettlingMax
+         * of stepinfo(2.5) are all NaN (the 10%/90% crossings of the 0/0
+         * normalised response do not exist; N4 classes/stepinfo/double) */
+        si->rise = si->smin = si->smax = nan;
         return;
     }
     for (k = 0; k < ns && (i10 < 0 || i90 < 0); ++k) {
