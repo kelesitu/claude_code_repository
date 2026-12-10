@@ -77,9 +77,8 @@ typedef struct {
 int ctrl_mussv(ctrl_muinfo *info, const ctrl_cplx *M, const ctrl_mublk *b,
                unsigned opt, ctrl_muwarm *warm, ctrl_arena *ar);
 
-/* ctrl_mussv for npage matrices M (nr-by-nc-by-npage) with a warm start
- * from page to page; outputs per page, contiguous (MATLAB's 1-by-k-by-N
- * arrays): bnds 2*npage, dvec nd*npage, gvec ng*npage, pvec np*npage,
+/* ctrl_mussv for npage matrices M (nr-by-nc-by-npage), page by page;
+ * outputs per page, contiguous (MATLAB's 1-by-k-by-N arrays): bnds 2*npage, dvec nd*npage, gvec ng*npage, pvec np*npage,
  * sens nblk*npage. */
 int ctrl_mussv_pages(double *bnds, double *dvec, double *gvec, ctrl_cplx *pvec, double *sens,
                      const ctrl_cplx *M, ctrl_int npage, const ctrl_mublk *b, unsigned opt,

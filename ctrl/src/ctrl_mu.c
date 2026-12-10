@@ -47,6 +47,10 @@
  *     maxima: while a gap to the upper bound remains it is restarted from
  *     the next singular vectors of the scaled matrix, the eigenvectors of M
  *     and fixed pseudo-random vectors (lb_restarts; round-12 c1x8 case).
+ *     Scalar complex blocks: at most MU_PL_SHORT (40) power steps, then the
+ *     phase ascent (phase_lb) while a gap of 1e-6 remains; the power
+ *     iteration alone crawled (500 steps at half of the sample loop's
+ *     frequencies; mussv 1.4-2.2x faster, bounds within 1e-6 as before).
  *   real scalar blocks: for sign patterns S of the real scalars, the largest
  *     s for which the complex part of the LFT F(t) = M_cc + M_cr*t*S*
  *     (I - M_rr*t*S)^-1*M_rc, t = 1/s, has a power-iteration lower bound >= s
@@ -1907,6 +1911,9 @@ static void delta_of(cx *Dl, const cx *M, ctrl_int nr, ctrl_int nc, const bpart 
 
 /* Packard-Doyle power iteration for complex full blocks; a (nc) in: start,
  * out: best vector found; returns its certified bound in *lb */
+#ifndef MU_PL_SHORT
+#define MU_PL_SHORT 40
+#endif
 static int power_lb(double *lb, cx *a, const cx *M, ctrl_int nr, ctrl_int nc, const bpart *p,
                     int maxit, ctrl_arena *ar)
 {
@@ -3163,9 +3170,20 @@ int ctrl_mussv(ctrl_muinfo *info, const cx *M, const ctrl_mublk *b, unsigned opt
                     a[b->co[j] + q].re = v[b->co[j] + q].re / dm[j];
                     a[b->co[j] + q].im = v[b->co[j] + q].im / dm[j];
                 }
-            st = power_lb(&lb, a, M, nr, nc, &bp, maxit, ar);
-            if (st) FAIL(st);
-            if (warm && warm->have && warm->a && maxit > 0) {
+            {
+                /* scalar complex blocks: a short power iteration, then the
+                 * phase ascent below where a gap remains (the power
+                 * iteration crawls there: it used its 500 steps at half
+                 * of the sample-loop frequencies) */
+                int scal0 = restart && nb > 1 && nr == nb && nc == nb, mi = maxit;
+                for (i = 0; scal0 && i < nb; ++i) scal0 = b->r[i] == 1 && b->c[i] == 1;
+                if (scal0 && mi > MU_PL_SHORT) mi = MU_PL_SHORT;
+                st = power_lb(&lb, a, M, nr, nc, &bp, mi, ar);
+                if (st) FAIL(st);
+            }
+            /* a caller's warm start: one more start vector (ctrl_mussv_pages
+             * no longer passes one, see there) */
+            if (warm && warm->have && warm->a && maxit > 0 && lb < ub * (1.0 - 1e-6)) {
                 double lw;
                 for (i = 0; i < nc; ++i) v[i] = warm->a[i];
                 st = power_lb(&lw, v, M, nr, nc, &bp, maxit, ar);
@@ -3249,17 +3267,16 @@ int ctrl_mussv_pages(double *bnds, double *dvec, double *gvec, ctrl_cplx *pvec, 
     size_t mark = ctrl_arena_mark(ar);
     ctrl_int k, nm = b->nr * b->nc;
     ctrl_muinfo mi;
-    ctrl_muwarm warm;
     int st;
-    warm.a = ctrl_arena_cplx(ar, b->nc + 1);
-    warm.have = 0;
-    if (!warm.a) return CTRL_E_NOMEM;
+    /* no warm start from page to page: with the phase ascent and the
+     * restarts it never raised a lower bound by more than 2e-7 (sample
+     * loop Si/So/Ti/To, 1700 frequencies) and made sweeps 30-50% slower */
     for (k = 0; k < npage; ++k) {
         mi.dvec = dvec + k * b->nd;
         mi.gvec = gvec + k * b->ng;
         mi.pvec = pvec + k * b->np;
         mi.sens = sens + k * b->nblk;
-        st = ctrl_mussv(&mi, M + k * nm, b, opt, &warm, ar);
+        st = ctrl_mussv(&mi, M + k * nm, b, opt, NULL, ar);
         if (st) FAIL(st);
         bnds[2 * k] = mi.bnds[0];
         bnds[2 * k + 1] = mi.bnds[1];

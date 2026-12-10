@@ -54,6 +54,12 @@ if any(strcmp(op, {'minreal', 'sminreal', 'inv'})) && ~isempty(a) && islftlike(a
     [Rs, reg] = lft_reduce(op, a, reg);
     return;
 end
+if strcmp(op, 'prescale') && ~isempty(a) && ctrl_ismodel(a{1}) && ~isa(a{1}, 'ss')
+    % prescale is an ss method only (N4 classes/prescale: tf, zpk, genss,
+    % uss and lone blocks give MATLAB:UndefinedFunction)
+    error('MATLAB:UndefinedFunction', ...
+        'Undefined function ''prescale'' for input arguments of type ''%s''.', class(a{1}));
+end
 if any(cellfun(@islftlike, a)) && ~any(strcmp(op, lftops))
     error('ctrl:unsupported', '%s of genss/uss models is not supported', op);
 end
@@ -912,6 +918,10 @@ switch op
         % and Consistency concern time delays, which ctrl does not model
         % (ctrl_pack rejects them), so they are accepted and have no effect.
         notclass(a{1}, op, {'genss'});
+        if strcmp(op, 'c2d')
+            % N4 classes/c2d: MATLAB rejects uss and lone blocks this way
+            notclass(a{1}, op, {'uss', 'ultidyn', 'tunableGain'});
+        end
         nfix = 1 + ~strcmp(op, 'd2c');          % sys (and Ts)
         if numel(a) < nfix || ~ctrl_ismodel(a{1}) || islftlike(a{1})
             error('ctrl:unsupported', '%s: only %s(ss/tf/zpk%s[, method | options])', op, op, ...
