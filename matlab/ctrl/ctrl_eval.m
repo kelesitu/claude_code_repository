@@ -301,9 +301,15 @@ switch op
         if (strcmp(op, 'plus') || strcmp(op, 'minus') || strcmp(op, 'mtimes')) && numel(P) ~= 2
             error('ctrl:arg', '%s needs two operands', op);
         end
-        Rs = ctrl_mex('copy', P{1});
-        for i = 2:numel(P)
-            Rs = ctrl_mex(mop, Rs, P{i});
+        if numel(P) == 1
+            Rs = ctrl_mex('copy', P{1});
+        else
+            % (not through 'copy': it would turn a delayed operand's LFT
+            % data without blocks back into a delayed ss, delay/robust/uss/make)
+            Rs = ctrl_mex(mop, P{1}, P{2});
+            for i = 3:numel(P)
+                Rs = ctrl_mex(mop, Rs, P{i});
+            end
         end
 
     case {'mrdivide', 'mldivide'}
@@ -1032,10 +1038,14 @@ switch op
             'amp', {'Amplitude', 'StepAmplitude'}, 1; 'delay', {'Delay'}, 0; ...
             'x0', {'InitialState', 'InitialCondition'}, []; 'time', {'Time'}, []; ...
             'ipar', {'InitialParameter', 'Parameter'}, []});
+        legacy = false;
         if ~isempty(pos) && isnumeric(pos{1}) && ~isempty(pos{1}) && ismatrix(pos{1})
             % numeric first argument (classes/step/double), MATLAB's
             % numeric syntaxes: step(A, B, C, D[, iu[, t]]),
             % step(num, den[, t]) and step(D) of a static gain
+            % (the numeric syntaxes return [y, x, t]: the state trajectory
+            % of the realization second, [] without states; num/den are
+            % realized as tf2ss, controller canonical form)
             nn = find(~cellfun(@isnumeric, pos), 1);
             if isempty(nn)
                 nn = numel(pos) + 1;
@@ -1046,8 +1056,10 @@ switch op
                     q = q(:, pos{5});
                 end
                 pos = [{q}, pos(6:end)];
+                legacy = true;
             elseif nn > 2
-                pos = [{tf(double(pos{1}), double(pos{2}))}, pos(3:end)];
+                pos = [{tf2ss_sys(pos{1}, pos{2})}, pos(3:end)];
+                legacy = true;
             else
                 pos{1} = ss(double(pos{1}));
             end
@@ -1110,13 +1122,21 @@ switch op
         if islftlike(sys)
             p = ctrl_mex('getValue', p);
         end
+        wantx = nout >= 3 || (legacy && nout >= 2);
         if all(U == 0) && all(dU == 1) && Td == 0 && isempty(x0)
-            c = ctrl_mex('step', p, mode, double(nout >= 3));
+            c = ctrl_mex('step', p, mode, double(wantx));
         else
-            c = ctrl_mex('step', p, mode, double(nout >= 3), U, dU, Td, x0);
+            c = ctrl_mex('step', p, mode, double(wantx), U, dU, Td, x0);
         end
         Rs = c{1};
         info.out = c(2:3);
+        if legacy
+            x = [];
+            if numel(c) >= 3 && size(p.A, 1) > 0
+                x = c{3};
+            end
+            info.out = {x, c{2}};
+        end
 
     case 'stepinfo'
         Rs = stepinfo_eval(a, reg);
@@ -2077,12 +2097,61 @@ if strcmp(op, 'inv') && ~isempty(v.E)
 end
 end
 
+function q = tf2ss_sys(num, den)
+% the realization of MATLAB's numeric step(num, den): tf2ss (controller
+% canonical form; rows of num are outputs)
+num = double(num);
+den = double(den(:)');
+k = find(den ~= 0, 1);
+if isempty(k)
+    error('Control:general:InvalidSyntax', 'The denominator must be nonzero.');
+end
+den = den(k:end);
+n = numel(den) - 1;
+if isvector(num)
+    num = num(:)';
+end
+if size(num, 2) > n + 1
+    j = find(any(num ~= 0, 1), 1);
+    if isempty(j) || size(num, 2) - j > n
+        error('Control:general:InvalidSyntax', 'The model must be proper.');
+    end
+    num = num(:, j:end);
+end
+num = [zeros(size(num, 1), n + 1 - size(num, 2)), num] / den(1);
+den = den / den(1);
+if n == 0
+    q = ss(num(:, 1));
+    return;
+end
+A = [-den(2:end); eye(n - 1, n)];
+B = eye(n, 1);
+C = num(:, 2:end) - num(:, 1) * den(2:end);
+q = ss(A, B, C, num(:, 1));
+end
+
 function v = elim_av(v)
 % descriptor value: the variables whose rows and columns of E are zero and
 % whose block A22 is invertible eliminated (x_z = -A22 \ (A21 x + B2 u))
 N = size(v.A, 1);
 z = find(all(v.E == 0, 1) & all(v.E == 0, 2)');
 if isempty(z)
+    return;
+end
+% variables in no row or column of E and A (a singular pencil: the nominal
+% value of inv(ultidyn), Delta = 0) dropped, as MATLAB's order 0
+dz = z(all(v.A(z, :) == 0, 2)' & all(v.A(:, z) == 0, 1));
+if ~isempty(dz)
+    f = setdiff(1:N, dz);
+    v.A = v.A(f, f);
+    v.B = v.B(f, :);
+    v.C = v.C(:, f);
+    v.E = v.E(f, f);
+    if isempty(f) || isequal(v.E, eye(numel(f)))
+        v.E = [];
+        return;
+    end
+    v = elim_av(v);
     return;
 end
 A22 = v.A(z, z);

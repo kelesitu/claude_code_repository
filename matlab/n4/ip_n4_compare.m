@@ -211,6 +211,11 @@ if ~(e < tolfr)
     else
         status = 'FAIL';
         detail = sprintf('frekans yaniti bagil hata %.2e', e);
+        if order(ref) == 0 && nxc == 0
+            % static models: both gains (e.g. the nominal value of inv(ultidyn))
+            detail = sprintf('%s (statik: MATLAB %s / C %s)', detail, ...
+                mat2str(dcgain(ref), 5), mat2str(val.D, 5));
+        end
         return;
     end
 end
