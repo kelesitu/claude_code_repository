@@ -114,6 +114,9 @@ mrt_val *mrt_bool_scalar(mrt_ctx *c, int b);
 mrt_val *mrt_str(mrt_ctx *c, const char *s);          /* 1-by-n char (or 0x0 for "") */
 mrt_val *mrt_new_struct(mrt_ctx *c, int nd, const mrt_int *dim, int nf, const char *const *names);
 mrt_val *mrt_new_func(mrt_ctx *c, const char *name);  /* handle to a builtin */
+/* the shared [] (0x0 double, immortal). New cells and struct fields hold
+   it, so cell and struct elements are never NULL. */
+mrt_val *mrt_empty(void);
 
 mrt_val *mrt_ref(mrt_val *v);       /* +1 reference (immortal: no-op) */
 void     mrt_free(mrt_val *v);      /* -1 reference, frees at 0 (NULL ok) */
@@ -148,9 +151,40 @@ int mrt_get_double(mrt_ctx *c, const mrt_val *v, double *x);
 int mrt_get_string(mrt_ctx *c, const mrt_val *v, char *buf, size_t size);
 int mrt_is_string(const mrt_val *v, const char *s);   /* char row equal to s, case-insensitive */
 
+/* ---- indexing (mrt_index.c) ---------------------------------------------
+   Subscripts are MATLAB values: ':' (char), logical masks, positive
+   integers. a, b and subscripts are borrowed; *list / *out are new
+   references; assignments replace *a (copy-on-write). */
+int mrt_index_paren(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_val **out);
+/* a(s...) = b; b a 0x0 double deletes */
+int mrt_index_paren_asgn(mrt_ctx *c, mrt_val **a, int ns, mrt_val *const *s, const mrt_val *b);
+/* a{s...} as a comma-separated list: a new 1-by-n cell of the contents */
+int mrt_index_brace(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_val **list);
+int mrt_index_brace_asgn(mrt_ctx *c, mrt_val **a, int ns, mrt_val *const *s, const mrt_val *b);
+/* a.name over a struct array (1-by-numel cell); a.name = b on a scalar struct */
+int mrt_field_list(mrt_ctx *c, const mrt_val *a, const char *name, mrt_val **list);
+int mrt_field_set(mrt_ctx *c, mrt_val **a, const char *name, const mrt_val *b);
+
+/* concatenation along dim (0-based): [a, b] is dim 1, [a; b] dim 0 */
+int mrt_cat(mrt_ctx *c, int dim, int n, mrt_val *const *in, mrt_val **out);
+
+/* chained indexing a(...).name{...}: one level per subscript group */
+enum { MRT_LV_PAREN = 0, MRT_LV_BRACE = 1, MRT_LV_FIELD = 2 };
+typedef struct {
+    int kind;             /* MRT_LV_* */
+    int ns;               /* paren / brace: subscripts */
+    mrt_val *const *s;
+    const char *field;    /* field name */
+} mrt_level;
+/* every value the chain selects, as a 1-by-n cell */
+int mrt_subsref_chain(mrt_ctx *c, const mrt_val *a, int nlev, const mrt_level *lev, mrt_val **list);
+int mrt_subsasgn_chain(mrt_ctx *c, mrt_val **a, int nlev, const mrt_level *lev, const mrt_val *b);
+
 /* ---- calling builtins by name ------------------------------------------ */
 mrt_fn mrt_lookup(const char *name);
 int    mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in);
+/* call a function handle (anonymous: captured values come first) */
+int    mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in);
 /* name of the i-th builtin (NULL past the end) */
 const char *mrt_builtin_name(int i);
 

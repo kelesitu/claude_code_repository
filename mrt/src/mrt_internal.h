@@ -30,6 +30,20 @@ double  mrt__getd(const mrt_val *v, mrt_int k);
 double  mrt__geti(const mrt_val *v, mrt_int k);
 void    mrt_rng_init(mrt_rng *r);
 
+/* element copies (cell/struct: references), values shaped like a
+   prototype, conversions between double/logical/char (mrt_core.c) */
+size_t   mrt__esize(const mrt_val *v);
+void     mrt__elcpy(mrt_val *dst, mrt_int j, const mrt_val *src, mrt_int k, mrt_int cnt);
+mrt_val *mrt__new_as(mrt_ctx *c, const mrt_val *proto, int cplx, int nd, const mrt_int *dim);
+void     mrt__size_str(char *buf, size_t size, int nd, const mrt_int *d);
+int      mrt__convert(mrt_ctx *c, const mrt_val *x, mrt_cls cls, int cplx, mrt_val **out);
+
+/* shape of find(x) with k hits; field position in a struct (-1) (mrt_index.c) */
+void mrt__find_shape(const mrt_val *x, mrt_int k, mrt_int *d);
+int  mrt__field_index(const mrt_val *s, const char *name);
+/* isequal / isequaln of two values (mrt_shape.c) */
+int  mrt__isequal(const mrt_val *a, const mrt_val *b, int nan_equal);
+
 /* argument checks with MATLAB's identifiers */
 int mrt__nargchk(mrt_ctx *c, int nin, int lo, int hi, int nout, int nouthi);
 #define MRT_ARGS(lo, hi, nouthi) \

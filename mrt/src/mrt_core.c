@@ -59,6 +59,15 @@ void mrt_clear_error(mrt_ctx *c)
 /* ---- values ------------------------------------------------------------- */
 #define MRT_MAXNUMEL ((mrt_int)1 << 48)
 
+/* the shared [] (0x0 double): immortal, never written; new cells and
+   struct fields start out holding it */
+static mrt_val g_empty = { -1, MRT_DOUBLE, 0, 2, 0, { 0, 0, 1, 1, 1, 1, 1, 1 }, NULL, 0, NULL };
+
+mrt_val *mrt_empty(void)
+{
+    return &g_empty;
+}
+
 static size_t elem_size(mrt_cls cls, int cplx)
 {
     switch (cls) {
@@ -159,6 +168,12 @@ mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
         mrt_error(c, "MATLAB:nomem", "Out of memory.");
         return NULL;
     }
+    if (cls == MRT_CELL) {
+        mrt_int k;
+        for (k = 0; k < n; k++) {
+            ((mrt_val **)v->data)[k] = &g_empty;
+        }
+    }
     return v;
 }
 
@@ -234,6 +249,12 @@ mrt_val *mrt_new_struct(mrt_ctx *c, int nd, const mrt_int *dim, int nf, const ch
         mrt_free(v);
         mrt_error(c, "MATLAB:nomem", "Out of memory.");
         return NULL;
+    }
+    {
+        mrt_int k;
+        for (k = 0; k < v->n * nf; k++) {
+            ((mrt_val **)v->data)[k] = &g_empty;
+        }
     }
     for (j = 0; j < nf; j++) {
         v->fn[j] = dup_str(names[j]);
@@ -556,4 +577,126 @@ int mrt_is_string(const mrt_val *v, const char *s)
         }
     }
     return 1;
+}
+
+/* ---- element copies and conversions ---------------------------------------- */
+size_t mrt__esize(const mrt_val *v)
+{
+    if (v->cls == MRT_STRUCT) {
+        return (size_t)v->nf * sizeof(mrt_val *);
+    }
+    return elem_size(v->cls, v->cplx);
+}
+
+/* dst elements j.. <- src elements k.. (cnt of them); same class, complex
+   flag and (struct) field order. Cell/struct: the old values of dst are
+   released and the copied ones referenced. */
+void mrt__elcpy(mrt_val *dst, mrt_int j, const mrt_val *src, mrt_int k, mrt_int cnt)
+{
+    if (cnt <= 0) {
+        return;
+    }
+    if (dst->cls == MRT_CELL || dst->cls == MRT_STRUCT) {
+        mrt_int w = dst->cls == MRT_CELL ? 1 : dst->nf, i;
+        mrt_val **d = (mrt_val **)dst->data + j * w;
+        mrt_val **s = (mrt_val **)src->data + k * w;
+        for (i = 0; i < cnt * w; i++) {
+            mrt_val *t = mrt_ref(s[i]);
+            mrt_free(d[i]);
+            d[i] = t;
+        }
+        return;
+    }
+    {
+        size_t es = elem_size(dst->cls, dst->cplx);
+        memmove((char *)dst->data + (size_t)j * es, (const char *)src->data + (size_t)k * es, (size_t)cnt * es);
+    }
+}
+
+/* new value of the class (and fields) of proto with the given size; every
+   element holds the default (0, false, char 0, [] contents) */
+mrt_val *mrt__new_as(mrt_ctx *c, const mrt_val *proto, int cplx, int nd, const mrt_int *dim)
+{
+    if (proto->cls == MRT_STRUCT) {
+        return mrt_new_struct(c, nd, dim, proto->nf, (const char *const *)proto->fn);
+    }
+    return mrt_new(c, proto->cls, proto->cls == MRT_DOUBLE ? cplx : 0, nd, dim);
+}
+
+/* "2-by-3-by-4" */
+void mrt__size_str(char *buf, size_t size, int nd, const mrt_int *d)
+{
+    int k;
+    size_t at = 0;
+    buf[0] = '\0';
+    for (k = 0; k < nd && at + 32 < size; k++) {
+        at += (size_t)sprintf(buf + at, k ? "-by-%ld" : "%ld", (long)d[k]);
+    }
+}
+
+/* x converted to class cls (double / logical / char) and, for double, to
+   complex storage when cplx; MATLAB's conversion rules and errors. *out
+   is a new reference (x itself when nothing changes). */
+int mrt__convert(mrt_ctx *c, const mrt_val *x, mrt_cls cls, int cplx, mrt_val **out)
+{
+    mrt_val *y;
+    mrt_int k;
+    *out = NULL;
+    if (x->cls == cls && (cls != MRT_DOUBLE || x->cplx == (cplx != 0))) {
+        *out = mrt_ref((mrt_val *)x);
+        return 0;
+    }
+    if ((x->cls != MRT_DOUBLE && x->cls != MRT_LOGICAL && x->cls != MRT_CHAR) ||
+        (cls != MRT_DOUBLE && cls != MRT_LOGICAL && cls != MRT_CHAR)) {
+        return mrt_error(c, "MATLAB:invalidConversion", "Conversion to %s from %s is not possible.",
+                         cls == MRT_CELL ? "cell" : cls == MRT_STRUCT ? "struct" :
+                         cls == MRT_FUNC ? "function_handle" : cls == MRT_CHAR ? "char" :
+                         cls == MRT_LOGICAL ? "logical" : "double", mrt_class_name(x));
+    }
+    if (cls == MRT_LOGICAL && x->cplx) {
+        for (k = 0; k < x->n; k++) {
+            if (mrt_cx(x)[2 * k + 1] != 0.0) {
+                return mrt_error(c, "MATLAB:nologicalcomplex", "Complex values cannot be converted to logicals.");
+            }
+        }
+    }
+    if (cls == MRT_CHAR && x->cplx) {
+        return mrt_error(c, "MATLAB:noConversionComplexToChar", "Complex values cannot be converted to chars");
+    }
+    if (cls == MRT_CHAR && x->cls == MRT_LOGICAL) {
+        return mrt_error(c, "MATLAB:invalidConversion", "Conversion to char from logical is not possible.");
+    }
+    if (cls == MRT_LOGICAL && x->cls == MRT_CHAR) {
+        return mrt_error(c, "MATLAB:invalidConversion", "Conversion to logical from char is not possible.");
+    }
+    y = mrt_new(c, cls, cplx, x->nd, x->dim);
+    if (!y) {
+        return MRT_ERR;
+    }
+    for (k = 0; k < x->n; k++) {
+        double v = mrt__getd(x, k);
+        if (cls == MRT_DOUBLE) {
+            if (y->cplx) {
+                mrt_cx(y)[2 * k] = v;
+                mrt_cx(y)[2 * k + 1] = mrt__geti(x, k);
+            } else {
+                mrt_re(y)[k] = v;
+            }
+        } else if (cls == MRT_LOGICAL) {
+            if (isnan(v)) {
+                mrt_free(y);
+                return mrt_error(c, "MATLAB:nologicalnan", "NaN's cannot be converted to logicals.");
+            }
+            mrt_lg(y)[k] = (mrt_bool)(v != 0.0);
+        } else {
+            if (isnan(v) || v < 0) {
+                v = 0;
+            } else if (v > 65535) {
+                v = 65535;
+            }
+            mrt_ch(y)[k] = (mrt_char)v;
+        }
+    }
+    *out = y;
+    return 0;
 }

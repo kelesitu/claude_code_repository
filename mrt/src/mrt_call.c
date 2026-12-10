@@ -3,6 +3,7 @@
  */
 #include "mrt_internal.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -45,6 +46,49 @@ int mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt
         return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function or variable '%s'.", name);
     }
     if (f(c, nout, out, nin, in)) {
+        for (k = 0; k < nout; k++) {
+            mrt_free(out[k]);
+            out[k] = NULL;
+        }
+        return MRT_ERR;
+    }
+    return 0;
+}
+
+/* call a function handle: named handles call their builtin; anonymous
+   functions get their captured values ahead of the arguments */
+int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_fhandle *h;
+    mrt_val **args;
+    int k, rc;
+    if (f->cls != MRT_FUNC) {
+        return mrt_error(c, "MATLAB:feval:argMustBeFunctionHandle", "Argument must contain a function handle.");
+    }
+    h = (const mrt_fhandle *)f->data;
+    if (!h->fn) {
+        return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function '%s'.", h->name ? h->name : "");
+    }
+    for (k = 0; k < nout; k++) {
+        out[k] = NULL;
+    }
+    if (!h->anon || h->ncap == 0) {
+        rc = h->fn(c, nout, out, nin, in);
+    } else {
+        args = (mrt_val **)malloc((size_t)(h->ncap + nin) * sizeof(mrt_val *));
+        if (!args) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        for (k = 0; k < h->ncap; k++) {
+            args[k] = h->cap[k];
+        }
+        for (k = 0; k < nin; k++) {
+            args[h->ncap + k] = in[k];
+        }
+        rc = h->fn(c, nout, out, h->ncap + nin, args);
+        free(args);
+    }
+    if (rc) {
         for (k = 0; k < nout; k++) {
             mrt_free(out[k]);
             out[k] = NULL;
