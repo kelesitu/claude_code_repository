@@ -45,7 +45,10 @@ function out = ip_n4_check(varargin)
 %   MATLAB's sizes and sample time, each stable with peak gain
 %   UpperBound * Bound, and replaceBlock(usys, wcu) must have a pole at the
 %   critical frequency (1e-6). Its realization may differ from MATLAB's.
-%   info: fields, Model, Frequency and Bounds.
+%   info: fields, Model, Frequency and Bounds. VaryFrequency (grid info):
+%   C's grid ascending with the critical point and the stabmarg bounds on
+%   it; C's robstab(usys, w) at MATLAB's frequencies within MATLAB's
+%   per-frequency bounds (1e-3 slack).
 %
 %   Model results (one output) that pass: also the object ctrl_call
 %   returns (ctrl_unpack of the C data, objcmp) against MATLAB's object:
@@ -936,6 +939,56 @@ elseif all(blk(:, 1) > 0) && ~pc
 end
 end
 
+function [det, inf] = rsvary(ic, im, c, usys)
+% robstab VaryFrequency info: C's grid (column vectors as MATLAB's,
+% ascending, holding the critical frequency with the stabmarg bounds) and
+% C's margins at MATLAB's frequencies (robstab(usys, w)) against MATLAB's
+% per-frequency bounds, 1e-3 slack as for the stabmarg
+det = '';
+inf = '';
+wc = ic.Frequency;
+wm = im.Frequency;
+if ~isa(wc, 'double') || ~isvector(wc) || size(wc, 2) ~= size(wm, 2) || ...
+        ~isequal(size(ic.Bounds), [numel(wc), 2]) || ~isequal(size(im.Bounds), [numel(wm), 2])
+    det = sprintf('info.Frequency / Bounds boyutu (C %dx%d / %dx%d, M %dx%d / %dx%d)', ...
+        size(wc), size(ic.Bounds), size(wm), size(im.Bounds));
+    return;
+end
+if any(diff(wc(:)) <= 0)
+    det = 'C info.Frequency artan degil';
+    return;
+end
+if isfinite(c.CriticalFrequency)
+    k = find(wc == c.CriticalFrequency);
+    if numel(k) ~= 1 || ~isequal(ic.Bounds(k, :), [c.LowerBound, c.UpperBound])
+        det = 'C info: kritik frekans / sinirlari izgarada yok';
+        return;
+    end
+end
+if any(ic.Bounds(:, 1) > ic.Bounds(:, 2) * (1 + 1e-9))
+    det = 'C info.Bounds: alt > ust';
+    return;
+end
+[~, ~, iw] = ctrl_call('robstab', usys, wm);
+B = iw.Bounds;
+if ~isequal(size(B), size(im.Bounds))
+    det = 'C robstab(usys, w) Bounds boyutu';
+    return;
+end
+rl = 0;
+ru = 0;
+for k = 1:numel(wm)
+    rl = max(rl, relside(im.Bounds(k, 1), B(k, 1)));
+    ru = max(ru, relside(B(k, 2), im.Bounds(k, 2)));
+end
+if rl > 1e-3 || ru > 1e-3
+    det = sprintf('MATLAB frekanslarinda C sinirlari (alt %.2g, ust %.2g)', rl, ru);
+    return;
+end
+inf = sprintf('VaryFrequency C %d / M %d nokta, M frekanslarinda C alt %.1e ust %.1e', ...
+    numel(wc), numel(wm), rl, ru);
+end
+
 function r = relside(a, b)
 % (a - b) / |b| with Inf/0 handled; > 0 when a exceeds b
 if a == b
@@ -1355,10 +1408,23 @@ if nout >= 3
         det = 'info alanlari';
         return;
     end
-    if ~isequal(ic.Model, im.Model) || ~isequaln(ic.Frequency, c.CriticalFrequency) || ...
-            ~isequal(ic.Bounds, [c.LowerBound, c.UpperBound])
-        det = 'info.Model / Frequency / Bounds';
+    if ~isequal(ic.Model, im.Model)
+        det = 'info.Model';
         return;
+    end
+    if isscalar(im.Frequency) || isscalar(ic.Frequency)
+        if ~isequaln(ic.Frequency, c.CriticalFrequency) || ...
+                ~isequal(ic.Bounds, [c.LowerBound, c.UpperBound])
+            det = 'info.Frequency / Bounds';
+            return;
+        end
+    else
+        % VaryFrequency: margins on a grid; MATLAB picks its own points
+        [det, vinf] = rsvary(ic, im, c, args{1});
+        if ~isempty(det)
+            return;
+        end
+        inf = sprintf('%s, %s', inf, vinf);
     end
     if ~isstruct(ic.WorstPerturbation) || ~isequal(fieldnames(ic.WorstPerturbation), names) || ...
             ~isstruct(ic.Sensitivity) || ~isequal(fieldnames(ic.Sensitivity), fieldnames(im.Sensitivity))
