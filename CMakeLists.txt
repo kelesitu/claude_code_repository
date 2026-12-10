@@ -45,3 +45,15 @@ foreach(t test_ss test_tf test_zpk)
   add_test(NAME ${t} COMMAND ${t})
   set_tests_properties(${t} PROPERTIES ENVIRONMENT "OPENBLAS_NUM_THREADS=1")
 endforeach()
+
+# mrt: MATLAB value runtime for the converter (Faz1); shared build for the
+# Python reference harness tests/py/ref_temel_check.py
+file(GLOB MRT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mrt/src/*.c)
+add_library(mrt STATIC ${MRT_SOURCES})
+target_include_directories(mrt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/mrt/include)
+set_target_properties(mrt PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(mrt PUBLIC ${OPENBLAS64} m)
+add_library(mrt_shared SHARED ${MRT_SOURCES})
+target_include_directories(mrt_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/mrt/include)
+target_link_libraries(mrt_shared PUBLIC ${OPENBLAS64} m)
+set_target_properties(mrt_shared PROPERTIES OUTPUT_NAME mrt)

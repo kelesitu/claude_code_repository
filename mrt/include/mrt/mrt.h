@@ -1,0 +1,161 @@
+/*
+ * mrt.h - MATLAB value runtime (Faz1).
+ *
+ * The C side of the MATLAB -> C converter: MATLAB values (class, size,
+ * complex flag, data) and MATLAB's core functions on them, with MATLAB's
+ * semantics (docs/faz1_temel_liste.md).
+ *
+ * Design rules:
+ *   - Same C subset as the ctrl library (compiles with MSVC 2017 and gcc):
+ *     no VLAs, no C99 _Complex, no designated initializers.
+ *   - No global mutable state. Everything a computation needs (error and
+ *     warning state, random generator) lives in an mrt_ctx; one context
+ *     per thread.
+ *   - Values are reference counted and copy-on-write. A value with
+ *     refs < 0 is immortal (shared constants: safe to read from several
+ *     threads, never freed by mrt_free).
+ *   - Numeric data is column-major. Complex doubles are interleaved
+ *     (re, im), the layout of MATLAB's mxComplexDouble (-R2018a API).
+ *   - Functions return 0 on success or MRT_ERR after setting the error
+ *     identifier and message in the context (the identifiers are
+ *     MATLAB's, e.g. "MATLAB:dimagree").
+ */
+#ifndef MRT_H
+#define MRT_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef ptrdiff_t mrt_int;
+typedef unsigned short mrt_char;   /* UTF-16 code unit, like mxChar */
+typedef unsigned char mrt_bool;
+
+#define MRT_ERR (-1)
+#define MRT_MAXND 8
+
+typedef enum {
+    MRT_DOUBLE = 0,
+    MRT_LOGICAL = 1,
+    MRT_CHAR = 2,
+    MRT_CELL = 3,
+    MRT_STRUCT = 4,
+    MRT_FUNC = 5
+} mrt_cls;
+
+typedef struct mrt_val mrt_val;
+typedef struct mrt_ctx mrt_ctx;
+
+/* builtin calling convention (like a MEX gateway): nout output slots,
+   nin inputs; outputs are new references */
+typedef int (*mrt_fn)(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in);
+
+/* function handle payload */
+typedef struct {
+    char *name;        /* named handle: @sin -> "sin"; anonymous: its text */
+    mrt_fn fn;         /* implementation (builtin or generated)           */
+    int ncap;          /* captured values of an anonymous function         */
+    mrt_val **cap;
+    int anon;
+} mrt_fhandle;
+
+struct mrt_val {
+    long refs;         /* reference count; < 0 immortal */
+    mrt_cls cls;
+    int cplx;          /* MRT_DOUBLE only: complex storage */
+    int nd;            /* >= 2 */
+    mrt_int n;         /* number of elements */
+    mrt_int dim[MRT_MAXND];
+    void *data;        /* double[n] / double[2n] / mrt_bool[n] / mrt_char[n] /
+                          mrt_val*[n] (cell) / mrt_val*[n*nf] (struct,
+                          element-major: element i field j at i*nf + j) /
+                          mrt_fhandle (func) */
+    int nf;            /* struct: number of fields */
+    char **fn;         /* struct: field names (owned) */
+};
+
+/* random stream state (mrt_rand.c) */
+typedef struct {
+    int type;              /* 0 = mt19937ar ('twister') */
+    unsigned int mt[625];  /* 624 words + index, MATLAB's State layout */
+    double seed;
+    int normal;            /* 0 Ziggurat, 1 Polar, 2 Inversion */
+} mrt_rng;
+
+struct mrt_ctx {
+    char errid[128];
+    char errmsg[1024];
+    char warnid[128];      /* lastwarn */
+    char warnmsg[1024];
+    int nwarn;             /* warnings issued since the context was made */
+    int warn_display;      /* nonzero: report warnings through warn_cb */
+    void (*warn_cb)(mrt_ctx *c, const char *id, const char *msg);
+    mrt_rng rng;
+    void *user;
+};
+
+/* ---- context ----------------------------------------------------------- */
+void mrt_ctx_init(mrt_ctx *c);
+int  mrt_error(mrt_ctx *c, const char *id, const char *fmt, ...);
+void mrt_warning(mrt_ctx *c, const char *id, const char *fmt, ...);
+void mrt_clear_error(mrt_ctx *c);
+
+/* ---- values ------------------------------------------------------------ */
+/* new value with the given class and size (data zeroed); NULL + error on
+   failure. Negative sizes count as 0, trailing singleton dims (beyond 2)
+   are dropped. */
+mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim);
+mrt_val *mrt_new2(mrt_ctx *c, mrt_cls cls, int cplx, mrt_int m, mrt_int n);
+mrt_val *mrt_scalar(mrt_ctx *c, double x);
+mrt_val *mrt_cscalar(mrt_ctx *c, double re, double im);
+mrt_val *mrt_bool_scalar(mrt_ctx *c, int b);
+mrt_val *mrt_str(mrt_ctx *c, const char *s);          /* 1-by-n char (or 0x0 for "") */
+mrt_val *mrt_new_struct(mrt_ctx *c, int nd, const mrt_int *dim, int nf, const char *const *names);
+mrt_val *mrt_new_func(mrt_ctx *c, const char *name);  /* handle to a builtin */
+
+mrt_val *mrt_ref(mrt_val *v);       /* +1 reference (immortal: no-op) */
+void     mrt_free(mrt_val *v);      /* -1 reference, frees at 0 (NULL ok) */
+mrt_val *mrt_copy(mrt_ctx *c, const mrt_val *v);       /* deep copy of the top level */
+int      mrt_unshare(mrt_ctx *c, mrt_val **v);          /* copy if shared */
+void     mrt_make_immortal(mrt_val *v);
+
+/* data access */
+double   *mrt_re(const mrt_val *v);   /* real double data (cplx == 0) */
+double   *mrt_cx(const mrt_val *v);   /* interleaved complex data     */
+mrt_bool *mrt_lg(const mrt_val *v);
+mrt_char *mrt_ch(const mrt_val *v);
+mrt_val **mrt_cells(const mrt_val *v);
+
+/* size helpers */
+int  mrt_is_empty(const mrt_val *v);
+int  mrt_is_scalar(const mrt_val *v);
+int  mrt_is_vector(const mrt_val *v);
+int  mrt_same_size(const mrt_val *a, const mrt_val *b);
+mrt_int mrt_rows(const mrt_val *v);
+mrt_int mrt_cols(const mrt_val *v);           /* product of dims 2.. */
+const char *mrt_class_name(const mrt_val *v);
+int  mrt_is_numeric(const mrt_val *v);        /* double */
+int  mrt_is_real(const mrt_val *v);           /* not complex storage */
+/* drop the complex storage when every imaginary part is +-0 (the clean
+   up MATLAB applies to computed results) */
+int  mrt_clean_complex(mrt_ctx *c, mrt_val **v);
+int  mrt_to_complex(mrt_ctx *c, mrt_val **v); /* give a double value complex storage */
+
+/* value of a scalar / integer argument (errors with MATLAB ids) */
+int mrt_get_double(mrt_ctx *c, const mrt_val *v, double *x);
+int mrt_get_string(mrt_ctx *c, const mrt_val *v, char *buf, size_t size);
+int mrt_is_string(const mrt_val *v, const char *s);   /* char row equal to s, case-insensitive */
+
+/* ---- calling builtins by name ------------------------------------------ */
+mrt_fn mrt_lookup(const char *name);
+int    mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in);
+/* name of the i-th builtin (NULL past the end) */
+const char *mrt_builtin_name(int i);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* MRT_H */

@@ -1,0 +1,107 @@
+/*
+ * mrt_internal.h - helpers shared by the mrt sources.
+ */
+#ifndef MRT_INTERNAL_H
+#define MRT_INTERNAL_H
+
+#include "mrt/mrt.h"
+
+#include <math.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+#ifndef M_LN2
+#define M_LN2 0.69314718055994530942
+#endif
+#ifndef M_LN10
+#define M_LN10 2.30258509299404568402
+#endif
+
+typedef struct {
+    double re;
+    double im;
+} mrt_z;
+
+/* core */
+int     mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *dimo, mrt_int *n);
+mrt_int mrt__prod(const mrt_int *d, int n);
+double  mrt__getd(const mrt_val *v, mrt_int k);
+double  mrt__geti(const mrt_val *v, mrt_int k);
+void    mrt_rng_init(mrt_rng *r);
+
+/* argument checks with MATLAB's identifiers */
+int mrt__nargchk(mrt_ctx *c, int nin, int lo, int hi, int nout, int nouthi);
+#define MRT_ARGS(lo, hi, nouthi) \
+    do { if (mrt__nargchk(c, nin, (lo), (hi), nout, (nouthi))) return MRT_ERR; } while (0)
+
+/* new value with the size of v */
+mrt_val *mrt__like(mrt_ctx *c, const mrt_val *v, mrt_cls cls, int cplx);
+/* output slot helper: stores v in out[0] (v may be NULL after an error) */
+int mrt__ret(mrt_val **out, mrt_val *v);
+/* dims of v padded to nd entries */
+void mrt__dims(const mrt_val *v, int nd, mrt_int *d);
+/* is v a real double/logical/char scalar with an integer value */
+int mrt__is_intscalar(const mrt_val *v);
+/* is v the char row s (case-sensitive) */
+int mrt__streq(const mrt_val *v, const char *s);
+
+/* implicit expansion (mrt_elem.c): output size of a two-input
+   element-wise operation (MATLAB:dimagree on mismatch), and an iterator
+   giving the source indices ia/ib of each output element */
+int mrt__expand_dims(mrt_ctx *c, const mrt_val *a, const mrt_val *b, int *nd, mrt_int *d);
+typedef struct {
+    int nd;
+    mrt_int d[MRT_MAXND];
+    mrt_int sa[MRT_MAXND], sb[MRT_MAXND];   /* strides (0 for expanded dims) */
+    mrt_int cnt[MRT_MAXND];
+    mrt_int ia, ib;
+} mrt__iter;
+void mrt__iter_init(mrt__iter *it, int nd, const mrt_int *d, const mrt_val *a, const mrt_val *b);
+void mrt__iter_next(mrt__iter *it);
+
+/* size arguments of zeros/ones/...: (), (n), (m,n,...), ([m n ...]),
+   followed by an optional class name or 'like', p (mrt_create.c).
+   cls and cplx receive the class/complexity asked for ('like'), defaulting to
+   defcls/real. like_ok: classes 'like' accepts (bit per mrt_cls);
+   badlike_id/msg: error for others. */
+int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsigned like_ok,
+                   const char *badlike_id, const char *badlike_msg, int *nd, mrt_int *dim,
+                   mrt_cls *cls, int *cplx);
+
+/* a:d:b on doubles (mrt_create.c) */
+int mrt__colon(mrt_ctx *c, double a, double d, double b, mrt_val **out);
+
+/* MT19937 (mrt_rand.c) */
+void mrt__mt_seed(mrt_rng *r, unsigned int s);
+unsigned int mrt__mt_next(mrt_rng *r);
+double mrt__mt_double(mrt_rng *r);
+
+/* complex arithmetic (mrt_cmath.c) */
+mrt_z mrt_z_make(double re, double im);
+mrt_z mrt_z_mul(mrt_z a, mrt_z b);
+mrt_z mrt_z_div(mrt_z a, mrt_z b);
+double mrt_z_abs(mrt_z a);
+mrt_z mrt_z_exp(mrt_z a);
+mrt_z mrt_z_log(mrt_z a);
+mrt_z mrt_z_sqrt(mrt_z a);
+mrt_z mrt_z_pow(mrt_z a, mrt_z b);
+mrt_z mrt_z_sin(mrt_z a);
+mrt_z mrt_z_cos(mrt_z a);
+mrt_z mrt_z_tan(mrt_z a);
+mrt_z mrt_z_sinh(mrt_z a);
+mrt_z mrt_z_cosh(mrt_z a);
+mrt_z mrt_z_tanh(mrt_z a);
+mrt_z mrt_z_asin(mrt_z a);
+mrt_z mrt_z_acos(mrt_z a);
+mrt_z mrt_z_atan(mrt_z a);
+mrt_z mrt_z_asinh(mrt_z a);
+mrt_z mrt_z_acosh(mrt_z a);
+mrt_z mrt_z_atanh(mrt_z a);
+
+/* builtins: declarations of every mrt_bi_<name> */
+#define MRT_BUILTIN(name, cfn) int cfn(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in);
+#include "mrt_builtins.h"
+#undef MRT_BUILTIN
+
+#endif
