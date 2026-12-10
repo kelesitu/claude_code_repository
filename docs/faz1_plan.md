@@ -18,8 +18,8 @@ Amaç: amaç ve kısıt fonksiyonlarınızı (MATLAB kodu) C'ye çevirip MEX ola
 | # | Adım | Durum |
 |---|---|---|
 | 1 | MATLAB ayrıştırıcısı (dönüştürücünün ön ucu) ve kod envanteri aracı `ip_envanter` | Yazıldı. Envanter, kodunuz hazır olduğunda son denetim olarak kullanılacak (isteğe bağlı) |
-| 2 | Temel fonksiyon ve dil kapsamı listesi ([faz1_temel_liste.md](faz1_temel_liste.md)) ve MATLAB ölçümü `ip_ref_run('temel')` | Liste ve üretici yazıldı (5388 vaka); koşunuzu bekliyor |
-| 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Referanstan sonra |
+| 2 | Temel fonksiyon ve dil kapsamı listesi ([faz1_temel_liste.md](faz1_temel_liste.md)) ve MATLAB ölçümü `ip_ref_run('temel')` | Referans alındı: `matlab/ref/out/ref_temel.mat` (5388 vaka) |
+| 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Sürüyor. Linux'ta 4151 vaka MATLAB ile aynı; 1230 vaka henüz yazılmamış bölümlerde (doğrusal cebir, polinom/interp, struct/hücre, metin, rastgele sayı); 5 fark (aşağıda) |
 | 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | |
 | 5 | Örnek amaç ve kısıt fonksiyonları (benim yazdığım): MATLAB ile C'nin değerleri, sayısal türev tutarlılığı, süre, parfor | |
 | 6 | Faz2: interior-point çözücü | |
@@ -102,3 +102,30 @@ Yüklenecek dosyalar: `matlab/faz1/out/envanter.txt` ve `envanter.mat`. Yükleme
 - **Dinamik değerler:** durum sayıları değiştiği ve `minreal` x'e göre dereceyi değiştirebildiği için C tarafındaki değerlerin türü ve boyutları çalışma anında belirlenecek. Desteklenecek türler: double, karmaşık, mantıksal, char, struct, hücre ve model nesneleri. Anlamlar MATLAB'ınkiyle aynı olacak: örtük genişletme, `sqrt(-1)` ile karmaşığa geçiş, boş dizi kuralları.
 - **Frekans ızgarası (100–1000 nokta):** frekans döngüleri ve 3-B frekans yanıtı dizileri doğrudan C çekirdeklerine gider. `mussv` ve `freqresp` gibi işlemler tek çağrıda bütün ızgarayı işler (Faz0b ölçümleri: 400 frekansta ctrl_mex 16–170 ms).
 - **Amaç ve kısıtın ortak hesapları:** fmincon aynı x için önce amacı, sonra kısıtı çağırır. Üretilen C, her fonksiyonun ağır ara sonuçlarını x'in bit düzeyindeki değerine göre önbelleğe alır, böylece ortak hesap bir kez yapılır. Ortak olmayan durumda önbelleğin maliyeti ihmal edilebilir. `persistent` kullanılmadığı için önbellek tamamen dönüştürücünün denetiminde kalır ve parfor güvenliğini bozmaz (her iş parçacığının kendi bağlamı olur).
+
+## Adım 3: C çalışma kütüphanesi (mrt) — durum
+
+Denetim: `python3 tests/py/ref_temel_check.py` (Linux, `build/libmrt.so`), bölüm seçmek için `--only indirge sirala`.
+
+| Parti | Kapsam | Sonuç |
+|---|---|---|
+| 1 | oluşturma, eleman eleman matematik, işleçler | tamam |
+| 2 | dizinleme, birleştirme, biçim fonksiyonları | tamam |
+| 3 | indirgemeler (sum … maxk), sıralama ve küme fonksiyonları | indirge 1209/1212, sirala 264/264 |
+| 4 | doğrusal cebir | sırada |
+| 5 | polinom/interp, struct/hücre, metin | sırada |
+| — | rastgele sayılar (rng, rand, randn, randi, randperm, RandStream) | `ref_rasgele.mat` bekleniyor |
+
+Bilinen farklar (MATLAB'ın davranışı modellenemedi; ileride küçük bir yoklama ile çözülecek):
+
+- `prod(x,'omitnan')` ve `cumtrapz(x)`: x'te hem NaN hem Inf bulunan karmaşık uç durum (3 vaka).
+- `char` birden çok girdiyle ve hücre girdisiyle (2 vaka; 5. partide).
+
+Ölçülen kurallardan bazıları:
+
+- Toplam ve çarpım ilk elemandan sırayla birikir; 1000 elemanlık vektörlerde bit bit aynı.
+- Karmaşık sıralama: önce büyüklük, sonra açı. Artan sıralamada sanal kısmı -0 olan sayı +0 sayılır (-1-0i ile -1+0i eşit); azalan sıralamada açı olduğu gibi alınır. İki sonsuz büyüklükte reel kısım belirler.
+- `sort`, `sortrows`, `unique` kararlıdır; NaN artan sıralamada sonda, azalanda başta. Küme fonksiyonlarında her NaN ayrı değerdir.
+- `mode` NaN'ları ayrı değer sayar; sanal kısımları sıfır olan karmaşık girdiyi reel işler. `median(x,'all')` da öyle; boyutlu `median` karmaşık sırayı kullanır.
+- `maxk`/`mink` NaN'ı her iki yönde sona koyar; `any` NaN parçası olan elemanı yok sayar.
+

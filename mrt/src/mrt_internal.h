@@ -41,6 +41,9 @@ int      mrt__convert(mrt_ctx *c, const mrt_val *x, mrt_cls cls, int cplx, mrt_v
 /* shape of find(x) with k hits; field position in a struct (-1) (mrt_index.c) */
 void mrt__find_shape(const mrt_val *x, mrt_int k, mrt_int *d);
 int  mrt__field_index(const mrt_val *s, const char *name);
+/* MATLAB's order of two numbers (mrt_sort.c): > 0 when a is larger; complex values by abs,
+   then angle (raw: descending sort's angle convention) */
+int  mrt__zcmp(mrt_z a, mrt_z b, int cplx, int raw);
 /* isequal / isequaln of two values (mrt_shape.c) */
 int  mrt__isequal(const mrt_val *a, const mrt_val *b, int nan_equal);
 
