@@ -15,6 +15,9 @@ function R = ip_mu_kiyas(G, blk, w, ab13, dosya)
 %   matrix, called as ab13(Z, K, T) with SLICOT's block sizes K and types T
 %   (1 real, 2 complex), built from blk. For SLICOT's mucomp MEX:
 %       ab13 = @(Z, K, T) mucomp(Z, K, T)
+%   ab13 = 'ab13md': an ab13md MEX called as
+%       [~, bound, D, ~, ~] = ab13md('N', Z, nblock, itype, x)
+%   (x: zeros(numel(nblock) + number of real blocks - 1, 1)).
 %   Default: @mucomp when such a MEX is on the path, otherwise skipped.
 %
 %   Timed (each the best of 3 runs; wall clock, tic/toc):
@@ -35,7 +38,9 @@ end
 if nargin < 3 || isempty(w)
     w = logspace(-3, 3, 400);
 end
-if nargin < 4 || isempty(ab13)
+if nargin >= 4 && ischar(ab13) && strcmpi(ab13, 'ab13md')
+    ab13 = @ab13md_ust;
+elseif nargin < 4 || isempty(ab13)
     ab13 = [];
     if exist('mucomp', 'file') == 3
         ab13 = @(Z, K, T) mucomp(Z, K, T);
@@ -176,6 +181,12 @@ for r = 1:3
     f();
     t = min(t, toc(t0));
 end
+end
+
+function ub = ab13md_ust(Z, K, T)
+% the ab13md MEX form [~, bound, D, ~, ~] = ab13md(fact, Z, nblock, itype, x)
+x = zeros(numel(K) + sum(T == 1) - 1, 1);
+[~, ub, ~, ~, ~] = ab13md('N', Z, K, T, x);
 end
 
 function [K, T] = slicot_blk(blk)
