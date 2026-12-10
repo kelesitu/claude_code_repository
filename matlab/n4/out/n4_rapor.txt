@@ -1,13 +1,13 @@
-ip_n4 raporu - 2026-12-10 12:54
+ip_n4 raporu - 2026-12-10 13:12
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev32\matlab\ctrl\ctrl_mex.mexw64 (10-Ara-2026 12:17:43)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev33\matlab\ctrl\ctrl_mex.mexw64 (10-Ara-2026 13:11:54)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-robust        186    171      2        5      8      0 |      5.67      2.68
-toplam        186    171      2        5      8      0 |      5.67      2.68
+robust        186    173      0        5      8      0 |      4.79      2.78
+toplam        186    173      0        5      8      0 |      4.79      2.78
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
      148  realizasyon ayni
@@ -37,11 +37,11 @@ toplam        186    171      2        5      8      0 |      5.67      2.68
        1  C [0.07383215 0.07383957] M [0.07370258 0.07385148], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 2.4e-15
        1  C [0.1084712 0.1084821] M [0.1082715 0.108488], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 3.3e-15
        1  C [0.1642102 0.1642267] M [0.1639249 0.1642564], frekans C 3.70893 / M 3.6936, wcu kutup uzakligi 9.7e-16
-       1  C [0.2172194 0.2172412] M [0.2168123 0.217246], frekans C 3.30568 / M 3.30157, wcu kutup uzakligi 7.8e-16
+       1  C [0.2172194 0.2172412] M [0.2168123 0.217246], frekans C 3.30568 / M 3.30157, wcu kutup uzakligi 7.8e-16, VaryFrequency C 75 / M 38 nokta, M frekanslarinda C alt 9.7e-15 ust 5.5e-15
        1  C [0.2172194 0.2172412] M [0.2168166 0.2172503], frekans C 3.30568 / M 3.30001
        1  C [0.3620323 0.3620687] M [0.361361 0.3620838], frekans C 3.30568 / M 3.30001, wcu kutup uzakligi 7.2e-16
        1  C [0.3691608 0.3691979] M [0.3685129 0.3692574], frekans C 3.64425 / M 3.63443, wcu kutup uzakligi 6.8e-16
-       1  C [0.4338849 0.4339285] M [0.4330659 0.433932], frekans C 3.35812 / M 3.35483, wcu kutup uzakligi 2.1e-15
+       1  C [0.4338849 0.4339285] M [0.4330659 0.433932], frekans C 3.35812 / M 3.35483, wcu kutup uzakligi 2.1e-15, VaryFrequency C 85 / M 43 nokta, M frekanslarinda C alt 1.1e-14 ust 5.8e-15
        1  C [0.4338849 0.4339285] M [0.4330858 0.433952], frekans C 3.35812 / M 3.34961
        1  C [0.7231415 0.7232142] M [0.7218097 0.7232533], frekans C 3.35812 / M 3.34961, wcu kutup uzakligi 1.4e-15
        1  C [0.8210508 0.8211334] M [0.8196243 0.8212819], frekans C 3.70893 / M 3.69361, wcu kutup uzakligi 3.1e-15
@@ -124,8 +124,6 @@ toplam        186    171      2        5      8      0 |      5.67      2.68
        1  ust C/M-1 [5.8e-03, 5.8e-03], alt M/C-1 en kotu -1.7e-09, sertifika 8.6e-17
        1  ust C/M-1 [6.2e-04, 6.2e-04], alt M/C-1 en kotu -6.5e-02, sertifika 1.3e-16
 -- FAIL:
-   robust/robstab/siso_varyfreq/Ts0 : info.Model / Frequency / Bounds
-   robust/robstab/siso_varyfreq/Ts0.1 : info.Model / Frequency / Bounds
 -- betik hatalari:
 -- atlanan durumlarin nedenleri:
        6  mussv: repeated scalar blocks [k 0], k > 1, are not supported yet
@@ -159,26 +157,26 @@ toplam        186    171      2        5      8      0 |      5.67      2.68
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1773.7         38.3     46.3
-   ss(zpk)                    1095.8         39.4     27.8
-   zpk(ss 6)                  3096.1        213.1     14.5
-   tf(ss 6)                   5273.6        238.3     22.1
-   tf(zpk)                    1585.9         62.1     25.5
-   feedback ss                1390.3         51.8     26.8
-   mtimes tf*ss               4070.1         67.8     60.0
-   plus zpk+zpk               5607.7         45.9    122.2
-   inv ss (disc.)                NaN         30.6      NaN
-   minreal ss                 3753.9         72.6     51.7
-   ss(improper tf)             927.6         33.9     27.3
-   freqresp 200 pt            1587.0        177.9      8.9
-   freqresp disc.             1605.3         96.5     16.6
-   connect + AP              19841.8         84.8    234.0
-   getValue genss             1834.1         34.8     52.7
-   setBlockValue              1142.5         62.2     18.4
-   NominalValue uss           1947.9         34.2     56.9
-   mussv 4x4                  9751.4        223.8     43.6
-   loopsens 2x2              19951.9         87.0    229.3
-   diskmargin SISO            6663.6        236.8     28.1
-   diskmargin 2x2            64560.5        834.4     77.4
-   diskmargin(P,C) 2x2       82233.8       6477.5     12.7
-   robstab uss               52706.2        237.9    221.6
+   ss(tf 2x2)                  988.6         33.8     29.2
+   ss(zpk)                     603.9         27.3     22.1
+   zpk(ss 6)                  1816.2        147.4     12.3
+   tf(ss 6)                   3345.9        147.6     22.7
+   tf(zpk)                    1005.3         30.1     33.4
+   feedback ss                 828.7         42.9     19.3
+   mtimes tf*ss               2646.0         44.2     59.9
+   plus zpk+zpk               4477.3         50.8     88.2
+   inv ss (disc.)                NaN         35.6      NaN
+   minreal ss                 2473.6         68.5     36.1
+   ss(improper tf)             631.6         34.3     18.4
+   freqresp 200 pt            1136.6        177.6      6.4
+   freqresp disc.              816.7         94.9      8.6
+   connect + AP              25304.4         62.4    405.3
+   getValue genss             1078.2         37.7     28.6
+   setBlockValue               563.9         47.6     11.8
+   NominalValue uss           1847.2         37.8     48.8
+   mussv 4x4                  8158.9        225.4     36.2
+   loopsens 2x2              15441.8         88.6    174.3
+   diskmargin SISO            4649.0        243.3     19.1
+   diskmargin 2x2            42281.8        799.5     52.9
+   diskmargin(P,C) 2x2       69954.9       3479.4     20.1
+   robstab uss               48398.7        244.1    198.3
