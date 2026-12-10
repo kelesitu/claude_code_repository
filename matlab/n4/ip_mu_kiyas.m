@@ -1,4 +1,4 @@
-function R = ip_mu_kiyas(G, blk, w, ab13, dosya)
+function R = ip_mu_kiyas(G, blk, w, ab13, dosya, butce)
 %IP_MU_KIYAS  mussv speed and bound comparison on the same frequency
 %   responses: ctrl (C), MATLAB's mussv and an AB13MD MEX (SLICOT).
 %
@@ -6,6 +6,13 @@ function R = ip_mu_kiyas(G, blk, w, ab13, dosya)
 %   R = ip_mu_kiyas(G, blk, w)
 %   R = ip_mu_kiyas(G, blk, w, ab13)
 %   R = ip_mu_kiyas(G, blk, w, ab13, dosya)  report appended to dosya
+%   R = ip_mu_kiyas(G, blk, w, ab13, dosya, butce)
+%       butce: time budget of AB13MD per model in seconds (default 30).
+%       AB13MD runs over the frequencies in an interleaved order until the
+%       budget is spent; its time is then given per frequency and
+%       extrapolated to all frequencies, and its bounds are compared at
+%       the frequencies it reached. Every timing is repeated (best of 3)
+%       only while one run takes less than 2 s.
 %
 %   G may be one model (ss/tf/zpk) or a struct of models, e.g.
 %   struct('Si', Si, 'So', So, 'Ti', Ti, 'To', To); blk is then applied to
@@ -45,6 +52,9 @@ elseif nargin < 4 || isempty(ab13)
     if exist('mucomp', 'file') == 3
         ab13 = @(Z, K, T) mucomp(Z, K, T);
     end
+end
+if nargin < 6 || isempty(butce)
+    butce = 30;
 end
 if nargin < 5 || isempty(dosya)
     here = fileparts(mfilename('fullpath'));
@@ -86,10 +96,19 @@ for i = 1:numel(models)
         if size(H, 1) ~= size(H, 2) || any(b(:, 2) > 0 & b(:, 1) ~= b(:, 2))
             note{end+1} = 'AB13MD kare bloklar ister: atlandi'; %#ok<AGROW>
         else
+            % interleaved order: a budget cut still covers the whole band
+            ord = bitrevord(numel(w));
             nerr = 0;
+            ndone = 0;
+            nrun = 0;
             t(1) = best3(@() ab_all());
+            if ndone < numel(w)
+                t(1) = t(1) / ndone * numel(w);
+                note{end+1} = sprintf('AB13MD %g s butcesinde %d/%d frekans (sure %d frekansa oranlandi, %.2f ms/frekans)', ...
+                    butce, ndone, numel(w), numel(w), 1e3 * t(1) / numel(w)); %#ok<AGROW>
+            end
             if nerr > 0
-                note{end+1} = sprintf('AB13MD hata %d frekansta', nerr / 3); %#ok<AGROW>
+                note{end+1} = sprintf('AB13MD hata %d frekansta', round(nerr / nrun)); %#ok<AGROW>
             end
         end
     end
@@ -149,12 +168,19 @@ if fid > 0
 end
 
     function ab_all()
-        for k = 1:numel(w)
+        nrun = nrun + 1;
+        t0 = tic;
+        ndone = 0;
+        for k = ord
             try
                 ub_ab(k) = ab13(H(:, :, k), K, T);
             catch
                 ub_ab(k) = NaN;
                 nerr = nerr + 1;
+            end
+            ndone = ndone + 1;
+            if toc(t0) > butce
+                break;
             end
         end
     end
@@ -175,11 +201,29 @@ end
 end
 
 function t = best3(f)
+% best of 3 runs; a run of 2 s or more is not repeated
 t = Inf;
 for r = 1:3
     t0 = tic;
     f();
     t = min(t, toc(t0));
+    if t >= 2
+        break;
+    end
+end
+end
+
+function o = bitrevord(n)
+% 1:n in an interleaved order (every 2^k-th point first)
+o = zeros(1, 0);
+step = 2^nextpow2(n);
+seen = false(1, n);
+while step >= 1
+    k = 1:step:n;
+    k = k(~seen(k));
+    o = [o, k]; %#ok<AGROW>
+    seen(k) = true;
+    step = step / 2;
 end
 end
 
