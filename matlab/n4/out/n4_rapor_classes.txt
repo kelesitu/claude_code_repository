@@ -1,16 +1,16 @@
-ip_n4 raporu - 2026-12-10 09:48
+ip_n4 raporu - 2026-12-10 10:28
 MATLAB 9.7.0.1737446 (R2019b) Update 9 (win64), Control 10.7, Robust 6.7
 Derleyici: Microsoft Visual C++ 2017 (C) 15.0
-ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev27\matlab\ctrl\ctrl_mex.mexw64 (10-Ara-2026 09:48:25)
+ctrl_mex: C:\Users\xxxx\Desktop\claude_workspace\interior_point\faz0\claude_code_repository-dev28\matlab\ctrl\ctrl_mex.mexw64 (10-Ara-2026 10:27:59)
 Cekirdek: 2, maxNumCompThreads: 2
 
 == 1. Dogrulama: N2 durumlari, MATLAB sonucu ile ctrl_mex sonucu
 kategori   toplam  gecti   FAIL hata-uy.   atla  betik |  MATLAB s       C s
-classes       611    526      1       70     14      0 |      8.71     10.07
-toplam        611    526      1       70     14      0 |      8.71     10.07
+classes       611    527      0       70     14      0 |      9.22     10.30
+toplam        611    527      0       70     14      0 |      9.22     10.30
    (C s: ctrl_mex + MATLAB tarafinda nesne paketleme; hiz icin bolum 3)
 -- bilgi (hata degil):
-     185  realizasyon ayni
+     186  realizasyon ayni
       78  kok sirasi ayni
       35  tf katsayilari ayni
       13  realizasyon farkli
@@ -51,7 +51,6 @@ toplam        611    526      1       70     14      0 |      8.71     10.07
        1  kesin stepinfo: referansla uyumlu (en buyuk bagil fark 5.0e-12)
        1  w = 0 yakininda kesisim (yuvarlama duzeyi)
 -- FAIL:
-   classes/inv/ultidyn : bloklar {} / C {d}
 -- betik hatalari:
 -- atlanan durumlarin nedenleri:
        5  prescale of genss/uss models is not supported
@@ -89,26 +88,26 @@ toplam        611    526      1       70     14      0 |      8.71     10.07
 
 == 3. Zamanlama (mikrosaniye / cagri; ctrl: paketlenmis girdilerle)
    islem                      MATLAB     ctrl_mex      kat
-   ss(tf 2x2)                 1586.0         39.2     40.4
-   ss(zpk)                     872.6         29.6     29.5
-   zpk(ss 6)                  2456.0        193.5     12.7
-   tf(ss 6)                   3656.4        194.2     18.8
-   tf(zpk)                     998.2         34.9     28.6
-   feedback ss                1071.4         37.8     28.4
-   mtimes tf*ss               2568.4         40.2     63.9
-   plus zpk+zpk               5013.7         54.9     91.3
-   inv ss (disc.)                NaN         31.1      NaN
-   minreal ss                 2848.7         65.2     43.7
-   ss(improper tf)             844.6         29.2     28.9
-   freqresp 200 pt            1472.2        175.5      8.4
-   freqresp disc.             1509.3        123.1     12.3
-   connect + AP              20455.8         79.2    258.2
-   getValue genss             1011.2         33.6     30.1
-   setBlockValue               913.5         42.5     21.5
-   NominalValue uss           2799.8         33.7     83.0
-   mussv 4x4                 11199.7        242.1     46.3
-   loopsens 2x2              16556.0         86.3    191.9
-   diskmargin SISO            5091.5        244.2     20.8
-   diskmargin 2x2            52052.8        890.7     58.4
-   diskmargin(P,C) 2x2       99688.4       4883.9     20.4
-   robstab uss               61148.1        232.8    262.6
+   ss(tf 2x2)                 2624.9         37.5     69.9
+   ss(zpk)                    1767.1         49.2     35.9
+   zpk(ss 6)                  6443.8        365.8     17.6
+   tf(ss 6)                   5534.7        225.7     24.5
+   tf(zpk)                    2590.1         51.2     50.6
+   feedback ss                4522.4         92.7     48.8
+   mtimes tf*ss               2503.6         87.8     28.5
+   plus zpk+zpk               6341.9         82.1     77.2
+   inv ss (disc.)                NaN         37.1      NaN
+   minreal ss                 3377.5         72.2     46.8
+   ss(improper tf)            1644.4         39.3     41.8
+   freqresp 200 pt            3855.7        333.3     11.6
+   freqresp disc.             4251.6        220.0     19.3
+   connect + AP              26441.5         86.7    305.1
+   getValue genss             1286.7         86.8     14.8
+   setBlockValue              1181.1         61.2     19.3
+   NominalValue uss           3797.8         60.4     62.8
+   mussv 4x4                 12010.4        334.4     35.9
+   loopsens 2x2              19860.4         95.2    208.6
+   diskmargin SISO            6120.2        255.1     24.0
+   diskmargin 2x2            48305.7        977.5     49.4
+   diskmargin(P,C) 2x2      110751.4       4897.9     22.6
+   robstab uss               63399.0        249.4    254.2
