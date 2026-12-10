@@ -2018,6 +2018,7 @@ if lone && strcmp(op, 'sminreal')
         'Undefined function ''sminreal'' for input arguments of type ''%s''.', class(a{1}));
 end
 [p, reg] = ctrl_pack(a{1}, reg);
+pin = p;
 if lone && strcmp(op, 'minreal')
     % classes/minreal/<block>: the block itself (MATLAB keeps its class)
     Rs = p;
@@ -2086,8 +2087,23 @@ if strcmp(op, 'inv') && ~isempty(v.E)
     % variables eliminated where they are solvable (classes/inv/
     % tunableGain: MATLAB order 0). A genss value must be regular; the
     % nominal value of a uss (ultidyn at 0) need not be (MATLAB accepts
-    % inv(ultidyn))
-    v = elim_av(v);
+    % inv(ultidyn)); a singular value of a static model is the inverse of
+    % its gain as MATLAB's inv gives it (classes/inv/ultidyn: inv(0) = Inf)
+    N = size(v.A, 1);
+    v0 = ctrl_mex('getValue', pin);
+    if isempty(v0.A) && N > 0 && rank(v.A - 0.7071 * v.E) < N && rank(v.A + 1.3 * v.E) < N
+        ws = warning('off', 'all');
+        Di = inv(v0.D);
+        warning(ws);
+        [ny, nu] = size(Di);
+        v.A = zeros(0);
+        v.B = zeros(0, nu);
+        v.C = zeros(ny, 0);
+        v.D = Di;
+        v.E = [];
+    else
+        v = elim_av(v);
+    end
     Rs.value = v;
     N = size(v.A, 1);
     if ~isempty(v.E) && strcmp(Rs.cls, 'genss') && N > 0 && ...

@@ -237,5 +237,6 @@ Kullanıcı kararı: girdiler R2019b ve sonrasındaki tüm sürümlerin kabul et
     - Sayısal `step` sözdizimleri MATLAB'ın eski çıkış sırasıyla `[y, x, t]`: ikinci çıkış gerçekleştirmenin durum yörüngesi (durumsuzsa [], classes step/double: MATLAB [0 0]); num/den `tf2ss` (denetleyici kanonik biçim) ile gerçeklenir.
     - `inv(ultidyn)`: nominal değerin (Δ = 0) tekil demetinde E ve A'da hiçbir satır/sütunda yer almayan değişkenler atılır → derece 0 (MATLAB 0). Değer D = 0; MATLAB'ın değeri bilinmiyor, N4 statik modellerde iki kazancı da yazar.
     - delay/robust/uss/make (gecikmeli tf · uss) atlanıyordu: çok işlenenli birleştirmede ilk işlenen `copy`'den geçince gecikme blokları gecikmeli ss'ye geri dönüyordu; artık doğrudan işleme girer (Octave'da frekans yanıtı 6e-17).
-  - **Sırada:** classes ve delay yeniden koşusu.
+  - **Round 22 (round 21 yeniden koşusu):** delay 1177 durum 0 FAIL (uss/make artık geçiyor), classes 611 durum 1 FAIL: `inv(ultidyn)` nominal değeri MATLAB'da statik Inf. Statik girdinin tekil değeri artık MATLAB'ın `inv`'i ile (inv(0) = Inf); dinamik tekil durumlar eskisi gibi.
+  - **Sırada:** classes yeniden koşusu (delay temiz).
 - **`classes` kategorisi** (round 13, `ip_n4_run('classes')`): her işlem her nesne sınıfıyla (sayı, ss, tf, zpk, ayrık ss, 2×2 ss, genss, uss'nin `feedback` sonrası genss'si, uss, ultidyn, tunableGain, gecikmeli tf/ss) hem MATLAB'da hem ctrl'de çalıştırılır; MATLAB'ın kabul edip ctrl'ün reddettiği her durum FAIL.
