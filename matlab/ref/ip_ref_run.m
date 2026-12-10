@@ -25,7 +25,8 @@ function summary = ip_ref_run(varargin)
 %   mussvextract, diskmargin, robstab); classes (round 13: which object
 %   classes each function accepts; meant for ip_n4_run('classes')); delay
 %   (round 14: models with time delays through every function); temel
-%   (Faz1: MATLAB core functions and value semantics, docs/faz1_temel_liste.md).
+%   (Faz1: MATLAB core functions and value semantics, docs/faz1_temel_liste.md);
+%   rasgele (Faz1: rng/rand/randn/randi/randperm/RandStream streams).
 %
 %   Please send back the whole matlab/ref/out folder (for example by
 %   committing it to the dev branch). If the summary lists script errors
@@ -42,7 +43,7 @@ end
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
     'sizes', 'names', 'descriptor', 'realize', 'extra', ...
     'query', 'freq', 'time', 'disc', 'loop', 'probe', 'probe2', 'probe3', 'probe4', 'probe5', 'probe6', 'probe7', ...
-    'robust', 'classes', 'delay', 'temel'};
+    'robust', 'classes', 'delay', 'temel', 'rasgele'};
 opts = struct('Parallel', false, 'Resume', true, 'Verbose', false);
 optnames = fieldnames(opts);
 cats = {};

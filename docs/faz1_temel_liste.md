@@ -141,7 +141,19 @@ Her satırdaki "biçimler" MATLAB R2019b'nin kabul ettiği çağrılardır; öl�
 | `contains`, `startsWith`, `endsWith`, `str2double`, `num2cell` | char ve hücre girdisi |
 | `regexp`, `regexprep` | önerim: yalnızca kullanıyorsanız |
 
-### 4.8 Diğer
+### 4.8 Rastgele sayılar
+
+Amaç: aynı tohumdan MATLAB'la bit düzeyinde aynı sayı dizisi. Ölçüm: `ip_ref_run('rasgele')`.
+
+| Fonksiyon | Biçimler / ölçülecekler |
+|---|---|
+| `rng` | `rng(tohum)`, `rng(tohum, tip)`, `rng('default')`, `s = rng; ...; rng(s)`, `rng('shuffle')` (saatten tohum; MATLAB'la karşılaştırılamaz). Tipler: `'twister'` (varsayılan), `'simdTwister'`, `'combRecursive'`, `'multFibonacci'`, `'philox'`, `'threefry'`, `'v4'`, `'v5uniform'`, `'v5normal'` |
+| `rand`, `randn` | boyut biçimleri, `'like'` (karmaşık), ardışık çağrıların akışı nasıl tükettiği; `randn`'in normal dönüşümleri (`Ziggurat`, `Polar`, `Inversion`) |
+| `randi` | `randi(imax, ...)`, `randi([imin imax], ...)`, büyük aralıklar (2^32 üstü, 2^53'e kadar) |
+| `randperm` | `randperm(n)`, `randperm(n, k)` |
+| `RandStream` | `RandStream(tip, 'Seed', s, 'NormalTransform', ...)`, `FullPrecision`, `Antithetic`, `Substream`, `RandStream.create(..., 'NumStreams', 'StreamIndices')`, `rand(s, ...)`; eski sözdizimi `rand('twister', s)` |
+
+### 4.9 Diğer
 
 | Fonksiyon | Önerilen davranış |
 |---|---|
@@ -157,11 +169,10 @@ Aşağıdakileri kullanıyorsanız söyleyin, listeye ekleyelim:
 - `single` ve tam sayı türleri (`int32` ...), `string` (`"..."`), `sparse`, `table`, `containers.Map`, `classdef`.
 - `global` ve `persistent`. Sizin cevabınıza göre kullanılmıyor.
 - `eval`, `evalin`, `assignin`, `load`/`save` ve dosya işlemleri, grafik (`plot`, `figure`, ...).
-- `rand`, `randn`: amaç fonksiyonunda rastgelelik sayısal türevi bozar.
 
 ## 6. Doğrulama sırası
 
-1. **Referans (sizin makinenizde):** `ip_ref_run('temel')` bu listedeki her biçimi ve kenar durumunu MATLAB'da çalıştırıp sonuçları kaydeder.
+1. **Referans (sizin makinenizde):** `ip_ref_run('temel')` ve `ip_ref_run('rasgele')` bu listedeki her biçimi ve kenar durumunu MATLAB'da çalıştırıp sonuçları kaydeder.
 2. **C çalışma kütüphanesi:** listedeki fonksiyonlar C'de, MATLAB değerleriyle aynı türde (sınıf, boyut, karmaşıklık) çalışır. Linux'ta referansa karşı sınanır.
 3. **N4 (sizin makinenizde):** aynı vakalar MEX üzerinden MATLAB ile karşılaştırılır, parfor bit testiyle birlikte.
 4. **Dönüştürücü:** dil yapılarını kapsayan deneme fonksiyonları (benim yazdığım) C'ye çevrilir, MATLAB ile karşılaştırılır.
