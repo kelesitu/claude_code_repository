@@ -78,10 +78,12 @@ struct mrt_val {
 
 /* random stream state (mrt_rand.c) */
 typedef struct {
-    int type;              /* 0 = mt19937ar ('twister') */
-    unsigned int mt[625];  /* 624 words + index, MATLAB's State layout */
-    double seed;
+    int type;              /* generator, index into mrt_rand.c's table (0 'twister') */
     int normal;            /* 0 Ziggurat, 1 Polar, 2 Inversion */
+    double seed;
+    unsigned int mt[625];  /* mt19937ar: 624 words + index, MATLAB's State layout */
+    unsigned int w[1024];  /* state words of the other generators */
+    double dw[64];         /* double-valued state (legacy generators) */
 } mrt_rng;
 
 struct mrt_ctx {
