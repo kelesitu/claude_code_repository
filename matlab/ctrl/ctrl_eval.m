@@ -2087,11 +2087,13 @@ if strcmp(op, 'inv') && ~isempty(v.E)
     % variables eliminated where they are solvable (classes/inv/
     % tunableGain: MATLAB order 0). A genss value must be regular; the
     % nominal value of a uss (ultidyn at 0) need not be (MATLAB accepts
-    % inv(ultidyn)); a singular value of a static model is the inverse of
-    % its gain as MATLAB's inv gives it (classes/inv/ultidyn: inv(0) = Inf)
+    % inv(ultidyn)); a singular nominal value of a static uss: MATLAB's
+    % result is a uss without blocks, the inverse of the nominal gain as
+    % MATLAB's inv gives it (classes/inv/ultidyn: inv(0) = Inf, Blocks {})
     N = size(v.A, 1);
     v0 = ctrl_mex('getValue', pin);
-    if isempty(v0.A) && N > 0 && rank(v.A - 0.7071 * v.E) < N && rank(v.A + 1.3 * v.E) < N
+    if strcmp(Rs.cls, 'uss') && isempty(v0.A) && N > 0 && ...
+            rank(v.A - 0.7071 * v.E) < N && rank(v.A + 1.3 * v.E) < N
         ws = warning('off', 'all');
         Di = inv(v0.D);
         warning(ws);
@@ -2101,6 +2103,7 @@ if strcmp(op, 'inv') && ~isempty(v.E)
         v.C = zeros(ny, 0);
         v.D = Di;
         v.E = [];
+        Rs = struct('cls', 'uss', 'M', v, 'blk', {emptyblk()}, 'occ', zeros(1, 0), 'kind', 1);
     else
         v = elim_av(v);
     end
