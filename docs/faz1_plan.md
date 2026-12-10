@@ -19,7 +19,7 @@ Amaç: amaç ve kısıt fonksiyonlarınızı (MATLAB kodu) C'ye çevirip MEX ola
 |---|---|---|
 | 1 | MATLAB ayrıştırıcısı (dönüştürücünün ön ucu) ve kod envanteri aracı `ip_envanter` | Yazıldı. Envanter, kodunuz hazır olduğunda son denetim olarak kullanılacak (isteğe bağlı) |
 | 2 | Temel fonksiyon ve dil kapsamı listesi ([faz1_temel_liste.md](faz1_temel_liste.md)) ve MATLAB ölçümü `ip_ref_run('temel')` | Referans alındı: `matlab/ref/out/ref_temel.mat` (5388 vaka) |
-| 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Sürüyor. Linux'ta 4151 vaka MATLAB ile aynı; 1230 vaka henüz yazılmamış bölümlerde (doğrusal cebir, polinom/interp, struct/hücre, metin, rastgele sayı); 5 fark (aşağıda) |
+| 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Rastgele sayılar dışında tamam. Linux'ta 5374 vaka MATLAB ile aynı, 11 bilinen fark (aşağıda), 3 vaka anonim fonksiyon içerdiği için dönüştürücüyü bekliyor |
 | 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | |
 | 5 | Örnek amaç ve kısıt fonksiyonları (benim yazdığım): MATLAB ile C'nin değerleri, sayısal türev tutarlılığı, süre, parfor | |
 | 6 | Faz2: interior-point çözücü | |
@@ -113,13 +113,12 @@ Denetim: `python3 tests/py/ref_temel_check.py` (Linux, `build/libmrt.so`), böl�
 | 2 | dizinleme, birleştirme, biçim fonksiyonları | tamam |
 | 3 | indirgemeler (sum … maxk), sıralama ve küme fonksiyonları | indirge 1209/1212, sirala 264/264 |
 | 4 | doğrusal cebir (LAPACK) | lineer 882/890 |
-| 5 | polinom/interp, struct/hücre, metin | sırada |
+| 5 | polinom/interp, struct/hücre, metin | polinom 136/136, tur 96/96 (+3 anonim fonksiyon), metin 120/120 |
 | — | rastgele sayılar (rng, rand, randn, randi, randperm, RandStream) | `ref_rasgele.mat` bekleniyor |
 
 Bilinen farklar (MATLAB'ın davranışı modellenemedi; ileride küçük bir yoklama ile çözülecek):
 
 - `prod(x,'omitnan')` ve `cumtrapz(x)`: x'te hem NaN hem Inf bulunan karmaşık uç durum (3 vaka).
-- `char` birden çok girdiyle ve hücre girdisiyle (2 vaka; 5. partide).
 - Doğrusal cebirde 8 vaka, hepsi rank eksik ya da tekil girdide yuvarlama gürültüsü (MKL ile OpenBLAS farkı): `cond` (Sg, RD), tekrarlı sütunlu RD'de `svd` sıfır uzayı tabanı ve `qr` yansıtıcısı (6 vaka). Bunlar MATLAB tarafında MKL ile ayrıca denetlenecek (N4).
 
 Ölçülen kurallardan bazıları:
@@ -141,3 +140,18 @@ Doğrusal cebir (4. parti) için ölçülen kurallar:
 - `expm`: Al-Mohy & Higham (2009) ölçekleme-kare alma, üçgen girdide köşegen ve üst köşegen kesin değerle; `sqrtm`/`logm`: Schur yöntemi.
 - Özvektörler (ve karmaşık Schur vektörleri) sütun başına bir işaret ya da faz çarpanı kadar belirsizdir; bu çarpan MKL'de ve OpenBLAS'ta, hatta OpenBLAS çekirdekleri arasında farklı çıkıyor. Denetim bu çarpanı tanır ve ayrıca sayar; geri kalan her şey (değerler, normalleştirme, sıra) MATLAB'la aynı olmalı.
 
+
+Polinom, interpolasyon, struct/hücre ve metin (5. parti) için ölçülen kurallar:
+
+- `polyfit`: Vandermonde matrisi, ekonomik QR, `p = R\(Q'*y)`; uyarılar (`PolyNotUnique`, `RepeatedPointsOrRescale`) ve `S`, `mu` çıktıları MATLAB'la aynı. `roots`: baştaki ve sondaki sıfırlar atılır, eşlik matrisinin özdeğerleri.
+- `unwrap`: yalnız sonlu elemanlar kullanılır; atlama sayısı `round(dp/2π)` birikir, eşik `max(tol, π)`.
+- `spline`: not-a-knot (n+2 değerle uçları sabitlenmiş) kübik; eğimler MATLAB'ın üçlü köşegen sistemini devrik çözerek bulunur (gttrf/gttrs), katsayılar `pwch` biçiminde. `pchip`: Fritsch–Carlson eğimleri. `makima`: değiştirilmiş Akima ağırlıkları.
+- `interp1 'linear'`: `(1-t)*v(k) + t*v(k+1)`. `'nearest'` eşitlikte üst noktayı seçer. `'next'`/`'previous'` dış değer: bir yanda uç değeri, öbür yanda NaN. `'cubic'` = `'pchip'` + MATLAB uyarısı.
+- `interp1 'spline'`/`'makima'` MATLAB'da griddedInterpolant üzerinden ~1e-14 farklı yuvarlanıyor; denetimde toleransla karşılaştırılır.
+- `struct`: hücre değerleri dizi boyutunu belirler (1x1 hücre içeriği her elemana gider); `cell2mat` son hücre boyutundan başlayarak birleştirir; `orderfields` kod birimi sırasıyla; `cellfun`'ın eski metin adları (`'isempty'`, `'length'`, …) ayrıca işlenir; boş girdide çıktı double.
+- `sprintf`/`num2str`/`mat2str`: sayılar ikili değerin tam ondalık açılımından biçimlenir (C kütüphanesinin printf'ine bağlı değil; Windows ve Linux aynı sonucu verir). Kurallar: Inf/NaN yazımı; tam sayı olmayan değere `%d` verilirse `%e`; `%s` ile sayı → o kodlu karakter; biçim veri bitene kadar yinelenir, verisi kalmayan ilk dönüşümde çıktı durur; `-0` `%d` ile `0`, `%g` ile `-0`.
+- `num2str`: tam sayılarda sütun genişliği basamak sayısı+2 (NaN/Inf varsa en az 5); kesirlilerde hassasiyet `max(⌊log10 max|x|⌋+5, 5)`, genişlik hassasiyet+6 (negatif varsa +1); karmaşıkta reel ve sanal kısım ayrı genişlikte; ortak baştaki ve sondaki boş sütunlar silinir.
+- `strcat`: karakter girdilerinde her satırın sondaki boşlukları atılır; hücre girdisi varsa boşluklar korunur. `strrep` örtüşen eşleşmelerin hepsini değiştirir (`strrep('aaa','aa','b')` = `'bb'`). `strsplit` ardışık ayraçları varsayılan olarak birleştirir.
+- `regexp`/`regexprep`: kendi düzenli ifade motorumuz (MATLAB sözdizimi: `.` yeni satırı da eşler, `\b` geri silme, `\<` `\>` sözcük sınırı, adlı gruplar, ileri/geri bakış, atomik ve sahiplenici niceleyiciler). Boş eşleşmeler varsayılan olarak atlanır (`'emptymatch'` ile dahil); boş eşleşen bir döngü yinelemesi döngüyü bitirir (Perl kuralı). Python `re` ile 5175 rastgele desende karşılaştırıldı; 1 fark kaldı (iç içe sahiplenici sayılı döngü).
+
+Bir sonraki küçük yoklamada (temel2) MATLAB'a sorulacaklar: `conv` çıktı yönü (uzun satır × kısa sütun), `cplxpair` aynı reel kısımlı çiftlerin sırası, `polyder(a,b)` toplama sırası, `sprintf('%.2f',0.125)` gibi tam ortadaki yuvarlama (MATLAB'ın Windows'ta çifte mi yuvarladığı), `num2str` karmaşık tam sayı ve yalnız pozitif kesirli dizilerde genişlik, `mat2str(-0)`, `regexp` 'once' ile eşleşme yokken boyutlar, `strcmp('', zeros(1,0))`, bazı hata kimlikleri (`struct`, `cell2struct`, `cellfun` tür uyuşmazlığı).

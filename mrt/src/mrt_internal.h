@@ -116,6 +116,25 @@ mrt_z mrt_z_asinh(mrt_z a);
 mrt_z mrt_z_acosh(mrt_z a);
 mrt_z mrt_z_atanh(mrt_z a);
 
+/* growable UTF-16 text (mrt_fmt.c) */
+typedef struct {
+    mrt_char *s;
+    size_t n, cap;
+    int oom;
+} mrt__sbuf;
+void     mrt__sb_putc(mrt__sbuf *b, mrt_char ch);
+void     mrt__sb_puts(mrt__sbuf *b, const char *s);
+void     mrt__sb_free(mrt__sbuf *b);
+mrt_val *mrt__sb_val(mrt_ctx *c, mrt__sbuf *b);       /* 1-by-n char; frees b */
+/* one number in C printf syntax ("%8.3f"), MATLAB's Inf/NaN words, exact digits */
+void     mrt__fmt_double(mrt__sbuf *b, const char *spec, double v);
+/* sprintf(fmt, args...) appended to b */
+int      mrt__sprintf(mrt_ctx *c, const mrt_val *fmt, int na, mrt_val *const *args, mrt__sbuf *b);
+
+/* simple Unicode case mapping of one UTF-16 code unit (mrt_str.c) */
+mrt_char mrt__lower(mrt_char ch);
+mrt_char mrt__upper(mrt_char ch);
+
 /* builtins: declarations of every mrt_bi_<name> */
 #define MRT_BUILTIN(name, cfn) int cfn(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in);
 #include "mrt_builtins.h"

@@ -60,6 +60,8 @@ def load_lib(path):
                                    C.POINTER(C.c_char_p)]
     lib.mrt_new_struct.restype = VP
     lib.mrt_free.argtypes = [VP]
+    lib.mrt_new_func.argtypes = [C.c_void_p, C.c_char_p]
+    lib.mrt_new_func.restype = VP
     lib.mrt_call.argtypes = [C.c_void_p, C.c_char_p, C.c_int, C.POINTER(VP), C.c_int, C.POINTER(VP)]
     lib.mrt_call.restype = C.c_int
     lib.mrt_lookup.argtypes = [C.c_char_p]
@@ -224,6 +226,11 @@ class Runtime:
                         lib.mrt_free(C.cast(old, VP))
                     arr[i * nf + j] = C.cast(self.make(e), C.c_void_p).value
             return v
+        if kind == 'fh':
+            v = lib.mrt_new_func(self.ctx, pv[1].encode())
+            if not v:
+                raise RuntimeError('mrt_new_func failed: ' + self.errid())
+            return v
         raise NotImplementedError(kind)
 
     def read(self, vp):
@@ -237,7 +244,7 @@ class Runtime:
                 return ('num', 'logical', False, dims, flat)
             if v.cplx:
                 raw = np.array(C.cast(v.data, C.POINTER(C.c_double))[:2 * n]) if n else np.zeros(0)
-                flat = raw[0::2] + 1j * raw[1::2] if n else np.zeros(0, dtype=complex)
+                flat = np.zeros(0, dtype=complex)
                 if n:
                     flat = np.empty(n, dtype=complex)
                     flat.real = raw[0::2]
@@ -394,7 +401,10 @@ def compare(ref, got, maxulp, where='out'):
 # exact check is the N4 round on the user's machine with MATLAB's LAPACK.
 LINALG = set(('mtimes mldivide mrdivide mpower inv det trace rcond cond norm vecnorm '
               'linsolve lu chol qr svd rank null orth pinv eig balance hess schur '
-              'expm logm sqrtm poly').split())
+              'expm logm sqrtm poly '
+              # algorithms whose rounding differs from MATLAB's below 1e-11
+              # (QR/eig based, or griddedInterpolant's own spline forms)
+              'polyfit roots residue interp1 interp2 spline').split())
 TOL_LIN = 1e-11
 TOL_LOOSE = 1e-5
 ILL = ('/Sg', '/H8', '/Bad', '/Def', 'tekil', '/hilb', 'defekt', 'rankeksik', '/RD',
@@ -414,6 +424,15 @@ def close(ref, got, tol, where='out'):
             worst = max(worst, e)
             if not ok:
                 return False, worst, msg
+        return True, worst, ''
+    if ref[0] == 'struct' and norm_dims(ref[1]) == norm_dims(got[1]) and list(ref[2]) == list(got[2]):
+        worst = 0.0
+        for k, (ra, ga) in enumerate(zip(ref[3], got[3])):
+            for nm, a, b in zip(ref[2], ra, ga):
+                ok, e, msg = close(a, b, tol, '%s(%d).%s' % (where, k + 1, nm))
+                worst = max(worst, e)
+                if not ok:
+                    return False, worst, msg
         return True, worst, ''
     if ref[0] != 'num':
         ok, _, msg = compare(ref, got, 0, where)
@@ -599,7 +618,10 @@ def main():
         except Exception as e:  # noqa: BLE001
             stat['skip'] += 1
             continue
-        if any(p[0] in ('unsupported', 'fh') for p in args):
+        # anonymous functions need the converter; named handles are built
+        if any(p[0] == 'unsupported' or (p[0] == 'fh' and (p[1].startswith('@') or
+                                                          not lib.mrt_lookup(p[1].encode())))
+               for p in args):
             stat['skip'] += 1
             continue
         rt.clear()

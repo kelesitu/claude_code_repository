@@ -215,4 +215,9 @@ void MRT_F77(dhseqr)(mrt_cs job, mrt_cs compz, mrt_ci n, mrt_ci ilo, mrt_ci ihi,
 void MRT_F77(zhseqr)(mrt_cs job, mrt_cs compz, mrt_ci n, mrt_ci ilo, mrt_ci ihi, void *h, mrt_ci ldh,
                      void *w, void *z, mrt_ci ldz, void *work, mrt_ci lwork, mrt_lint *info MRT_SLD2);
 
+/* tridiagonal LU (dl, d, du, du2, ipiv) and solve */
+void MRT_F77(dgttrf)(mrt_ci n, double *dl, double *d, double *du, double *du2, mrt_lint *ipiv, mrt_lint *info);
+void MRT_F77(dgttrs)(mrt_cs trans, mrt_ci n, mrt_ci nrhs, const double *dl, const double *d, const double *du,
+                     const double *du2, const mrt_lint *ipiv, double *b, mrt_ci ldb, mrt_lint *info MRT_SLD1);
+
 #endif

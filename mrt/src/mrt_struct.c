@@ -1,0 +1,1412 @@
+/*
+ * mrt_struct.c - structures, cell arrays and functions applied over them:
+ * struct, cell, fieldnames, isfield, getfield, setfield, rmfield,
+ * orderfields, struct2cell, cell2struct, num2cell, cell2mat, deal,
+ * cellfun, arrayfun, structfun, isa, cast, iscellstr.
+ */
+#include "mrt_internal.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define NAMELEN 256
+
+static void *xcalloc(mrt_ctx *c, size_t n, size_t sz)
+{
+    void *p = calloc(n ? n : 1u, sz);
+    if (!p) {
+        mrt_error(c, "MATLAB:nomem", "Out of memory.");
+    }
+    return p;
+}
+
+static int is_charrow(const mrt_val *v)
+{
+    return v->cls == MRT_CHAR && v->nd == 2 && (v->dim[0] == 1 || v->n == 0);
+}
+
+/* text of a char row (ASCII; other code units become '?') */
+static void text_of(const mrt_val *v, char *buf, size_t size)
+{
+    mrt_int k, n = v->n;
+    if ((size_t)n >= size) {
+        n = (mrt_int)size - 1;
+    }
+    for (k = 0; k < n; k++) {
+        mrt_char ch = mrt_ch(v)[k];
+        buf[k] = ch < 128 ? (char)ch : '?';
+    }
+    buf[n] = 0;
+}
+
+static int valid_name(const char *s)
+{
+    size_t k, n = strlen(s);
+    if (n == 0 || n > 63 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z'))) {
+        return 0;
+    }
+    for (k = 1; k < n; k++) {
+        char ch = s[k];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* struct with s's fields reordered / reduced: field j of the result is
+   field map[j] of s */
+static mrt_val *struct_remap(mrt_ctx *c, const mrt_val *s, int nf, const int *map)
+{
+    const char **names = (const char **)xcalloc(c, (size_t)nf + 1, sizeof(char *));
+    mrt_val *y;
+    mrt_int i;
+    int j;
+    if (!names) {
+        return NULL;
+    }
+    for (j = 0; j < nf; j++) {
+        names[j] = s->fn[map[j]];
+    }
+    y = mrt_new_struct(c, s->nd, s->dim, nf, names);
+    free(names);
+    if (!y) {
+        return NULL;
+    }
+    for (i = 0; i < s->n; i++) {
+        for (j = 0; j < nf; j++) {
+            mrt_val **d = (mrt_val **)y->data + i * nf + j;
+            mrt_val *t = mrt_ref(((mrt_val **)s->data)[i * s->nf + map[j]]);
+            mrt_free(*d);
+            *d = t;
+        }
+    }
+    return y;
+}
+
+/* ---- struct ------------------------------------------------------------------ */
+int mrt_bi_struct(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    int nf, j, k, ref = -1, rc = MRT_ERR, nd = 2;
+    mrt_int dim[MRT_MAXND], i;
+    char **names = NULL;
+    mrt_val *y = NULL;
+    MRT_ARGS(0, -1, 1);
+    dim[0] = dim[1] = 1;
+    if (nin == 0) {
+        return mrt__ret(out, mrt_new_struct(c, 2, dim, 0, NULL));
+    }
+    if (nin == 1) {
+        if (in[0]->cls == MRT_STRUCT) {
+            return mrt__ret(out, mrt_ref((mrt_val *)in[0]));
+        }
+        if (in[0]->cls == MRT_DOUBLE && in[0]->n == 0 && in[0]->nd == 2 && in[0]->dim[0] == 0 && in[0]->dim[1] == 0) {
+            dim[0] = dim[1] = 0;
+            return mrt__ret(out, mrt_new_struct(c, 2, dim, 0, NULL));
+        }
+        return mrt_error(c, "MATLAB:invalidConversion", "Conversion to struct from %s is not possible.",
+                         mrt_class_name(in[0]));
+    }
+    if (nin % 2) {
+        return mrt_error(c, "MATLAB:struct:fieldValuePairs", "Field and value input arguments must come in pairs.");
+    }
+    nf = nin / 2;
+    names = (char **)xcalloc(c, (size_t)nf, sizeof(char *));
+    if (!names) {
+        return MRT_ERR;
+    }
+    for (j = 0; j < nf; j++) {
+        const mrt_val *v = in[2 * j + 1];
+        names[j] = (char *)xcalloc(c, NAMELEN, 1);
+        if (!names[j]) {
+            goto done;
+        }
+        if (!is_charrow(in[2 * j])) {
+            mrt_error(c, "MATLAB:struct:InvalidFieldName", "Field names must be non-empty character vectors.");
+            goto done;
+        }
+        text_of(in[2 * j], names[j], NAMELEN);
+        if (!valid_name(names[j])) {
+            mrt_error(c, "MATLAB:Cell2Struct:InvalidFieldName", "Invalid field name \"%s\".", names[j]);
+            goto done;
+        }
+        for (k = 0; k < j; k++) {
+            if (strcmp(names[k], names[j]) == 0) {
+                mrt_error(c, "MATLAB:DuplicateFieldName", "Duplicate field name \"%s\"", names[j]);
+                goto done;
+            }
+        }
+        if (v->cls == MRT_CELL && v->n != 1) {
+            if (ref < 0) {
+                ref = j;
+                nd = v->nd;
+                for (k = 0; k < nd; k++) {
+                    dim[k] = v->dim[k];
+                }
+            } else if (!mrt_same_size(v, in[2 * ref + 1])) {
+                mrt_error(c, "MATLAB:StructConversion:DimensionMismatch",
+                          "Array dimensions of input '%d' must match those of input '%d', or be scalar.", 2 * j + 2,
+                          2 * ref + 2);
+                goto done;
+            }
+        }
+    }
+    y = mrt_new_struct(c, nd, dim, nf, (const char *const *)names);
+    if (!y) {
+        goto done;
+    }
+    for (i = 0; i < y->n; i++) {
+        for (j = 0; j < nf; j++) {
+            const mrt_val *v = in[2 * j + 1];
+            mrt_val **d = (mrt_val **)y->data + i * nf + j;
+            mrt_val *t;
+            if (v->cls == MRT_CELL) {
+                t = mrt_ref(mrt_cells(v)[v->n == 1 ? 0 : i]);
+            } else {
+                t = mrt_ref((mrt_val *)v);
+            }
+            mrt_free(*d);
+            *d = t;
+        }
+    }
+    rc = 0;
+done:
+    if (names) {
+        for (j = 0; j < nf; j++) {
+            free(names[j]);
+        }
+        free(names);
+    }
+    if (rc) {
+        mrt_free(y);
+        return MRT_ERR;
+    }
+    return mrt__ret(out, y);
+}
+
+/* ---- cell ----------------------------------------------------------------------- */
+int mrt_bi_cell(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    int nd, k, cplx;
+    mrt_int dim[MRT_MAXND];
+    mrt_cls cls;
+    MRT_ARGS(0, -1, 1);
+    for (k = 0; k < nin; k++) {
+        if (in[k]->cls != MRT_DOUBLE && in[k]->cls != MRT_LOGICAL) {
+            return mrt_error(c, "MATLAB:cell:invalidInput", "Input must be a numeric scalar or vector.");
+        }
+    }
+    if (mrt__size_args(c, nin, in, MRT_DOUBLE, 0, "", "", &nd, dim, &cls, &cplx)) {
+        return MRT_ERR;
+    }
+    return mrt__ret(out, mrt_new(c, MRT_CELL, 0, nd, dim));
+}
+
+/* ---- field queries ---------------------------------------------------------------- */
+int mrt_bi_fieldnames(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *s;
+    mrt_val *y;
+    int j;
+    MRT_ARGS(1, 2, 1);
+    s = in[0];
+    if (s->cls != MRT_STRUCT) {
+        return mrt_error(c, "MATLAB:fieldnames:InvalidInput",
+                         "Invalid input argument of type '%s'. Input must be a structure or a Java or COM object.",
+                         mrt_class_name(s));
+    }
+    y = mrt_new2(c, MRT_CELL, 0, s->nf, 1);
+    if (!y) {
+        return MRT_ERR;
+    }
+    for (j = 0; j < s->nf; j++) {
+        mrt_val *t = mrt_str(c, s->fn[j]);
+        if (!t) {
+            mrt_free(y);
+            return MRT_ERR;
+        }
+        mrt_free(mrt_cells(y)[j]);
+        mrt_cells(y)[j] = t;
+    }
+    return mrt__ret(out, y);
+}
+
+int mrt_bi_isfield(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *s, *f;
+    char name[NAMELEN];
+    mrt_val *y;
+    mrt_int k;
+    MRT_ARGS(2, 2, 1);
+    s = in[0];
+    f = in[1];
+    if (s->cls != MRT_STRUCT || (f->cls != MRT_CHAR && f->cls != MRT_CELL)) {
+        return mrt__ret(out, mrt_bool_scalar(c, 0));
+    }
+    if (f->cls == MRT_CHAR) {
+        if (!is_charrow(f)) {
+            return mrt__ret(out, mrt_bool_scalar(c, 0));
+        }
+        text_of(f, name, sizeof name);
+        return mrt__ret(out, mrt_bool_scalar(c, mrt__field_index(s, name) >= 0));
+    }
+    y = mrt__like(c, f, MRT_LOGICAL, 0);
+    if (!y) {
+        return MRT_ERR;
+    }
+    for (k = 0; k < f->n; k++) {
+        const mrt_val *e = mrt_cells(f)[k];
+        int hit = 0;
+        if (is_charrow(e)) {
+            text_of(e, name, sizeof name);
+            hit = mrt__field_index(s, name) >= 0;
+        }
+        mrt_lg(y)[k] = (mrt_bool)hit;
+    }
+    return mrt__ret(out, y);
+}
+
+/* levels of getfield/setfield: names and {subscripts} */
+static int field_levels(mrt_ctx *c, int n, mrt_val *const *a, mrt_level *lev, char (*names)[NAMELEN])
+{
+    int k;
+    for (k = 0; k < n; k++) {
+        if (a[k]->cls == MRT_CELL) {
+            lev[k].kind = MRT_LV_PAREN;
+            lev[k].ns = (int)a[k]->n;
+            lev[k].s = mrt_cells(a[k]);
+            lev[k].field = NULL;
+        } else if (is_charrow(a[k])) {
+            text_of(a[k], names[k], NAMELEN);
+            lev[k].kind = MRT_LV_FIELD;
+            lev[k].ns = 0;
+            lev[k].s = NULL;
+            lev[k].field = names[k];
+        } else {
+            return mrt_error(c, "MATLAB:getfield:InvalidFieldName",
+                             "Field names must be character vectors or string scalars.");
+        }
+    }
+    return 0;
+}
+
+int mrt_bi_getfield(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    mrt_level *lev;
+    char (*names)[NAMELEN];
+    mrt_val *list = NULL, *y = NULL;
+    int rc;
+    MRT_ARGS(2, -1, 1);
+    lev = (mrt_level *)xcalloc(c, (size_t)nin, sizeof(mrt_level));
+    names = (char (*)[NAMELEN])xcalloc(c, (size_t)nin, NAMELEN);
+    if (!lev || !names) {
+        free(lev);
+        free(names);
+        return MRT_ERR;
+    }
+    rc = field_levels(c, nin - 1, in + 1, lev, names);
+    if (!rc) {
+        rc = mrt_subsref_chain(c, in[0], nin - 1, lev, &list);
+    }
+    if (!rc) {
+        if (list->n == 0) {
+            rc = mrt_error(c, "MATLAB:needMoreRhsOutputs", "Insufficient number of outputs from right hand side of "
+                                                           "equal sign to satisfy assignment.");
+        } else {
+            y = mrt_ref(mrt_cells(list)[0]);
+        }
+    }
+    mrt_free(list);
+    free(lev);
+    free(names);
+    if (rc) {
+        return MRT_ERR;
+    }
+    return mrt__ret(out, y);
+}
+
+int mrt_bi_setfield(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    mrt_level *lev;
+    char (*names)[NAMELEN];
+    mrt_val *y;
+    int rc;
+    MRT_ARGS(3, -1, 1);
+    lev = (mrt_level *)xcalloc(c, (size_t)nin, sizeof(mrt_level));
+    names = (char (*)[NAMELEN])xcalloc(c, (size_t)nin, NAMELEN);
+    if (!lev || !names) {
+        free(lev);
+        free(names);
+        return MRT_ERR;
+    }
+    y = mrt_ref((mrt_val *)in[0]);
+    rc = field_levels(c, nin - 2, in + 1, lev, names);
+    if (!rc) {
+        rc = mrt_subsasgn_chain(c, &y, nin - 2, lev, in[nin - 1]);
+    }
+    free(lev);
+    free(names);
+    if (rc) {
+        mrt_free(y);
+        return MRT_ERR;
+    }
+    return mrt__ret(out, y);
+}
+
+int mrt_bi_rmfield(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *s, *f;
+    int *drop = NULL, *map = NULL, j, nk = 0, rc = MRT_ERR;
+    char name[NAMELEN];
+    mrt_int k, nn;
+    mrt_val *y = NULL;
+    MRT_ARGS(2, 2, 1);
+    s = in[0];
+    f = in[1];
+    if (s->cls != MRT_STRUCT) {
+        return mrt_error(c, "MATLAB:rmfield:Arg1NotStructArray", "First argument must be a structure array.");
+    }
+    if (!is_charrow(f) && f->cls != MRT_CELL) {
+        return mrt_error(c, "MATLAB:rmfield:InvalidFieldname",
+                         "Field names must be specified as character vectors or a cell array of character vectors.");
+    }
+    drop = (int *)xcalloc(c, (size_t)s->nf + 1, sizeof(int));
+    map = (int *)xcalloc(c, (size_t)s->nf + 1, sizeof(int));
+    if (!drop || !map) {
+        goto done;
+    }
+    nn = f->cls == MRT_CELL ? f->n : 1;
+    for (k = 0; k < nn; k++) {
+        const mrt_val *e = f->cls == MRT_CELL ? mrt_cells(f)[k] : f;
+        if (!is_charrow(e)) {
+            mrt_error(c, "MATLAB:rmfield:InvalidFieldname",
+                      "Field names must be specified as character vectors or a cell array of character vectors.");
+            goto done;
+        }
+        text_of(e, name, sizeof name);
+        j = mrt__field_index(s, name);
+        if (j < 0) {
+            mrt_error(c, "MATLAB:rmfield:InvalidFieldname", "A field named '%s' doesn't exist.", name);
+            goto done;
+        }
+        drop[j] = 1;
+    }
+    for (j = 0; j < s->nf; j++) {
+        if (!drop[j]) {
+            map[nk++] = j;
+        }
+    }
+    y = struct_remap(c, s, nk, map);
+    if (y) {
+        rc = 0;
+    }
+done:
+    free(drop);
+    free(map);
+    if (rc) {
+        return MRT_ERR;
+    }
+    return mrt__ret(out, y);
+}
+
+/* field order by code unit (a stable insertion sort; thread-safe) */
+static void sort_names(const mrt_val *s, int *map)
+{
+    int i, j;
+    for (i = 1; i < s->nf; i++) {
+        int t = map[i];
+        for (j = i; j > 0 && strcmp(s->fn[map[j - 1]], s->fn[t]) > 0; j--) {
+            map[j] = map[j - 1];
+        }
+        map[j] = t;
+    }
+}
+
+int mrt_bi_orderfields(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *s;
+    int *map, j, rc = MRT_ERR;
+    char name[NAMELEN];
+    mrt_val *y = NULL, *p = NULL;
+    MRT_ARGS(1, 2, 2);
+    s = in[0];
+    if (s->cls != MRT_STRUCT) {
+        return mrt_error(c, "MATLAB:orderfields:arg1NotStruct", "First argument must be a struct.");
+    }
+    map = (int *)xcalloc(c, (size_t)s->nf + 1, sizeof(int));
+    if (!map) {
+        return MRT_ERR;
+    }
+    for (j = 0; j < s->nf; j++) {
+        map[j] = j;
+    }
+    if (nin == 1) {
+        sort_names(s, map);
+    } else {
+        const mrt_val *o = in[1];
+        int ok = 1;
+        mrt_int n = o->cls == MRT_STRUCT ? o->nf : o->n;
+        if (n != s->nf) {
+            ok = 0;
+        }
+        for (j = 0; ok && j < s->nf; j++) {
+            int src = -1;
+            if (o->cls == MRT_STRUCT) {
+                src = mrt__field_index(s, o->fn[j]);
+            } else if (o->cls == MRT_CELL) {
+                if (is_charrow(mrt_cells(o)[j])) {
+                    text_of(mrt_cells(o)[j], name, sizeof name);
+                    src = mrt__field_index(s, name);
+                }
+            } else if (o->cls == MRT_DOUBLE && !o->cplx) {
+                double v = mrt_re(o)[j];
+                if (v == floor(v) && v >= 1 && v <= s->nf) {
+                    src = (int)v - 1;
+                }
+            }
+            if (src < 0) {
+                ok = 0;
+            } else {
+                int t;
+                for (t = 0; t < j; t++) {
+                    if (map[t] == src) {
+                        ok = 0;
+                    }
+                }
+                map[j] = src;
+            }
+        }
+        if (!ok) {
+            mrt_error(c, "MATLAB:orderfields:InvalidInput",
+                      "Second argument must be a struct, a cell array of character vectors, or a permutation vector "
+                      "matching the fields of the first argument.");
+            goto done;
+        }
+    }
+    y = struct_remap(c, s, s->nf, map);
+    if (!y) {
+        goto done;
+    }
+    if (nout >= 2) {
+        p = mrt_new2(c, MRT_DOUBLE, 0, s->nf, 1);
+        if (!p) {
+            goto done;
+        }
+        for (j = 0; j < s->nf; j++) {
+            mrt_re(p)[j] = map[j] + 1;
+        }
+        out[1] = p;
+        p = NULL;
+    }
+    rc = 0;
+done:
+    free(map);
+    if (rc) {
+        mrt_free(y);
+        return MRT_ERR;
+    }
+    return mrt__ret(out, y);
+}
+
+/* ---- conversions between structs and cells ---------------------------------------------- */
+int mrt_bi_struct2cell(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *s;
+    mrt_int dim[MRT_MAXND], i;
+    int k, nd, j;
+    mrt_val *y;
+    MRT_ARGS(1, 1, 1);
+    s = in[0];
+    if (s->cls != MRT_STRUCT) {
+        return mrt_error(c, "MATLAB:struct2cell:InvalidInput", "Input must be a structure.");
+    }
+    nd = s->nd + 1;
+    if (nd > MRT_MAXND) {
+        return mrt_error(c, "mrt:notImplemented", "struct2cell beyond %d dimensions is not implemented.",
+                         MRT_MAXND - 1);
+    }
+    dim[0] = s->nf;
+    for (k = 0; k < s->nd; k++) {
+        dim[k + 1] = s->dim[k];
+    }
+    y = mrt_new(c, MRT_CELL, 0, nd, dim);
+    if (!y) {
+        return MRT_ERR;
+    }
+    for (i = 0; i < s->n; i++) {
+        for (j = 0; j < s->nf; j++) {
+            mrt_val **d = mrt_cells(y) + i * s->nf + j;
+            mrt_val *t = mrt_ref(((mrt_val **)s->data)[i * s->nf + j]);
+            mrt_free(*d);
+            *d = t;
+        }
+    }
+    return mrt__ret(out, y);
+}
+
+int mrt_bi_cell2struct(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *cv, *f;
+    double dd = 1;
+    int dm, nf = 0, j, k, ndc, nro = 0, rc = MRT_ERR;
+    char **names = NULL;
+    mrt_int dimc[MRT_MAXND + 1], dimo[MRT_MAXND], i;
+    mrt_val *y = NULL;
+    MRT_ARGS(2, 3, 1);
+    cv = in[0];
+    f = in[1];
+    if (cv->cls != MRT_CELL) {
+        return mrt_error(c, "MATLAB:cell2struct:ArgNotCellArray", "First argument must be a cell array.");
+    }
+    if (nin == 3 && (mrt_get_double(c, in[2], &dd) || dd != floor(dd) || dd < 1 || dd > MRT_MAXND)) {
+        return mrt_error(c, "MATLAB:cell2struct:InvalidDim", "Dimension must be a positive integer scalar.");
+    }
+    dm = (int)dd - 1;
+    ndc = cv->nd > dm + 1 ? cv->nd : dm + 1;
+    mrt__dims(cv, ndc, dimc);
+    /* field names: char row/matrix (one per row) or cell of char rows */
+    if (f->cls == MRT_CHAR) {
+        nf = f->n ? (int)f->dim[0] : 0;
+    } else if (f->cls == MRT_CELL) {
+        nf = (int)f->n;
+    } else {
+        return mrt_error(c, "MATLAB:cell2struct:InvalidFieldNames",
+                         "Field names must be a character array or a cell array of character vectors.");
+    }
+    names = (char **)xcalloc(c, (size_t)nf + 1, sizeof(char *));
+    if (!names) {
+        return MRT_ERR;
+    }
+    for (j = 0; j < nf; j++) {
+        names[j] = (char *)xcalloc(c, NAMELEN, 1);
+        if (!names[j]) {
+            goto done;
+        }
+        if (f->cls == MRT_CHAR) {
+            mrt_int w = f->n / f->dim[0], q;
+            for (q = 0; q < w && q < NAMELEN - 1; q++) {
+                mrt_char ch = mrt_ch(f)[j + q * f->dim[0]];
+                names[j][q] = ch < 128 ? (char)ch : '?';
+            }
+            names[j][q] = 0;
+            for (q = (mrt_int)strlen(names[j]); q > 0 && names[j][q - 1] == ' '; q--) {
+                names[j][q - 1] = 0;
+            }
+        } else {
+            if (!is_charrow(mrt_cells(f)[j])) {
+                mrt_error(c, "MATLAB:cell2struct:InvalidFieldNames",
+                          "Field names must be a character array or a cell array of character vectors.");
+                goto done;
+            }
+            text_of(mrt_cells(f)[j], names[j], NAMELEN);
+        }
+        if (!valid_name(names[j])) {
+            mrt_error(c, "MATLAB:Cell2Struct:InvalidFieldName", "Invalid field name \"%s\".", names[j]);
+            goto done;
+        }
+    }
+    if (dimc[dm] != nf) {
+        mrt_error(c, "MATLAB:cell2struct:ArrayDims",
+                  "Number of field names must match number of fields in new structure.");
+        goto done;
+    }
+    for (k = 0; k < ndc; k++) {
+        if (k != dm) {
+            dimo[nro++] = dimc[k];
+        }
+    }
+    while (nro > 1 && dimo[nro - 1] == 1) {
+        nro--;
+    }
+    if (nro == 0) {
+        dimo[nro++] = 1;
+    }
+    if (nro == 1) {
+        dimo[nro++] = 1;
+    }
+    y = mrt_new_struct(c, nro, dimo, nf, (const char *const *)names);
+    if (!y) {
+        goto done;
+    }
+    for (i = 0; i < cv->n; i++) {
+        /* subscript along dm and the linear index over the other dims */
+        mrt_int r = i, o = 0, mul = 1, sub = 0;
+        for (k = 0; k < ndc; k++) {
+            mrt_int s = r % dimc[k];
+            r /= dimc[k];
+            if (k == dm) {
+                sub = s;
+            } else {
+                o += s * mul;
+                mul *= dimc[k];
+            }
+        }
+        {
+            mrt_val **d = (mrt_val **)y->data + o * nf + sub;
+            mrt_val *t = mrt_ref(mrt_cells(cv)[i]);
+            mrt_free(*d);
+            *d = t;
+        }
+    }
+    rc = 0;
+done:
+    for (j = 0; j < nf; j++) {
+        free(names[j]);
+    }
+    free(names);
+    if (rc) {
+        mrt_free(y);
+        return MRT_ERR;
+    }
+    return mrt__ret(out, y);
+}
+
+/* one element of a (as a 1x1 value of its class; cells: a 1x1 cell) */
+static mrt_val *element(mrt_ctx *c, const mrt_val *a, mrt_int k)
+{
+    mrt_int one[2] = { 1, 1 };
+    mrt_val *y;
+    if (a->cls == MRT_FUNC) {
+        return mrt_ref((mrt_val *)a);
+    }
+    y = mrt__new_as(c, a, a->cplx, 2, one);
+    if (!y) {
+        return NULL;
+    }
+    mrt__elcpy(y, 0, a, k, 1);
+    return y;
+}
+
+int mrt_bi_num2cell(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *a;
+    mrt_val *y;
+    mrt_int k;
+    MRT_ARGS(1, 2, 1);
+    a = in[0];
+    if (nin == 2) {
+        int keep[MRT_MAXND], nd, j, cplx = a->cls == MRT_DOUBLE && a->cplx;
+        mrt_int da[MRT_MAXND], dy[MRT_MAXND], db[MRT_MAXND], i;
+        const mrt_val *dv = in[1];
+        for (j = 0; j < MRT_MAXND; j++) {
+            keep[j] = 0;
+        }
+        nd = a->nd;
+        for (k = 0; k < dv->n; k++) {
+            double v = mrt__getd(dv, k);
+            if (dv->cls == MRT_CHAR || v != floor(v) || v < 1 || v > MRT_MAXND) {
+                return mrt_error(c, "MATLAB:num2cell:InvalidDimensions", "Dimensions must be positive integers.");
+            }
+            keep[(int)v - 1] = 1;
+            if ((int)v > nd) {
+                nd = (int)v;
+            }
+        }
+        mrt__dims(a, nd, da);
+        for (j = 0; j < nd; j++) {
+            dy[j] = keep[j] ? 1 : da[j];
+            db[j] = keep[j] ? da[j] : 1;
+        }
+        y = mrt_new(c, MRT_CELL, 0, nd, dy);
+        if (!y) {
+            return MRT_ERR;
+        }
+        for (k = 0; k < y->n; k++) {
+            mrt_val *b = mrt__new_as(c, a, cplx, nd, db);
+            mrt_int sy[MRT_MAXND], r = k;
+            if (!b) {
+                mrt_free(y);
+                return MRT_ERR;
+            }
+            for (j = 0; j < nd; j++) {
+                sy[j] = r % dy[j];
+                r /= dy[j];
+            }
+            for (i = 0; i < b->n; i++) {
+                /* subscripts: block index along kept dims, cell index along the others */
+                mrt_int rb = i, src = 0, mul = 1;
+                for (j = 0; j < nd; j++) {
+                    mrt_int s = keep[j] ? rb % db[j] : sy[j];
+                    if (keep[j]) {
+                        rb /= db[j];
+                    }
+                    src += s * mul;
+                    mul *= da[j];
+                }
+                mrt__elcpy(b, i, a, src, 1);
+            }
+            mrt_free(mrt_cells(y)[k]);
+            mrt_cells(y)[k] = b;
+        }
+        return mrt__ret(out, y);
+    }
+    y = mrt__like(c, a, MRT_CELL, 0);
+    if (!y) {
+        return MRT_ERR;
+    }
+    for (k = 0; k < a->n; k++) {
+        mrt_val *e = element(c, a, k);
+        if (!e) {
+            mrt_free(y);
+            return MRT_ERR;
+        }
+        mrt_free(mrt_cells(y)[k]);
+        mrt_cells(y)[k] = e;
+    }
+    return mrt__ret(out, y);
+}
+
+/* cell2mat: concatenate the contents along the last cell dimension
+   first, then the earlier ones */
+int mrt_bi_cell2mat(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *cv;
+    mrt_val **cur = NULL, **nxt = NULL, *y = NULL;
+    mrt_int dim[MRT_MAXND], n, k, i;
+    int nd, d, rc = MRT_ERR;
+    MRT_ARGS(1, 1, 1);
+    cv = in[0];
+    if (cv->cls != MRT_CELL) {
+        return mrt_error(c, "MATLAB:cell2mat:InvalidInput", "C must be a cell array.");
+    }
+    if (cv->n == 0) {
+        mrt_int z[2] = { 0, 0 };
+        return mrt__ret(out, mrt_new(c, MRT_DOUBLE, 0, 2, z));
+    }
+    for (k = 0; k < cv->n; k++) {
+        const mrt_val *e = mrt_cells(cv)[k];
+        if (e->cls == MRT_CELL || e->cls == MRT_FUNC) {
+            return mrt_error(c, "MATLAB:cell2mat:UnsupportedCellContent",
+                             "CELL2MAT does not support cell arrays containing cell arrays or objects.");
+        }
+        if (e->cls != mrt_cells(cv)[0]->cls) {
+            return mrt_error(c, "MATLAB:cell2mat:MixedDataTypes",
+                             "All contents of the input cell array must be of the same data type.");
+        }
+    }
+    if (cv->n == 1) {
+        return mrt__ret(out, mrt_ref(mrt_cells(cv)[0]));
+    }
+    nd = cv->nd;
+    for (d = 0; d < nd; d++) {
+        dim[d] = cv->dim[d];
+    }
+    n = cv->n;
+    cur = (mrt_val **)xcalloc(c, (size_t)n, sizeof(mrt_val *));
+    nxt = (mrt_val **)xcalloc(c, (size_t)n, sizeof(mrt_val *));
+    if (!cur || !nxt) {
+        goto done;
+    }
+    for (k = 0; k < n; k++) {
+        cur[k] = mrt_ref(mrt_cells(cv)[k]);
+    }
+    for (d = nd - 1; d >= 0; d--) {
+        /* collapse dimension d: blocks with equal subscripts in the
+           earlier dims, gathered along d */
+        mrt_int inner = 1, cnt = dim[d], m;
+        mrt_val **grp = (mrt_val **)xcalloc(c, (size_t)cnt, sizeof(mrt_val *));
+        if (!grp) {
+            goto done;
+        }
+        for (k = 0; k < d; k++) {
+            inner *= dim[k];
+        }
+        m = n / cnt;
+        for (k = 0; k < m; k++) {
+            mrt_int lo = k % inner, hi = k / inner;
+            for (i = 0; i < cnt; i++) {
+                grp[i] = cur[lo + i * inner + hi * inner * cnt];
+            }
+            if (mrt_cat(c, d, (int)cnt, grp, &nxt[k])) {
+                free(grp);
+                goto done;
+            }
+        }
+        free(grp);
+        for (k = 0; k < n; k++) {
+            mrt_free(cur[k]);
+            cur[k] = NULL;
+        }
+        for (k = 0; k < m; k++) {
+            cur[k] = nxt[k];
+            nxt[k] = NULL;
+        }
+        n = m;
+        dim[d] = 1;
+    }
+    y = cur[0];
+    cur[0] = NULL;
+    rc = 0;
+done:
+    if (cur) {
+        for (k = 0; k < cv->n; k++) {
+            mrt_free(cur[k]);
+        }
+    }
+    if (nxt) {
+        for (k = 0; k < cv->n; k++) {
+            mrt_free(nxt[k]);
+        }
+    }
+    free(cur);
+    free(nxt);
+    if (rc) {
+        return MRT_ERR;
+    }
+    return mrt__ret(out, y);
+}
+
+int mrt_bi_deal(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    int k, no = nout > 0 ? nout : 1;
+    MRT_ARGS(1, -1, -1);
+    if (nin != 1 && nin != no) {
+        return mrt_error(c, "MATLAB:deal:narginNargoutMismatch",
+                         "The number of outputs should match the number of inputs.");
+    }
+    for (k = 0; k < no; k++) {
+        out[k] = mrt_ref((mrt_val *)in[nin == 1 ? 0 : k]);
+    }
+    return 0;
+}
+
+/* ---- class queries and conversions ------------------------------------------------- */
+int mrt_bi_isa(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *x;
+    char name[64];
+    int r;
+    MRT_ARGS(2, 2, 1);
+    x = in[0];
+    if (!is_charrow(in[1])) {
+        return mrt_error(c, "MATLAB:isa:InvalidClassName", "Class name must be a character vector or string scalar.");
+    }
+    text_of(in[1], name, sizeof name);
+    if (strcmp(name, "numeric") == 0 || strcmp(name, "float") == 0) {
+        r = x->cls == MRT_DOUBLE;
+    } else if (strcmp(name, "integer") == 0) {
+        r = 0;
+    } else {
+        r = strcmp(name, mrt_class_name(x)) == 0;
+    }
+    return mrt__ret(out, mrt_bool_scalar(c, r));
+}
+
+int mrt_bi_cast(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    char name[64];
+    MRT_ARGS(2, 3, 1);
+    if (nin == 3) {
+        if (!mrt_is_string(in[1], "like")) {
+            return mrt_error(c, "MATLAB:cast:InvalidLikeSyntax", "The second input must be 'like'.");
+        }
+        snprintf(name, sizeof name, "%s", mrt_class_name(in[2]));
+    } else {
+        if (!is_charrow(in[1])) {
+            return mrt_error(c, "MATLAB:cast:UnsupportedClass", "Unsupported data type for conversion.");
+        }
+        text_of(in[1], name, sizeof name);
+    }
+    if (strcmp(name, "double") == 0 || strcmp(name, "logical") == 0 || strcmp(name, "char") == 0) {
+        return mrt_call(c, name, 1, out, 1, in);
+    }
+    if (strcmp(name, "single") == 0 || strncmp(name, "int", 3) == 0 || strncmp(name, "uint", 4) == 0) {
+        return mrt_error(c, "mrt:notImplemented", "cast to '%s' is not implemented (double only).", name);
+    }
+    if (strcmp(name, "cell") == 0 || strcmp(name, "struct") == 0 || strcmp(name, "function_handle") == 0) {
+        if (strcmp(name, mrt_class_name(in[0])) == 0) {
+            return mrt__ret(out, mrt_ref((mrt_val *)in[0]));
+        }
+    }
+    return mrt_error(c, "MATLAB:cast:UnsupportedClass", "Unsupported data type for conversion: '%s'.", name);
+}
+
+int mrt_bi_iscellstr(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *x;
+    mrt_int k;
+    int r = 1;
+    MRT_ARGS(1, 1, 1);
+    x = in[0];
+    if (x->cls != MRT_CELL) {
+        r = 0;
+    }
+    for (k = 0; r && k < x->n; k++) {
+        if (mrt_cells(x)[k]->cls != MRT_CHAR) {
+            r = 0;
+        }
+    }
+    return mrt__ret(out, mrt_bool_scalar(c, r));
+}
+
+/* ---- cellfun / arrayfun / structfun ------------------------------------------------- */
+enum { L_NONE, L_ISEMPTY, L_ISLOGICAL, L_ISREAL, L_LENGTH, L_NDIMS, L_PRODOFSIZE, L_SIZE, L_ISCLASS };
+
+typedef struct {
+    const char *who;      /* "cellfun" / "arrayfun" / "structfun" */
+    mrt_val *fn;          /* handle (owned) */
+    int legacy;
+    double legacy_k;
+    char legacy_cls[64];
+    int uniform;
+    mrt_val *handler;     /* error handler (owned) or NULL */
+} applyopt;
+
+/* prefix of an option name (case-insensitive) */
+static int opt_is(const mrt_val *v, const char *name)
+{
+    char buf[64];
+    size_t k, n;
+    if (!is_charrow(v) || v->n == 0 || v->n >= (mrt_int)sizeof buf) {
+        return 0;
+    }
+    text_of(v, buf, sizeof buf);
+    n = strlen(buf);
+    if (n > strlen(name)) {
+        return 0;
+    }
+    for (k = 0; k < n; k++) {
+        char a = buf[k], b = name[k];
+        if (a >= 'A' && a <= 'Z') {
+            a = (char)(a - 'A' + 'a');
+        }
+        if (b >= 'A' && b <= 'Z') {
+            b = (char)(b - 'A' + 'a');
+        }
+        if (a != b) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int legacy_eval(mrt_ctx *c, const applyopt *o, const mrt_val *x, double *r)
+{
+    int k;
+    switch (o->legacy) {
+    case L_ISEMPTY:
+        *r = x->n == 0;
+        break;
+    case L_ISLOGICAL:
+        *r = x->cls == MRT_LOGICAL;
+        break;
+    case L_ISREAL:
+        *r = x->cls != MRT_CELL && x->cls != MRT_STRUCT && x->cls != MRT_FUNC && !x->cplx;
+        break;
+    case L_LENGTH: {
+        mrt_int m = 0;
+        for (k = 0; k < x->nd && x->n; k++) {
+            if (x->dim[k] > m) {
+                m = x->dim[k];
+            }
+        }
+        *r = (double)m;
+        break;
+    }
+    case L_NDIMS:
+        *r = x->nd;
+        break;
+    case L_PRODOFSIZE:
+        *r = (double)x->n;
+        break;
+    case L_SIZE:
+        k = (int)o->legacy_k - 1;
+        *r = k < x->nd ? (double)x->dim[k] : 1.0;
+        break;
+    case L_ISCLASS:
+        *r = strcmp(o->legacy_cls, mrt_class_name(x)) == 0;
+        break;
+    default:
+        return mrt_error(c, "MATLAB:cellfun:InvalidFunction", "Invalid function.");
+    }
+    return 0;
+}
+
+/* error handler input: struct with message, identifier, index */
+static int call_handler(mrt_ctx *c, const applyopt *o, mrt_int idx, int no, mrt_val **res, int na, mrt_val **args)
+{
+    static const char *const names[3] = { "message", "identifier", "index" };
+    mrt_int one[2] = { 1, 1 };
+    mrt_val *S, *v[3], **hin;
+    char id[128], msg[1024];
+    int k, rc;
+    snprintf(id, sizeof id, "%s", c->errid);
+    snprintf(msg, sizeof msg, "%s", c->errmsg);
+    mrt_clear_error(c);
+    S = mrt_new_struct(c, 2, one, 3, names);
+    v[0] = mrt_str(c, msg);
+    v[1] = mrt_str(c, id);
+    v[2] = mrt_scalar(c, (double)(idx + 1));
+    hin = (mrt_val **)xcalloc(c, (size_t)na + 1, sizeof(mrt_val *));
+    rc = !S || !v[0] || !v[1] || !v[2] || !hin ? MRT_ERR : 0;
+    for (k = 0; !rc && k < 3; k++) {
+        rc = mrt_field_set(c, &S, names[k], v[k]);
+    }
+    if (!rc) {
+        hin[0] = S;
+        for (k = 0; k < na; k++) {
+            hin[k + 1] = args[k];
+        }
+        rc = mrt_feval(c, o->handler, no, res, na + 1, hin);
+    }
+    for (k = 0; k < 3; k++) {
+        mrt_free(v[k]);
+    }
+    mrt_free(S);
+    free(hin);
+    return rc;
+}
+
+/* apply over n positions; arg(j, i) gives input j at position i (new ref) */
+typedef mrt_val *(*argfn)(mrt_ctx *c, const mrt_val *a, mrt_int i);
+
+static mrt_val *cell_arg(mrt_ctx *c, const mrt_val *a, mrt_int i)
+{
+    return mrt_ref(mrt_cells(a)[i]);
+}
+
+static int apply_core(mrt_ctx *c, const applyopt *o, int nd, const mrt_int *dim, mrt_int n, int na,
+                      mrt_val *const *data, argfn get, int nout, mrt_val **out)
+{
+    int no = nout > 0 ? nout : 1, j, rc = MRT_ERR;
+    mrt_val **args = NULL, **res = NULL, **acc = NULL;
+    mrt_int i;
+    args = (mrt_val **)xcalloc(c, (size_t)na + 1, sizeof(mrt_val *));
+    res = (mrt_val **)xcalloc(c, (size_t)no, sizeof(mrt_val *));
+    acc = (mrt_val **)xcalloc(c, (size_t)no, sizeof(mrt_val *));
+    if (!args || !res || !acc) {
+        goto done;
+    }
+    if (n == 0 || !o->uniform || o->legacy) {
+        for (j = 0; j < no; j++) {
+            acc[j] = mrt_new(c, o->uniform ? (o->legacy && o->legacy != L_LENGTH && o->legacy != L_NDIMS &&
+                                                      o->legacy != L_PRODOFSIZE && o->legacy != L_SIZE
+                                                  ? MRT_LOGICAL
+                                                  : MRT_DOUBLE)
+                                           : MRT_CELL,
+                             0, nd, dim);
+            if (!acc[j]) {
+                goto done;
+            }
+        }
+    }
+    for (i = 0; i < n; i++) {
+        int k, failed;
+        for (k = 0; k < na; k++) {
+            args[k] = get(c, data[k], i);
+            if (!args[k]) {
+                goto done;
+            }
+        }
+        if (o->legacy) {
+            double r = 0.0;
+            failed = legacy_eval(c, o, args[0], &r);
+            if (!failed) {
+                if (acc[0]->cls == MRT_LOGICAL) {
+                    mrt_lg(acc[0])[i] = (mrt_bool)(r != 0);
+                } else {
+                    mrt_re(acc[0])[i] = r;
+                }
+            }
+            for (k = 0; k < na; k++) {
+                mrt_free(args[k]);
+                args[k] = NULL;
+            }
+            if (failed) {
+                goto done;
+            }
+            continue;
+        }
+        failed = mrt_feval(c, o->fn, no, res, na, args);
+        if (failed && o->handler) {
+            failed = call_handler(c, o, i, no, res, na, args);
+        }
+        for (k = 0; k < na; k++) {
+            mrt_free(args[k]);
+            args[k] = NULL;
+        }
+        if (failed) {
+            goto done;
+        }
+        for (j = 0; j < no; j++) {
+            mrt_val *r = res[j];
+            if (!r) {
+                mrt_error(c, "MATLAB:maxlhs", "Too many output arguments.");
+                goto done;
+            }
+            if (!o->uniform) {
+                mrt_free(mrt_cells(acc[j])[i]);
+                mrt_cells(acc[j])[i] = r;
+                res[j] = NULL;
+                continue;
+            }
+            if (r->n != 1 || (r->cls != MRT_DOUBLE && r->cls != MRT_LOGICAL && r->cls != MRT_CHAR)) {
+                mrt_error(c, o->who[0] == 'c'   ? "MATLAB:cellfun:NotAScalarOutput"
+                             : o->who[0] == 'a' ? "MATLAB:arrayfun:NotAScalarOutput"
+                                                : "MATLAB:structfun:NotAScalarOutput",
+                          "Non-scalar in Uniform output, at index %d, output %d.\nSet 'UniformOutput' to false.",
+                          (int)(i + 1), j + 1);
+                goto done;
+            }
+            if (!acc[j]) {
+                acc[j] = mrt_new(c, r->cls, r->cplx, nd, dim);
+                if (!acc[j]) {
+                    goto done;
+                }
+            } else if (acc[j]->cls != r->cls) {
+                mrt_error(c, o->who[0] == 'c'   ? "MATLAB:cellfun:MismatchInOutputTypes"
+                             : o->who[0] == 'a' ? "MATLAB:arrayfun:MismatchInOutputTypes"
+                                                : "MATLAB:structfun:MismatchInOutputTypes",
+                          "Mismatch in type of outputs, at index %d, output %d (%s versus %s).\nSet 'UniformOutput' "
+                          "to false.",
+                          (int)(i + 1), j + 1, mrt_class_name(r), mrt_class_name(acc[j]));
+                goto done;
+            }
+            if (r->cplx && !acc[j]->cplx && mrt_to_complex(c, &acc[j])) {
+                goto done;
+            }
+            if (acc[j]->cplx) {
+                mrt_cx(acc[j])[2 * i] = mrt__getd(r, 0);
+                mrt_cx(acc[j])[2 * i + 1] = mrt__geti(r, 0);
+            } else {
+                mrt__elcpy(acc[j], i, r, 0, 1);
+            }
+            mrt_free(r);
+            res[j] = NULL;
+        }
+    }
+    for (j = 0; j < no; j++) {
+        out[j] = acc[j];
+        acc[j] = NULL;
+    }
+    rc = 0;
+done:
+    if (args) {
+        for (j = 0; j < na; j++) {
+            mrt_free(args[j]);
+        }
+    }
+    for (j = 0; res && j < no; j++) {
+        mrt_free(res[j]);
+    }
+    for (j = 0; acc && j < no; j++) {
+        mrt_free(acc[j]);
+    }
+    free(args);
+    free(res);
+    free(acc);
+    return rc;
+}
+
+/* function argument and trailing options; returns the number of data
+   inputs (they follow in[0]) or -1 */
+static int apply_args(mrt_ctx *c, applyopt *o, int nin, mrt_val *const *in, int legacy_ok)
+{
+    int k, nd = 0;
+    char name[64];
+    o->fn = NULL;
+    o->handler = NULL;
+    o->legacy = L_NONE;
+    o->uniform = 1;
+    if (in[0]->cls == MRT_FUNC) {
+        o->fn = mrt_ref(in[0]);
+    } else if (is_charrow(in[0])) {
+        static const char *const leg[] = { "isempty", "islogical", "isreal", "length", "ndims", "prodofsize",
+                                           "size", "isclass" };
+        text_of(in[0], name, sizeof name);
+        for (k = 0; legacy_ok && k < 8; k++) {
+            if (strcmp(name, leg[k]) == 0) {
+                o->legacy = k + 1;
+            }
+        }
+        if (!o->legacy) {
+            if (!mrt_lookup(name)) {
+                mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function '%s'.", name);
+                return -1;
+            }
+            o->fn = mrt_new_func(c, name);
+            if (!o->fn) {
+                return -1;
+            }
+        }
+    } else {
+        mrt_error(c, legacy_ok ? "MATLAB:cellfun:InvalidFirstInput" : "MATLAB:arrayfun:InvalidFirstInput",
+                  "First input must be a function handle.");
+        return -1;
+    }
+    if (o->legacy == L_SIZE || o->legacy == L_ISCLASS) {
+        if (nin != 3) {
+            mrt_error(c, "MATLAB:cellfun:NotEnoughInputs", "Not enough input arguments.");
+            return -1;
+        }
+        if (o->legacy == L_SIZE) {
+            if (mrt_get_double(c, in[2], &o->legacy_k) || o->legacy_k < 1 || o->legacy_k != floor(o->legacy_k)) {
+                return -1;
+            }
+        } else {
+            text_of(in[2], o->legacy_cls, sizeof o->legacy_cls);
+        }
+        return 1;
+    }
+    for (k = 1; k < nin; k++) {
+        if (nd > 0 && k + 1 < nin && opt_is(in[k], "UniformOutput")) {
+            double v;
+            if (mrt_get_double(c, in[k + 1], &v)) {
+                return -1;
+            }
+            o->uniform = v != 0;
+            k++;
+        } else if (nd > 0 && k + 1 < nin && opt_is(in[k], "ErrorHandler")) {
+            if (in[k + 1]->cls != MRT_FUNC) {
+                mrt_error(c, "MATLAB:cellfun:ErrorHandlerNotFunctionHandle",
+                          "The ErrorHandler value must be a function handle.");
+                return -1;
+            }
+            mrt_free(o->handler);
+            o->handler = mrt_ref(in[k + 1]);
+            k++;
+        } else {
+            if (k != nd + 1) {
+                mrt_error(c, "MATLAB:cellfun:InvalidInput", "Data inputs must come before the options.");
+                return -1;
+            }
+            nd++;
+        }
+    }
+    if (o->legacy && nd != 1) {
+        mrt_error(c, "MATLAB:cellfun:TooManyInputs", "Too many input arguments.");
+        return -1;
+    }
+    if (nd == 0) {
+        mrt_error(c, "MATLAB:minrhs", "Not enough input arguments.");
+        return -1;
+    }
+    return nd;
+}
+
+static int same_size_check(mrt_ctx *c, const char *who, int nd, mrt_val *const *data)
+{
+    int j, k;
+    for (j = 1; j < nd; j++) {
+        if (!mrt_same_size(data[0], data[j])) {
+            mrt_int d0[MRT_MAXND], dj[MRT_MAXND];
+            int m = data[0]->nd > data[j]->nd ? data[0]->nd : data[j]->nd;
+            mrt__dims(data[0], m, d0);
+            mrt__dims(data[j], m, dj);
+            for (k = 0; k < m && d0[k] == dj[k]; k++) {
+            }
+            return mrt_error(c, strcmp(who, "cellfun") == 0 ? "MATLAB:cellfun:AllInputsSameSize"
+                                                             : "MATLAB:arrayfun:AllInputsSameSize",
+                             "All of the input arguments must be of the same size and shape.\nPrevious inputs had "
+                             "size %d in dimension %d. Input #%d has size %d",
+                             (int)d0[k], k + 1, j + 2, (int)dj[k]);
+        }
+    }
+    return 0;
+}
+
+int mrt_bi_cellfun(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    applyopt o;
+    int nd, j, rc;
+    MRT_ARGS(2, -1, -1);
+    o.who = "cellfun";
+    nd = apply_args(c, &o, nin, in, 1);
+    if (nd < 0) {
+        mrt_free(o.fn);
+        mrt_free(o.handler);
+        return MRT_ERR;
+    }
+    for (j = 0; j < nd; j++) {
+        if (in[1 + j]->cls != MRT_CELL) {
+            mrt_free(o.fn);
+            mrt_free(o.handler);
+            return mrt_error(c, "MATLAB:cellfun:NotACell", "Input #%d expected to be a cell array, was %s instead.",
+                             j + 2, mrt_class_name(in[1 + j]));
+        }
+    }
+    rc = same_size_check(c, "cellfun", nd, in + 1);
+    if (!rc) {
+        rc = apply_core(c, &o, in[1]->nd, in[1]->dim, in[1]->n, nd, in + 1, cell_arg, nout, out);
+    }
+    mrt_free(o.fn);
+    mrt_free(o.handler);
+    return rc;
+}
+
+int mrt_bi_arrayfun(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    applyopt o;
+    int nd, rc;
+    MRT_ARGS(2, -1, -1);
+    o.who = "arrayfun";
+    nd = apply_args(c, &o, nin, in, 0);
+    if (nd < 0) {
+        mrt_free(o.fn);
+        mrt_free(o.handler);
+        return MRT_ERR;
+    }
+    rc = same_size_check(c, "arrayfun", nd, in + 1);
+    if (!rc) {
+        rc = apply_core(c, &o, in[1]->nd, in[1]->dim, in[1]->n, nd, in + 1, element, nout, out);
+    }
+    mrt_free(o.fn);
+    mrt_free(o.handler);
+    return rc;
+}
+
+int mrt_bi_structfun(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    applyopt o;
+    int nd, rc, j, k, no = nout > 0 ? nout : 1;
+    mrt_val *vals = NULL;
+    mrt_int dim[2];
+    const mrt_val *s;
+    MRT_ARGS(2, -1, -1);
+    o.who = "structfun";
+    nd = apply_args(c, &o, nin, in, 0);
+    if (nd < 0) {
+        mrt_free(o.fn);
+        mrt_free(o.handler);
+        return MRT_ERR;
+    }
+    s = in[1];
+    if (nd != 1 || s->cls != MRT_STRUCT || s->n != 1) {
+        mrt_free(o.fn);
+        mrt_free(o.handler);
+        return mrt_error(c, "MATLAB:structfun:NotAScalarStructure", "Inputs to STRUCTFUN must be scalar structures.");
+    }
+    dim[0] = s->nf;
+    dim[1] = 1;
+    vals = mrt_new(c, MRT_CELL, 0, 2, dim);
+    rc = vals ? 0 : MRT_ERR;
+    for (j = 0; !rc && j < s->nf; j++) {
+        mrt_free(mrt_cells(vals)[j]);
+        mrt_cells(vals)[j] = mrt_ref(((mrt_val **)s->data)[j]);
+    }
+    if (!rc) {
+        rc = apply_core(c, &o, 2, dim, s->nf, 1, &vals, cell_arg, nout, out);
+    }
+    if (!rc && !o.uniform) {
+        /* each output: a struct with the input's fields */
+        for (k = 0; k < no && !rc; k++) {
+            mrt_val *t = mrt_ref((mrt_val *)s);
+            for (j = 0; j < s->nf && !rc; j++) {
+                rc = mrt_field_set(c, &t, s->fn[j], mrt_cells(out[k])[j]);
+            }
+            mrt_free(out[k]);
+            out[k] = t;
+            if (rc) {
+                for (j = 0; j < no; j++) {
+                    mrt_free(out[j]);
+                    out[j] = NULL;
+                }
+            }
+        }
+    }
+    mrt_free(vals);
+    mrt_free(o.fn);
+    mrt_free(o.handler);
+    return rc;
+}

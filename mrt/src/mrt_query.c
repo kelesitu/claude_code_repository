@@ -4,6 +4,8 @@
  */
 #include "mrt_internal.h"
 
+#include <stdlib.h>
+
 #include <string.h>
 
 static int ret_bool(mrt_val **out, mrt_ctx *c, int b)
@@ -237,6 +239,65 @@ int mrt_bi_logical(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
 
 /* char(x) for one numeric or char array (cell / multi-argument forms are
    in the string functions) */
+/* rows of one char() input: char matrices give their rows, numbers are
+   converted, a cell gives the rows of each element; an empty input gives
+   one blank row (several inputs only) */
+static int char_rows(mrt_ctx *c, const mrt_val *x, int multi, mrt_val ***rows, mrt_int *nr, mrt_int *cap)
+{
+    mrt_val *cx = NULL;
+    mrt_int r, m, w, k;
+    if (x->cls == MRT_CELL) {
+        for (k = 0; k < x->n; k++) {
+            const mrt_val *e = mrt_cells(x)[k];
+            if (e->cls != MRT_CHAR) {
+                return mrt_error(c, "MATLAB:char:CellsMustContainChars", "Cell elements must be character arrays.");
+            }
+            if (char_rows(c, e, 1, rows, nr, cap)) {
+                return MRT_ERR;
+            }
+        }
+        return 0;
+    }
+    if (x->nd > 2) {
+        return mrt_error(c, "MATLAB:char:invalidInputDims", "Inputs must be 2-D.");
+    }
+    if (x->cls == MRT_CHAR) {
+        cx = mrt_ref((mrt_val *)x);
+    } else if (mrt_bi_char(c, 1, &cx, 1, (mrt_val *const *)&x)) {
+        return MRT_ERR;
+    }
+    m = cx->dim[0];
+    w = cx->dim[1];
+    if (cx->n == 0 && multi) {
+        m = 1;
+        w = 0;
+    }
+    for (r = 0; r < m; r++) {
+        mrt_val *row;
+        if (*nr == *cap) {
+            mrt_int nc = *cap ? 2 * *cap : 8;
+            mrt_val **t = (mrt_val **)realloc(*rows, (size_t)nc * sizeof(mrt_val *));
+            if (!t) {
+                mrt_free(cx);
+                return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+            }
+            *rows = t;
+            *cap = nc;
+        }
+        row = mrt_new2(c, MRT_CHAR, 0, 1, w);
+        if (!row) {
+            mrt_free(cx);
+            return MRT_ERR;
+        }
+        for (k = 0; k < w; k++) {
+            mrt_ch(row)[k] = mrt_ch(cx)[r + k * cx->dim[0]];
+        }
+        (*rows)[(*nr)++] = row;
+    }
+    mrt_free(cx);
+    return 0;
+}
+
 int mrt_bi_char(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     const mrt_val *x;
@@ -244,8 +305,41 @@ int mrt_bi_char(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
     mrt_int k;
     MRT_ARGS(1, -1, 1);
     x = in[0];
-    if (nin > 1) {
-        return mrt_error(c, "mrt:notImplemented", "char with several inputs is not implemented yet.");
+    if (nin > 1 || x->cls == MRT_CELL) {
+        mrt_val **rows = NULL;
+        mrt_int nr = 0, cap = 0, w = 0, r;
+        int j, rc = 0;
+        for (j = 0; j < nin && !rc; j++) {
+            if (in[j]->cls != MRT_CHAR && in[j]->cls != MRT_DOUBLE && in[j]->cls != MRT_CELL) {
+                rc = conv_error(c, "char", in[j]);
+            } else {
+                rc = char_rows(c, in[j], nin > 1, &rows, &nr, &cap);
+            }
+        }
+        y = NULL;
+        if (!rc) {
+            for (r = 0; r < nr; r++) {
+                if (rows[r]->n > w) {
+                    w = rows[r]->n;
+                }
+            }
+            y = nr == 0 ? mrt_new2(c, MRT_CHAR, 0, 0, 0) : mrt_new2(c, MRT_CHAR, 0, nr, w);
+            if (y) {
+                for (r = 0; r < nr; r++) {
+                    for (k = 0; k < w; k++) {
+                        mrt_ch(y)[r + k * nr] = k < rows[r]->n ? mrt_ch(rows[r])[k] : (mrt_char)' ';
+                    }
+                }
+            }
+        }
+        for (r = 0; r < nr; r++) {
+            mrt_free(rows[r]);
+        }
+        free(rows);
+        if (rc || !y) {
+            return MRT_ERR;
+        }
+        return mrt__ret(out, y);
     }
     if (x->cls == MRT_CHAR) {
         return mrt__ret(out, mrt_ref((mrt_val *)x));
