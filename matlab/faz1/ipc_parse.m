@@ -6,7 +6,8 @@ function P = ipc_parse(src)
 %     P.script  'block' node of the script statements ([] in a function
 %               file);
 %     P.endfun  true when the functions are closed by end;
-%     P.nlines  number of lines.
+%     P.nlines  number of lines; P.ncode lines with code (not blank or
+%               comment only).
 %
 %   Every node is a struct with the fields
 %     k   kind (below)    ln  line    s  text    a  cell of child nodes
@@ -40,7 +41,9 @@ function P = ipc_parse(src)
 
 src = char(src);
 T = ipc_lex(src);
-P = struct('funcs', {{}}, 'script', [], 'endfun', false, 'nlines', max(T.ln));
+code = ~strcmp(T.k, 'nl') & ~strcmp(T.k, 'eof');
+P = struct('funcs', {{}}, 'script', [], 'endfun', false, 'nlines', max(T.ln), ...
+    'ncode', numel(unique(T.ln(code))));
 iskw = strcmp(T.k, 'kw');
 if any(iskw & strcmp(T.s, 'classdef'))
     error('ipc:parse', 'satir %d: classdef desteklenmiyor', T.ln(find(iskw & strcmp(T.s, 'classdef'), 1)));
