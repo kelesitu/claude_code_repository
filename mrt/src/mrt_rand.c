@@ -489,7 +489,7 @@ static double v4_normal(mrt_rng *r)
         a = 2.0 * v4_double(r) - 1.0;
         b = 2.0 * v4_double(r) - 1.0;
         q = a * a + b * b;
-    } while (!(q > 0.0 && q < 1.0));
+    } while (!(q <= 1.0));
     return a * sqrt(-2.0 * log(q) / q);
 }
 
@@ -513,6 +513,67 @@ static unsigned int sc_next(mrt_rng *r)
 static double sc_double(mrt_rng *r)
 {
     return (double)sc_next(r) * 2.328306436538696e-10;
+}
+
+/* signed uniform on (0,1) used inside the v5normal Ziggurat */
+static double sc_sym(mrt_rng *r)
+{
+    return (double)(int)sc_next(r) * 2.328306436538696e-10 + 0.5;
+}
+
+/*
+ * v5normal randn: MATLAB 5's 64-layer Ziggurat on one shr3cong word.
+ * Layer k = (w & 63) + 1 of the edges zx[] (zx[0] tops the first layer;
+ * the last four layers share the base edge R). x = int32(w) * 2^-31 * zx[k]
+ * is returned when |x| <= zx[k-1]. Otherwise t = position of |x| inside the
+ * overhang and a second word v decide: t + v above an upper line reflects
+ * into the central cap (C - C t, C = 0.4878992), below a lower line keeps x;
+ * between the lines the cap point is kept when v is above a density bound,
+ * else x is kept when the wedge test passes, else the tail beyond R is
+ * sampled (Marsaglia's exponential method).
+ */
+static const double zx[65] = {
+    0.340945, 0.4573146, 0.5397793, 0.6062427, 0.6631691, 0.7136975, 0.7596125, 0.8020356,
+    0.8417227, 0.8792102, 0.9148948, 0.9490791, 0.9820005, 1.0138492, 1.044781, 1.0749254,
+    1.1043917, 1.1332738, 1.161653, 1.189601, 1.2171815, 1.2444516, 1.2714635, 1.298265,
+    1.3249008, 1.3514125, 1.3778399, 1.4042211, 1.4305929, 1.4569915, 1.4834527, 1.5100122,
+    1.5367061, 1.5635712, 1.5906454, 1.617968, 1.6455802, 1.6735255, 1.7018503, 1.7306045,
+    1.7598422, 1.7896223, 1.8200099, 1.851077, 1.8829044, 1.9155831, 1.9492166, 1.9839239,
+    2.0198431, 2.0571356, 2.095993, 2.136645, 2.1793713, 2.2245175, 2.2725186, 2.3239338,
+    2.3795008, 2.4402218, 2.5075117, 2.5834658, 2.6713916, 2.7769942, 2.7769942, 2.7769942,
+    2.7769942
+};
+
+static double sc_normal(mrt_rng *r)
+{
+    const double cap = 0.4878992, rt = 2.776994;
+    unsigned int w = sc_next(r);
+    int k = (int)(w & 63u) + 1;
+    double x = (double)(int)w * 4.6566128730773926e-10 * zx[k];
+    double t, v, sum, y, e;
+    if (fabs(x) <= zx[k - 1]) {
+        return x;
+    }
+    t = (fabs(x) - zx[k - 1]) / (zx[k] - zx[k - 1]);
+    v = sc_sym(r);
+    sum = t + v;
+    if (sum > 1.301198) {
+        return x < 0.0 ? cap * t - cap : cap - cap * t;
+    }
+    if (sum <= 0.9689279) {
+        return x;
+    }
+    y = cap - cap * t;
+    if (v > 12.67706 - exp(-0.5 * y * y) * 12.37586) {
+        return x < 0.0 ? -y : y;
+    }
+    if (exp(-0.5 * zx[k] * zx[k]) + v * 0.01958303 / zx[k] <= exp(-0.5 * x * x)) {
+        return x;
+    }
+    do {
+        e = log(sc_sym(r)) / rt;
+    } while (!(log(sc_sym(r)) * -2.0 > e * e));
+    return x < 0.0 ? e - rt : rt - e;
 }
 
 static int not_ready(mrt_ctx *c, const char *what)
@@ -812,6 +873,9 @@ static int rng_normal(mrt_ctx *c, mrt_rng *r, double *x)
         return 0;
     case GEN_V4:
         *x = v4_normal(r);
+        return 0;
+    case GEN_V5NORMAL:
+        *x = sc_normal(r);
         return 0;
     default:
         *x = 0.0;
