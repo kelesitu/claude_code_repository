@@ -6,6 +6,7 @@ function cases = ip_ref_cases_rasgele2()
 %   call uses) so C can take the same path for every n and k.
 L = {};
 L = ip_ref_section(L, 'rasgele2/randperm', @() sec_randperm());
+L = ip_ref_section(L, 'rasgele2/tohum', @() sec_tohum());
 cases = [L{:}];
 end
 
@@ -42,6 +43,27 @@ for s = [0 7]
         id = sprintf('%d/%d_%d', s, n, k);
         L = ev(L, id, {'twister', s, 'randperm', n, k}); %#ok<AGROW>
         L = ev(L, [id '_durum'], {'twister', s, 'durum', {'randperm', n, k}}); %#ok<AGROW>
+    end
+end
+end
+
+% ------------------------------------------------------------------------
+function L = sec_tohum()
+L = {};
+gens = {'twister', 'simdTwister', 'combRecursive', 'multFibonacci', 'philox', ...
+    'threefry', 'v4', 'v5uniform', 'v5normal'};
+seeds = [0 1 42 2 3 7 255 256 257 1000 65535 65536 65537 131072 1e6 2^24 2^24 + 1 ...
+    2^31 - 1 2^31 2^31 + 1 2^32 - 2 4294967087 4294967088 4294944443 4294944444];
+for g = 1:numel(gens)
+    for s = seeds
+        id = sprintf('%s/%.0f', gens{g}, s);
+        L = ev(L, [id '_durum'], {gens{g}, s, 'durum'}); %#ok<AGROW>
+        L = ev(L, [id '_rand'], {gens{g}, s, 'rand', 1, 4}); %#ok<AGROW>
+        if strcmp(gens{g}, 'multFibonacci') && s <= 42
+            L = ev(L, [id '_rand200'], {gens{g}, s, 'rand', 1, 200}); %#ok<AGROW>
+            L = ev(L, [id '_randn200'], {gens{g}, s, 'randn', 1, 200}); %#ok<AGROW>
+            L = ev(L, [id '_durum_rand3'], {gens{g}, s, 'durum', {'rand', 1, 3}}); %#ok<AGROW>
+        end
     end
 end
 end

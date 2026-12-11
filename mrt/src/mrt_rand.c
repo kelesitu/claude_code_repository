@@ -14,9 +14,12 @@
  *
  * randn (Ziggurat), randi and randperm are matched to MATLAB from
  * ref_rasgele.mat (ip_ref_cases_rasgele.m, tests/py/ref_rasgele_check.py):
- * bit-identical values and the same number of words used per call. The
- * other generator types report mrt:notImplemented rather than give
- * numbers that differ from MATLAB's.
+ * bit-identical values and the same number of words used per call.
+ * Generator types done the same way: simdTwister (dSFMT19937),
+ * combRecursive (mrg32k3a; seeds below 2^16 so far), philox (Philox4x32-10)
+ * and threefry (Threefry4x64-20; their Inversion randn is within a few ulp).
+ * multFibonacci, v4, v5uniform and v5normal report mrt:notImplemented
+ * rather than give numbers that differ from MATLAB's.
  */
 #include "mrt_internal.h"
 
@@ -52,7 +55,25 @@ static const char *const gen_names[GEN_COUNT] = {
 /* implemented generators */
 static int gen_ready(int type)
 {
-    return type == GEN_TWISTER;
+    return type == GEN_TWISTER || type == GEN_SIMDTWISTER || type == GEN_COMBRECURSIVE || type == GEN_PHILOX
+           || type == GEN_THREEFRY;
+}
+
+/* State length in 32-bit words (MATLAB's RandStream State) */
+static int state_len(int type)
+{
+    switch (type) {
+    case GEN_SIMDTWISTER:
+        return 776;
+    case GEN_COMBRECURSIVE:
+        return 12;
+    case GEN_PHILOX:
+        return 7;
+    case GEN_THREEFRY:
+        return 17;
+    default:
+        return MT_N + 1;
+    }
 }
 
 static int gen_index(const mrt_val *v)
@@ -114,6 +135,305 @@ double mrt__mt_double(mrt_rng *r)
     return v;
 }
 
+/* ---- dSFMT19937 ('simdTwister') -------------------------------------------
+ * Saito and Matsumoto's double precision SFMT (MEXP 19937). MATLAB's State
+ * is the 192 128-bit words as 768 32-bit words (low word first), then the
+ * index of the next 64-bit output (382 = all used) and 7 zero words.
+ * rng(s): init_gen_rand(s) (seed 0 stays 0). rand is the open-open form
+ * (bits | 1 read as a double in [1,2), minus 1); randn's Ziggurat takes the
+ * layer from bits 24..31 of one output and x from the close-open double of
+ * the next.
+ */
+#define DS_N 191
+#define DS_POS1 117
+#define DS_SL1 19
+#define DS_SR 12
+#define DS_MSK1 0x000ffafffffffb3fULL
+#define DS_MSK2 0x000ffdfffc90fffdULL
+#define DS_IDX 768
+
+static unsigned long long ds_get(const unsigned int *w, int k)
+{
+    return (unsigned long long)w[2 * k] | ((unsigned long long)w[2 * k + 1] << 32);
+}
+
+static void ds_put(unsigned int *w, int k, unsigned long long v)
+{
+    w[2 * k] = (unsigned int)v;
+    w[2 * k + 1] = (unsigned int)(v >> 32);
+}
+
+static void ds_gen_all(unsigned int *w)
+{
+    unsigned long long l0 = ds_get(w, 2 * DS_N), l1 = ds_get(w, 2 * DS_N + 1);
+    int i;
+    for (i = 0; i < DS_N; i++) {
+        int j = i + DS_POS1 < DS_N ? i + DS_POS1 : i + DS_POS1 - DS_N;
+        unsigned long long t0 = ds_get(w, 2 * i), t1 = ds_get(w, 2 * i + 1);
+        unsigned long long n0 = (t0 << DS_SL1) ^ (l1 >> 32) ^ (l1 << 32) ^ ds_get(w, 2 * j);
+        unsigned long long n1 = (t1 << DS_SL1) ^ (l0 >> 32) ^ (l0 << 32) ^ ds_get(w, 2 * j + 1);
+        l0 = n0;
+        l1 = n1;
+        ds_put(w, 2 * i, (n0 >> DS_SR) ^ (n0 & DS_MSK1) ^ t0);
+        ds_put(w, 2 * i + 1, (n1 >> DS_SR) ^ (n1 & DS_MSK2) ^ t1);
+    }
+    ds_put(w, 2 * DS_N, l0);
+    ds_put(w, 2 * DS_N + 1, l1);
+    w[DS_IDX] = 0;
+}
+
+static unsigned long long ds_next(mrt_rng *r)
+{
+    unsigned int *w = r->w;
+    unsigned long long v;
+    if (w[DS_IDX] >= 2 * DS_N) {
+        ds_gen_all(w);
+    }
+    v = ds_get(w, (int)w[DS_IDX]);
+    w[DS_IDX]++;
+    return v;
+}
+
+static double ds_as_double(unsigned long long v)
+{
+    double d;
+    memcpy(&d, &v, sizeof d);
+    return d;
+}
+
+static double ds_double(mrt_rng *r)
+{
+    return ds_as_double(ds_next(r) | 1ULL) - 1.0;
+}
+
+static void ds_seed(mrt_rng *r, unsigned int s)
+{
+    unsigned int *w = r->w;
+    unsigned long long t0, t1, inner;
+    int i;
+    w[0] = s;
+    for (i = 1; i < (DS_N + 1) * 4; i++) {
+        w[i] = 1812433253u * (w[i - 1] ^ (w[i - 1] >> 30)) + (unsigned int)i;
+    }
+    for (i = 0; i < 2 * DS_N; i++) {
+        ds_put(w, i, (ds_get(w, i) & 0x000FFFFFFFFFFFFFULL) | 0x3FF0000000000000ULL);
+    }
+    /* period certification */
+    t0 = ds_get(w, 2 * DS_N) ^ 0x90014964b32f4329ULL;
+    t1 = ds_get(w, 2 * DS_N + 1) ^ 0x3b8d12ac548a7c7aULL;
+    inner = (t0 & 0x3d84e1ac0dc82880ULL) ^ (t1 & 0x0000000000000001ULL);
+    for (i = 32; i > 0; i >>= 1) {
+        inner ^= inner >> i;
+    }
+    if ((inner & 1ULL) == 0) {
+        ds_put(w, 2 * DS_N + 1, ds_get(w, 2 * DS_N + 1) ^ 1ULL);
+    }
+    w[DS_IDX] = 2 * DS_N;
+    for (i = DS_IDX + 1; i < 776; i++) {
+        w[i] = 0;
+    }
+}
+
+/* ---- mrg32k3a ('combRecursive') ------------------------------------------
+ * w[0..5] = x(n-3) x(n-2) x(n-1) y(n-3) y(n-2) y(n-1), w[6..11] the start
+ * of the current substream (MATLAB's 12-word State). A double takes two
+ * outputs z1, z2 of L'Ecuyer's recurrence: z1*2^-32' + z2*2^-32'*2^-24 with
+ * 2^-32' = 1/(m1+1) (MATLAB's full-precision form, measured).
+ */
+#define MRG_M1 4294967087ULL
+#define MRG_M2 4294944443ULL
+#define MRG_NORM 2.328306549295727688e-10
+
+static unsigned long long mrg_next(mrt_rng *r)
+{
+    unsigned int *w = r->w;
+    unsigned long long x, y;
+    long long p1, p2;
+    p1 = (long long)((1403580ULL * w[1]) % MRG_M1) - (long long)((810728ULL * w[0]) % MRG_M1);
+    if (p1 < 0) {
+        p1 += (long long)MRG_M1;
+    }
+    p2 = (long long)((527612ULL * w[5]) % MRG_M2) - (long long)((1370589ULL * w[3]) % MRG_M2);
+    if (p2 < 0) {
+        p2 += (long long)MRG_M2;
+    }
+    x = (unsigned long long)p1;
+    y = (unsigned long long)p2;
+    w[0] = w[1];
+    w[1] = w[2];
+    w[2] = (unsigned int)x;
+    w[3] = w[4];
+    w[4] = w[5];
+    w[5] = (unsigned int)y;
+    return x > y ? x - y : x - y + MRG_M1;
+}
+
+static double mrg_double(mrt_rng *r)
+{
+    double a = (double)mrg_next(r), b = (double)mrg_next(r);
+    return a * MRG_NORM + b * MRG_NORM * 5.9604644775390625e-08;   /* 2^-24 */
+}
+
+/* rng(s, 'combRecursive'): the State is linear in s (measured for
+ * s < 2^16 on six seeds); larger seeds are not measured yet */
+static const unsigned int mrg_base[6] = { 2637242579u, 1747669293u, 2112977067u, 2633436652u, 3518603782u, 229738972u };
+static const unsigned int mrg_step[6] = { 365802135u, 3556479016u, 796581547u, 783493203u, 2143420242u, 2896987649u };
+
+static void mrg_seed(mrt_rng *r, unsigned int s)
+{
+    int i;
+    for (i = 0; i < 6; i++) {
+        unsigned long long m = i < 3 ? MRG_M1 : MRG_M2;
+        r->w[i] = (unsigned int)((mrg_base[i] + ((unsigned long long)s * mrg_step[i]) % m) % m);
+        r->w[i + 6] = r->w[i];
+    }
+}
+
+/* ---- counter-based generators --------------------------------------------
+ * The double from a 53-bit integer m is the largest double below
+ * (m+1)*2^-53 (MATLAB's open-interval form: exact for u >= 1/2, more low
+ * bits for smaller u).
+ */
+static double open53(unsigned long long m)
+{
+    double hi = (double)(m + 1ULL) * 1.1102230246251565e-16;   /* 2^-53 */
+    return nextafter(hi, 0.0);
+}
+
+/* Philox4x32-10. w[0..1] key, w[2..5] counter, w[6] doubles used from the
+ * current block (0 or 1). rng(s): key 0, counter s, s+1, s+2, s+3 (mod 2^32).
+ * A double uses two words a, b of the block: m = (a * 2^21) xor b. */
+static void philox_block(const unsigned int *key, const unsigned int *ctr, unsigned int *out)
+{
+    unsigned int c0 = ctr[0], c1 = ctr[1], c2 = ctr[2], c3 = ctr[3], k0 = key[0], k1 = key[1];
+    int i;
+    for (i = 0; i < 10; i++) {
+        unsigned long long p0 = 0xD2511F53ULL * c0, p1 = 0xCD9E8D57ULL * c2;
+        unsigned int hi0 = (unsigned int)(p0 >> 32), lo0 = (unsigned int)p0;
+        unsigned int hi1 = (unsigned int)(p1 >> 32), lo1 = (unsigned int)p1;
+        c0 = hi1 ^ c1 ^ k0;
+        c1 = lo1;
+        c2 = hi0 ^ c3 ^ k1;
+        c3 = lo0;
+        k0 += 0x9E3779B9u;
+        k1 += 0xBB67AE85u;
+    }
+    out[0] = c0;
+    out[1] = c1;
+    out[2] = c2;
+    out[3] = c3;
+}
+
+static double philox_double(mrt_rng *r)
+{
+    unsigned int blk[4];
+    unsigned int *w = r->w;
+    unsigned int j = w[6];
+    double u;
+    philox_block(w, w + 2, blk);
+    u = open53((((unsigned long long)blk[2 * j] << 21) ^ blk[2 * j + 1]) & 0x1FFFFFFFFFFFFFULL);
+    if (j == 1) {
+        int i;
+        w[6] = 0;
+        for (i = 2; i < 6 && ++w[i] == 0; i++) {
+        }
+    } else {
+        w[6] = 1;
+    }
+    return u;
+}
+
+static void philox_seed(mrt_rng *r, unsigned int s)
+{
+    r->w[0] = 0;
+    r->w[1] = 0;
+    r->w[2] = s;
+    r->w[3] = s + 1u;
+    r->w[4] = s + 2u;
+    r->w[5] = s + 3u;
+    r->w[6] = 0;
+}
+
+/* Threefry4x64-20. w[0..7] key, w[8..15] counter as four 64-bit words
+ * (high word first), w[16] doubles used from the current block (0..3).
+ * rng(s): key 0, 32-bit counter words s, s+1, ..., s+7 (the 64-bit word j
+ * holds s+2j+1 high and s+2j low). A double uses one 64-bit word: m = w >> 11. */
+static unsigned long long rotl64(unsigned long long x, int n)
+{
+    return (x << n) | (x >> (64 - n));
+}
+
+static void threefry_block(const unsigned long long *key, const unsigned long long *ctr, unsigned long long *x)
+{
+    static const int rot[8][2] = { { 14, 16 }, { 52, 57 }, { 23, 40 }, { 5, 37 },
+                                   { 25, 33 }, { 46, 12 }, { 58, 22 }, { 32, 32 } };
+    unsigned long long ks[5];
+    int i, rd;
+    ks[4] = 0x1BD11BDAA9FC1A22ULL;
+    for (i = 0; i < 4; i++) {
+        ks[i] = key[i];
+        ks[4] ^= key[i];
+        x[i] = ctr[i] + key[i];
+    }
+    for (rd = 0; rd < 20; rd++) {
+        unsigned long long t;
+        x[0] += x[1];
+        x[1] = rotl64(x[1], rot[rd % 8][0]) ^ x[0];
+        x[2] += x[3];
+        x[3] = rotl64(x[3], rot[rd % 8][1]) ^ x[2];
+        t = x[1];
+        x[1] = x[3];
+        x[3] = t;
+        if (rd % 4 == 3) {
+            int sk = (rd + 1) / 4;
+            for (i = 0; i < 4; i++) {
+                x[i] += ks[(sk + i) % 5];
+            }
+            x[3] += (unsigned long long)sk;
+        }
+    }
+}
+
+static double threefry_double(mrt_rng *r)
+{
+    unsigned long long key[4], ctr[4], x[4];
+    unsigned int *w = r->w;
+    unsigned int j = w[16];
+    int i;
+    for (i = 0; i < 4; i++) {
+        key[i] = ((unsigned long long)w[2 * i] << 32) | w[2 * i + 1];
+        ctr[i] = ((unsigned long long)w[8 + 2 * i] << 32) | w[8 + 2 * i + 1];
+    }
+    threefry_block(key, ctr, x);
+    if (j == 3) {
+        w[16] = 0;
+        for (i = 0; i < 4; i++) {
+            ctr[i]++;
+            w[8 + 2 * i] = (unsigned int)(ctr[i] >> 32);
+            w[8 + 2 * i + 1] = (unsigned int)ctr[i];
+            if (ctr[i] != 0) {
+                break;
+            }
+        }
+    } else {
+        w[16] = j + 1;
+    }
+    return open53(x[j] >> 11);
+}
+
+static void threefry_seed(mrt_rng *r, unsigned int s)
+{
+    int i;
+    for (i = 0; i < 8; i++) {
+        r->w[i] = 0;
+    }
+    for (i = 0; i < 4; i++) {
+        r->w[8 + 2 * i] = s + (unsigned int)(2 * i + 1);
+        r->w[8 + 2 * i + 1] = s + (unsigned int)(2 * i);
+    }
+    r->w[16] = 0;
+}
+
 /* ---- stream operations --------------------------------------------------- */
 
 void mrt_rng_init(mrt_rng *r)
@@ -144,11 +464,27 @@ static int rng_seed(mrt_ctx *c, mrt_rng *r, int type, double seed)
     r->seed = seed;
     r->normal = 0;
     switch (type) {
+    case GEN_SIMDTWISTER:
+        ds_seed(r, (unsigned int)seed);
+        break;
+    case GEN_COMBRECURSIVE:
+        if (seed >= 65536.0) {
+            return not_ready(c, "Generator 'combRecursive' with a seed of 2^16 or more");
+        }
+        mrg_seed(r, (unsigned int)seed);
+        break;
+    case GEN_PHILOX:
+        philox_seed(r, (unsigned int)seed);
+        break;
+    case GEN_THREEFRY:
+        threefry_seed(r, (unsigned int)seed);
+        break;
     case GEN_TWISTER:
     default:
         mrt__mt_seed(r, seed == 0.0 ? 5489u : (unsigned int)seed);
         break;
     }
+    r->normal = (type == GEN_PHILOX || type == GEN_THREEFRY) ? 2 : 0;
     return 0;
 }
 
@@ -156,6 +492,14 @@ static int rng_seed(mrt_ctx *c, mrt_rng *r, int type, double seed)
 static double rng_u01(mrt_rng *r)
 {
     switch (r->type) {
+    case GEN_SIMDTWISTER:
+        return ds_double(r);
+    case GEN_COMBRECURSIVE:
+        return mrg_double(r);
+    case GEN_PHILOX:
+        return philox_double(r);
+    case GEN_THREEFRY:
+        return threefry_double(r);
     case GEN_TWISTER:
     default:
         return mrt__mt_double(r);
@@ -275,12 +619,114 @@ static double mt_normal(mrt_rng *r)
     }
 }
 
+/* The same Ziggurat on a generator's doubles (combRecursive, measured):
+ * an attempt takes u1, u2; layer i = 255 - floor(256*u1), x = (2*u2-1)*X[i];
+ * tail and wedge as for twister. */
+static double zig_double(mrt_rng *r)
+{
+    for (;;) {
+        double u1 = rng_u01(r), u2 = rng_u01(r);
+        int i = 255 - (int)(u1 * 256.0);
+        double s = 2.0 * u2 - 1.0;
+        double x = s * zig_x[i];
+        if (fabs(x) < zig_x[i + 1]) {
+            return x;
+        }
+        if (i == 0) {
+            double x1, y;
+            do {
+                x1 = -log(rng_u01(r)) * zig_rinv;
+                y = -log(rng_u01(r));
+            } while (y + y < x1 * x1);
+            return s > 0.0 ? zig_x[1] + x1 : -(zig_x[1] + x1);
+        } else {
+            double y0 = zig_y(i), y1 = zig_y(i + 1);
+            if (y0 + rng_u01(r) * (y1 - y0) < exp(-0.5 * x * x)) {
+                return x;
+            }
+        }
+    }
+}
+
+static double ds_normal(mrt_rng *r)
+{
+    for (;;) {
+        unsigned long long w1 = ds_next(r), w2 = ds_next(r);
+        int i = 255 - (int)((w1 >> 24) & 0xffu);
+        double s = 2.0 * (ds_as_double(w2) - 1.0) - 1.0;
+        double x = s * zig_x[i];
+        if (fabs(x) < zig_x[i + 1]) {
+            return x;
+        }
+        if (i == 0) {
+            double x1, y;
+            do {
+                x1 = -log(rng_u01(r)) * zig_rinv;
+                y = -log(rng_u01(r));
+            } while (y + y < x1 * x1);
+            return s > 0.0 ? zig_x[1] + x1 : -(zig_x[1] + x1);
+        } else {
+            double y0 = zig_y(i), y1 = zig_y(i + 1);
+            if (y0 + rng_u01(r) * (y1 - y0) < exp(-0.5 * x * x)) {
+                return x;
+            }
+        }
+    }
+}
+
+/* Inversion (philox, threefry): one double through Wichura's AS 241
+ * (PPND16). Matches MATLAB exactly in the tails and to the last bit in
+ * about 96% of the central draws (1 ulp otherwise). */
+static double ppnd16(double p)
+{
+    double q = p - 0.5, r, v;
+    if (fabs(q) <= 0.425) {
+        r = 0.180625 - q * q;
+        return q * (((((((r * 2509.0809287301226727 + 33430.575583588128105) * r + 67265.770927008700853) * r
+                         + 45921.953931549871457) * r + 13731.693765509461125) * r + 1971.5909503065514427) * r
+                      + 133.14166789178437745) * r + 3.387132872796366608)
+               / (((((((r * 5226.495278852545925 + 28729.085735721942674) * r + 39307.89580009271061) * r
+                       + 21213.794301586595867) * r + 5394.1960214247511077) * r + 687.1870074920579083) * r
+                    + 42.313330701600911252) * r + 1.0);
+    }
+    r = q < 0.0 ? p : 1.0 - p;
+    r = sqrt(-log(r));
+    if (r <= 5.0) {
+        r -= 1.6;
+        v = (((((((r * 7.7454501427834140764e-4 + 0.0227238449892691845833) * r + 0.24178072517745061177) * r
+                 + 1.27045825245236838258) * r + 3.64784832476320460504) * r + 5.7694972214606914055) * r
+              + 4.6303378461565452959) * r + 1.42343711074968357734)
+            / (((((((r * 1.05075007164441684324e-9 + 5.475938084995344946e-4) * r + 0.0151986665636164571966) * r
+                   + 0.14810397642748007459) * r + 0.68976733498510000455) * r + 1.6763848301838038494) * r
+                + 2.05319162663775882187) * r + 1.0);
+    } else {
+        r -= 5.0;
+        v = (((((((r * 2.01033439929228813265e-7 + 2.71155556874348757815e-5) * r + 0.0012426609473880784386) * r
+                 + 0.026532189526576123093) * r + 0.29656057182850489123) * r + 1.7848265399172913358) * r
+              + 5.4637849111641143699) * r + 6.6579046435011037772)
+            / (((((((r * 2.04426310338993978564e-15 + 1.4215117583164458887e-7) * r + 1.8463183175100546818e-5) * r
+                   + 7.868691311456132591e-4) * r + 0.0148753612908506148525) * r + 0.13692988092273580531) * r
+                + 0.59983220655588793769) * r + 1.0);
+    }
+    return q < 0.0 ? -v : v;
+}
+
 /* one standard normal draw */
 static int rng_normal(mrt_ctx *c, mrt_rng *r, double *x)
 {
     switch (r->type) {
     case GEN_TWISTER:
         *x = mt_normal(r);
+        return 0;
+    case GEN_SIMDTWISTER:
+        *x = ds_normal(r);
+        return 0;
+    case GEN_COMBRECURSIVE:
+        *x = zig_double(r);
+        return 0;
+    case GEN_PHILOX:
+    case GEN_THREEFRY:
+        *x = ppnd16(rng_u01(r));
         return 0;
     default:
         *x = 0.0;
@@ -291,46 +737,54 @@ static int rng_normal(mrt_ctx *c, mrt_rng *r, double *x)
 /* State as a column of doubles */
 static mrt_val *rng_state(mrt_ctx *c, const mrt_rng *r)
 {
-    mrt_val *y;
-    int k;
-    switch (r->type) {
-    case GEN_TWISTER:
-    default:
-        y = mrt_new2(c, MRT_DOUBLE, 0, MT_N + 1, 1);
-        if (!y) {
-            return NULL;
-        }
-        for (k = 0; k <= MT_N; k++) {
-            mrt_re(y)[k] = (double)r->mt[k];
-        }
-        return y;
+    int k, n = state_len(r->type);
+    const unsigned int *w = r->type == GEN_TWISTER ? r->mt : r->w;
+    mrt_val *y = mrt_new2(c, MRT_DOUBLE, 0, n, 1);
+    if (!y) {
+        return NULL;
     }
+    for (k = 0; k < n; k++) {
+        mrt_re(y)[k] = (double)w[k];
+    }
+    return y;
 }
 
 static int rng_set_state(mrt_ctx *c, mrt_rng *r, const mrt_val *st)
 {
-    int k;
-    switch (r->type) {
-    case GEN_TWISTER:
-    default:
-        if (st->cls != MRT_DOUBLE || st->cplx || st->n != MT_N + 1) {
-            return mrt_error(c, "MATLAB:RandStream:setstate:InvalidState",
-                             "Invalid state vector for the mt19937ar generator.");
-        }
-        for (k = 0; k <= MT_N; k++) {
-            double v = mrt_re(st)[k];
-            if (!(v >= 0.0 && v <= 4294967295.0) || v != floor(v)) {
-                return mrt_error(c, "MATLAB:RandStream:setstate:InvalidState",
-                                 "Invalid state vector for the mt19937ar generator.");
-            }
-            r->mt[k] = (unsigned int)v;
-        }
-        if (r->mt[MT_N] > MT_N) {
-            return mrt_error(c, "MATLAB:RandStream:setstate:InvalidState",
-                             "Invalid state vector for the mt19937ar generator.");
-        }
-        return 0;
+    static const char *const alg[GEN_COUNT] = {
+        "mt19937ar", "dsfmt19937", "mrg32k3a", "mlfg6331_64", "philox4x32_10", "threefry4x64_20",
+        "mcg16807", "swb2712", "shr3cong"
+    };
+    int k, n = state_len(r->type), bad = 0;
+    unsigned int *w = r->type == GEN_TWISTER ? r->mt : r->w;
+    if (st->cls != MRT_DOUBLE || st->cplx || st->n != n) {
+        bad = 1;
     }
+    for (k = 0; !bad && k < n; k++) {
+        double v = mrt_re(st)[k];
+        if (!(v >= 0.0 && v <= 4294967295.0) || v != floor(v)) {
+            bad = 1;
+        }
+    }
+    if (!bad) {
+        unsigned int last = (unsigned int)mrt_re(st)[n - 1];
+        if (r->type == GEN_SIMDTWISTER) {
+            last = (unsigned int)mrt_re(st)[DS_IDX];
+        }
+        if ((r->type == GEN_TWISTER && last > MT_N) || (r->type == GEN_PHILOX && last > 1)
+            || (r->type == GEN_SIMDTWISTER && last > 2 * DS_N)
+            || (r->type == GEN_THREEFRY && last > 3)) {
+            bad = 1;
+        }
+    }
+    if (bad) {
+        return mrt_error(c, "MATLAB:RandStream:setstate:InvalidState",
+                         "Invalid state vector for the %s generator.", alg[r->type]);
+    }
+    for (k = 0; k < n; k++) {
+        w[k] = (unsigned int)mrt_re(st)[k];
+    }
+    return 0;
 }
 
 /* ---- rng ---------------------------------------------------------------- */

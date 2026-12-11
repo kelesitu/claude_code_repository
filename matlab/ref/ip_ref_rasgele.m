@@ -19,6 +19,7 @@ function varargout = ip_ref_rasgele(kaynak, seed, cagri, varargin)
 %       of their results
 %   st = ip_ref_rasgele(..., 'durum', call1, call2, ...)
 %       runs the calls and returns the generator's properties and State
+%       (a uint64 State comes back as an N-by-2 [high low] double matrix)
 
 eski = rng;
 temizle = onCleanup(@() rng(eski)); %#ok<NASGU>
@@ -84,7 +85,11 @@ ad = {'Type', 'Seed', 'NumStreams', 'StreamIndex', 'Substream', 'NormalTransform
 for k = 1:numel(ad)
     try
         v = akis.(ad{k});
-        if isinteger(v)
+        if isa(v, 'uint64') || isa(v, 'int64')
+            % 64-bit words do not fit a double: high and low 32 bits
+            u = typecast(v(:), 'uint64');
+            v = [double(bitshift(u, -32)), double(bitand(u, uint64(4294967295)))];
+        elseif isinteger(v)
             v = double(v);
         end
         d.(ad{k}) = v;
