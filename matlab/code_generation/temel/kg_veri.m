@@ -54,7 +54,7 @@ o.u8_sum_n   = sum(u8, 'native');
 o.int_prod   = prod(int16([300 300]));
 o.int_max    = max(i32);
 o.mixed_s    = single(1.1) + 2.2;
-o.mixed_si   = int16(5) * single(2.6);
+o.mixed_si   = int16(5) * 2.6;               % integer x scalar double (integer x single is an error)
 
 % --- limits and special values -----------------------------------------
 o.lim_i8     = [intmin('int8'), intmax('int8')];
