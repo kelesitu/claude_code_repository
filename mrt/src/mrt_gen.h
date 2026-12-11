@@ -80,6 +80,7 @@ int mrt_g_paren(mrt_ctx *c, const mrt_val *a, int nout, mrt_val **out, int ns, m
 int mrt_g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in);
 /* call a function by name: converted functions of the module, then mrt;
  * MATLAB:UndefinedFunction when neither has it */
+mrt_val *mrt_g_int64_lit(mrt_ctx *c, const char *digits, int neg, int uns);
 int mrt_g_callname(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in);
 /* call a function handle or a function by name (feval) */
 int mrt_g_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in);

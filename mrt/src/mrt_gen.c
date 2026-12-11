@@ -758,7 +758,39 @@ int mrt_g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *c
             break;
         }
     }
+    if (mrt__has_xnum(nin, in) && mrt__builtin_of(fn)) {
+        return mrt__num_call(c, mrt__builtin_of(fn), fn, nout, out, nin, in);
+    }
     return fn(c, nout, out, nin, in);
+}
+
+/* int64(<literal>) / uint64(<literal>): the decimal digits read exactly,
+   saturating */
+mrt_val *mrt_g_int64_lit(mrt_ctx *c, const char *digits, int neg, int uns)
+{
+    uint64_t u = 0;
+    int sat = 0;
+    mrt_int d[2] = { 1, 1 };
+    mrt_val *y = mrt_new(c, uns ? MRT_UINT64 : MRT_INT64, 0, 2, d);
+    if (!y) {
+        return NULL;
+    }
+    for (; *digits; digits++) {
+        unsigned dg = (unsigned)(*digits - '0');
+        if (u > (UINT64_MAX - dg) / 10u) {
+            sat = 1;
+            break;
+        }
+        u = u * 10u + dg;
+    }
+    if (uns) {
+        ((uint64_t *)y->data)[0] = neg ? 0 : sat ? UINT64_MAX : u;
+    } else if (neg) {
+        ((int64_t *)y->data)[0] = (sat || u >= (uint64_t)INT64_MAX + 1u) ? INT64_MIN : -(int64_t)u;
+    } else {
+        ((int64_t *)y->data)[0] = (sat || u > (uint64_t)INT64_MAX) ? INT64_MAX : (int64_t)u;
+    }
+    return y;
 }
 
 int mrt_g_callname(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in)
@@ -770,6 +802,9 @@ int mrt_g_callname(mrt_ctx *c, const char *name, int nout, mrt_val **out, int ni
     }
     for (k = 0; k < nout; k++) {
         out[k] = NULL;
+    }
+    if (mrt__has_xnum(nin, in) && mrt__builtin_of(fn)) {
+        return mrt__num_call(c, mrt__builtin_of(fn), fn, nout, out, nin, in);
     }
     return fn(c, nout, out, nin, in);
 }

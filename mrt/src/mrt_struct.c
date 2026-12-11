@@ -883,10 +883,12 @@ int mrt_bi_isa(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
         return mrt_error(c, "MATLAB:string:MustBeStringScalarOrCharacterVector", "Must be a string scalar or character vector.");
     }
     text_of(in[1], name, sizeof name);
-    if (strcmp(name, "numeric") == 0 || strcmp(name, "float") == 0) {
-        r = x->cls == MRT_DOUBLE;
+    if (strcmp(name, "numeric") == 0) {
+        r = MRT_IS_NUM(x->cls);
+    } else if (strcmp(name, "float") == 0) {
+        r = x->cls == MRT_DOUBLE || x->cls == MRT_SINGLE;
     } else if (strcmp(name, "integer") == 0) {
-        r = 0;
+        r = MRT_IS_INT(x->cls);
     } else if (x->cls == MRT_OBJECT) {
         r = mrt__obj_isa(x, name);
     } else {
@@ -910,11 +912,11 @@ int mrt_bi_cast(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
         }
         text_of(in[1], name, sizeof name);
     }
-    if (strcmp(name, "double") == 0 || strcmp(name, "logical") == 0 || strcmp(name, "char") == 0) {
+    if (strcmp(name, "double") == 0 || strcmp(name, "logical") == 0 || strcmp(name, "char") == 0 ||
+        strcmp(name, "single") == 0 || strcmp(name, "int8") == 0 || strcmp(name, "uint8") == 0 ||
+        strcmp(name, "int16") == 0 || strcmp(name, "uint16") == 0 || strcmp(name, "int32") == 0 ||
+        strcmp(name, "uint32") == 0 || strcmp(name, "int64") == 0 || strcmp(name, "uint64") == 0) {
         return mrt_call(c, name, 1, out, 1, in);
-    }
-    if (strcmp(name, "single") == 0 || strncmp(name, "int", 3) == 0 || strncmp(name, "uint", 4) == 0) {
-        return mrt_error(c, "mrt:notImplemented", "cast to '%s' is not implemented (double only).", name);
     }
     if (strcmp(name, "cell") == 0 || strcmp(name, "struct") == 0 || strcmp(name, "function_handle") == 0) {
         if (strcmp(name, mrt_class_name(in[0])) == 0) {

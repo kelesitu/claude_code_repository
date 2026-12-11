@@ -59,7 +59,8 @@ int mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt
     if (!f) {
         return mrt_error(c, "MATLAB:UndefinedFunction", "Unrecognized function or variable '%s'.", name);
     }
-    if (mrt__has_object(nin, in) ? mrt__obj_method(c, name, f, nout, out, nin, in) : f(c, nout, out, nin, in)) {
+    if (mrt__has_object(nin, in) ? mrt__obj_method(c, name, f, nout, out, nin, in) :
+        mrt__has_xnum(nin, in) ? mrt__num_call(c, name, f, nout, out, nin, in) : f(c, nout, out, nin, in)) {
         for (k = 0; k < nout; k++) {
             mrt_free(out[k]);
             out[k] = NULL;
@@ -97,6 +98,8 @@ int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mr
     if (!h->anon && mrt__has_object(nin, in) && mrt__builtin_of(h->fn)) {
         /* a builtin called with a model object: its method */
         rc = mrt__obj_method(c, mrt__builtin_of(h->fn), h->fn, nout, out, nin, in);
+    } else if (!h->anon && mrt__has_xnum(nin, in) && mrt__builtin_of(h->fn)) {
+        rc = mrt__num_call(c, mrt__builtin_of(h->fn), h->fn, nout, out, nin, in);
     } else if (!h->anon || h->ncap == 0) {
         rc = h->fn(c, nout, out, nin, in);
     } else {

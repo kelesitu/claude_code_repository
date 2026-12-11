@@ -18,6 +18,26 @@
 #include <string.h>
 
 #define CLS_BIT(k) (1u << (unsigned)(k))
+#define FLOAT_BITS (CLS_BIT(MRT_DOUBLE) | CLS_BIT(MRT_SINGLE))
+#define INT_BITS (CLS_BIT(MRT_INT8) | CLS_BIT(MRT_UINT8) | CLS_BIT(MRT_INT16) | CLS_BIT(MRT_UINT16) | \
+                  CLS_BIT(MRT_INT32) | CLS_BIT(MRT_UINT32) | CLS_BIT(MRT_INT64) | CLS_BIT(MRT_UINT64))
+#define NUM_BITS (FLOAT_BITS | INT_BITS)
+
+/* class named by a char row (numeric classes and logical), -1 if none */
+static int named_cls(const mrt_val *t)
+{
+    static const mrt_cls list[] = {
+        MRT_DOUBLE, MRT_LOGICAL, MRT_SINGLE, MRT_INT8, MRT_UINT8, MRT_INT16, MRT_UINT16,
+        MRT_INT32, MRT_UINT32, MRT_INT64, MRT_UINT64
+    };
+    size_t k;
+    for (k = 0; k < sizeof list / sizeof list[0]; k++) {
+        if (mrt__streq(t, mrt__cls_name(list[k]))) {
+            return (int)list[k];
+        }
+    }
+    return -1;
+}
 
 static int size_value(mrt_ctx *c, double x, mrt_int *d)
 {
@@ -52,10 +72,9 @@ int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsi
         ns = nin - 2;
     } else if (nin >= 1 && in[nin - 1]->cls == MRT_CHAR) {
         const mrt_val *t = in[nin - 1];
-        if (mrt_is_string(t, "double") && (like_ok & CLS_BIT(MRT_DOUBLE))) {
-            *cls = MRT_DOUBLE;
-        } else if (mrt_is_string(t, "logical") && (like_ok & CLS_BIT(MRT_LOGICAL))) {
-            *cls = MRT_LOGICAL;
+        int nc = named_cls(t);
+        if (nc >= 0 && (like_ok & CLS_BIT(nc))) {
+            *cls = (mrt_cls)nc;
         } else if (mrt_is_string(t, "like")) {
             return mrt_error(c, "MATLAB:zeros:likeNotFollowedByInput",
                              "Specify an array after the 'like' argument.");
@@ -67,7 +86,7 @@ int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsi
     }
     for (k = 0; k < ns; k++) {
         const mrt_val *a = in[k];
-        if (a->cls != MRT_DOUBLE && a->cls != MRT_LOGICAL && a->cls != MRT_CHAR) {
+        if (!MRT_IS_NUM(a->cls) && a->cls != MRT_LOGICAL && a->cls != MRT_CHAR) {
             return mrt_error(c, "MATLAB:dimensionMustBeRealInteger",
                              "Size inputs must be numeric.");
         }
@@ -124,7 +143,7 @@ int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsi
 
 /* constant-filled array */
 static int filled(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in, double val,
-                  mrt_cls defcls, unsigned like_ok, const char *bad_id, const char *bad_msg)
+                  double sval, mrt_cls defcls, unsigned like_ok, const char *bad_id, const char *bad_msg)
 {
     int nd, cplx;
     mrt_int dim[MRT_MAXND], k;
@@ -140,7 +159,14 @@ static int filled(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
     if (!y) {
         return MRT_ERR;
     }
-    if (val != 0.0 || signbit(val)) {
+    if (cls == MRT_SINGLE) {
+        val = sval;
+    }
+    if (MRT_IS_XNUM(cls)) {
+        for (k = 0; k < y->n; k++) {
+            mrt__setd(y, k, val, 0.0);
+        }
+    } else if (val != 0.0 || signbit(val)) {
         for (k = 0; k < y->n; k++) {
             if (cls == MRT_LOGICAL) {
                 mrt_lg(y)[k] = (mrt_bool)(val != 0.0);
@@ -159,55 +185,55 @@ static const char NUMLIKE_MSG[] = "Input following 'like' is not a numeric array
 
 int mrt_bi_zeros(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, 0.0, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE) | CLS_BIT(MRT_LOGICAL),
+    return filled(c, nout, out, nin, in, 0.0, 0.0, MRT_DOUBLE, NUM_BITS | CLS_BIT(MRT_LOGICAL),
                   NUMLIKE_ID, NUMLIKE_MSG);
 }
 
 int mrt_bi_ones(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, 1.0, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE) | CLS_BIT(MRT_LOGICAL),
+    return filled(c, nout, out, nin, in, 1.0, 1.0, MRT_DOUBLE, NUM_BITS | CLS_BIT(MRT_LOGICAL),
                   "MATLAB:ones:invalidInputClass", NUMLIKE_MSG);
 }
 
 int mrt_bi_NaN(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, NAN, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE), "MATLAB:NaN:invalidInputClass",
+    return filled(c, nout, out, nin, in, NAN, NAN, MRT_DOUBLE, FLOAT_BITS, "MATLAB:NaN:invalidInputClass",
                   "Input following 'like' is not a single or double array.");
 }
 
 int mrt_bi_Inf(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, INFINITY, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE),
+    return filled(c, nout, out, nin, in, INFINITY, INFINITY, MRT_DOUBLE, FLOAT_BITS,
                   "MATLAB:Inf:invalidInputClass", "Input following 'like' is not a single or double array.");
 }
 
 int mrt_bi_true(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, 1.0, MRT_LOGICAL, CLS_BIT(MRT_LOGICAL), "MATLAB:True:invalidInputClass",
+    return filled(c, nout, out, nin, in, 1.0, 1.0, MRT_LOGICAL, CLS_BIT(MRT_LOGICAL), "MATLAB:True:invalidInputClass",
                   "Input following 'like' is not a logical array.");
 }
 
 int mrt_bi_false(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, 0.0, MRT_LOGICAL, CLS_BIT(MRT_LOGICAL),
+    return filled(c, nout, out, nin, in, 0.0, 0.0, MRT_LOGICAL, CLS_BIT(MRT_LOGICAL),
                   "MATLAB:False:invalidInputClass", "Input following 'like' is not a logical array.");
 }
 
 int mrt_bi_pi(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, M_PI, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE), "MATLAB:pi:invalidInputClass",
+    return filled(c, nout, out, nin, in, M_PI, M_PI, MRT_DOUBLE, FLOAT_BITS, "MATLAB:pi:invalidInputClass",
                   "Input following 'like' is not a single or double array.");
 }
 
 int mrt_bi_realmax(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, DBL_MAX, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE),
+    return filled(c, nout, out, nin, in, DBL_MAX, FLT_MAX, MRT_DOUBLE, FLOAT_BITS,
                   "MATLAB:realmax:invalidInputClass", "Input following 'like' is not a single or double array.");
 }
 
 int mrt_bi_realmin(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    return filled(c, nout, out, nin, in, DBL_MIN, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE),
+    return filled(c, nout, out, nin, in, DBL_MIN, FLT_MIN, MRT_DOUBLE, FLOAT_BITS,
                   "MATLAB:realmin:invalidInputClass", "Input following 'like' is not a single or double array.");
 }
 
@@ -220,7 +246,7 @@ int mrt_bi_eye(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
     if (nout > 1) {
         return mrt_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");
     }
-    if (mrt__size_args(c, nin, in, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE) | CLS_BIT(MRT_LOGICAL),
+    if (mrt__size_args(c, nin, in, MRT_DOUBLE, NUM_BITS | CLS_BIT(MRT_LOGICAL),
                        "MATLAB:eye:invalidInputClass", NUMLIKE_MSG, &nd, dim, &cls, &cplx)) {
         return MRT_ERR;
     }
@@ -234,7 +260,9 @@ int mrt_bi_eye(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
     m = dim[0] < dim[1] ? dim[0] : dim[1];
     for (k = 0; k < m; k++) {
         mrt_int i = k + k * dim[0];
-        if (cls == MRT_LOGICAL) {
+        if (MRT_IS_XNUM(cls)) {
+            mrt__setd(y, i, 1.0, 0.0);
+        } else if (cls == MRT_LOGICAL) {
             mrt_lg(y)[i] = 1;
         } else if (cplx) {
             mrt_cx(y)[2 * i] = 1.0;
@@ -278,10 +306,34 @@ int mrt_bi_eps(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
         }
         return mrt__ret(out, y);
     }
-    if (nin == 1 && in[0]->cls == MRT_CHAR && !mrt_is_string(in[0], "double")) {
+    if (nin == 1 && in[0]->cls == MRT_SINGLE) {
+        const mrt_val *x = in[0];
+        mrt_val *y;
+        mrt_int k;
+        y = mrt__like(c, x, MRT_SINGLE, 0);
+        if (!y) {
+            return MRT_ERR;
+        }
+        for (k = 0; k < x->n; k++) {
+            double a = fabs(mrt__getd(x, k));
+            int e;
+            double r;
+            if (!isfinite(a)) {
+                r = NAN;
+            } else if (a < FLT_MIN) {
+                r = ldexp(1.0, -149);
+            } else {
+                frexp(a, &e);
+                r = ldexp(1.0, e - 24);
+            }
+            ((float *)y->data)[k] = (float)r;
+        }
+        return mrt__ret(out, y);
+    }
+    if (nin == 1 && in[0]->cls == MRT_CHAR && !mrt_is_string(in[0], "double") && !mrt_is_string(in[0], "single")) {
         return mrt_error(c, "MATLAB:eps:invalidClassName", "Class name must be 'double' or 'single'.");
     }
-    return filled(c, nout, out, nin, in, DBL_EPSILON, MRT_DOUBLE, CLS_BIT(MRT_DOUBLE),
+    return filled(c, nout, out, nin, in, DBL_EPSILON, FLT_EPSILON, MRT_DOUBLE, FLOAT_BITS,
                   "MATLAB:eps:invalidInputClass", "Input following 'like' is not a single or double array.");
 }
 

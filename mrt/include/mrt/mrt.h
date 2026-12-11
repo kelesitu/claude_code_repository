@@ -43,8 +43,23 @@ typedef enum {
     MRT_CELL = 3,
     MRT_STRUCT = 4,
     MRT_FUNC = 5,
-    MRT_OBJECT = 6     /* a model of the Control layer (ss, tf, zpk, genss, ...) */
+    MRT_OBJECT = 6,    /* a model of the Control layer (ss, tf, zpk, genss, ...) */
+    MRT_SINGLE = 7,    /* float[n] or float[2n] (complex)                        */
+    MRT_INT8 = 8,      /* integer classes: native C types, no complex storage    */
+    MRT_UINT8 = 9,
+    MRT_INT16 = 10,
+    MRT_UINT16 = 11,
+    MRT_INT32 = 12,
+    MRT_UINT32 = 13,
+    MRT_INT64 = 14,
+    MRT_UINT64 = 15
 } mrt_cls;
+
+#define MRT_IS_INT(cls)   ((cls) >= MRT_INT8 && (cls) <= MRT_UINT64)
+/* double, single or an integer class */
+#define MRT_IS_NUM(cls)   ((cls) == MRT_DOUBLE || (cls) == MRT_SINGLE || MRT_IS_INT(cls))
+/* single or an integer class: values that mrt_num.c handles */
+#define MRT_IS_XNUM(cls)  ((cls) == MRT_SINGLE || MRT_IS_INT(cls))
 
 typedef struct mrt_val mrt_val;
 typedef struct mrt_ctx mrt_ctx;
@@ -75,11 +90,12 @@ typedef struct {
 struct mrt_val {
     long refs;         /* reference count; < 0 immortal */
     mrt_cls cls;
-    int cplx;          /* MRT_DOUBLE only: complex storage */
+    int cplx;          /* MRT_DOUBLE / MRT_SINGLE only: complex storage */
     int nd;            /* >= 2 */
     mrt_int n;         /* number of elements */
     mrt_int dim[MRT_MAXND];
     void *data;        /* double[n] / double[2n] / mrt_bool[n] / mrt_char[n] /
+                          float[n] / float[2n] / int8_t..uint64_t[n] /
                           mrt_val*[n] (cell) / mrt_val*[n*nf] (struct,
                           element-major: element i field j at i*nf + j) /
                           mrt_fhandle (func) / mrt_object (object) */

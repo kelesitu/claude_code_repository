@@ -5,7 +5,9 @@
 #include "mrt_internal.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -100,6 +102,20 @@ static size_t elem_size(mrt_cls cls, int cplx)
         return sizeof(mrt_char);
     case MRT_CELL:
         return sizeof(mrt_val *);
+    case MRT_SINGLE:
+        return cplx ? 2 * sizeof(float) : sizeof(float);
+    case MRT_INT8:
+    case MRT_UINT8:
+        return 1;
+    case MRT_INT16:
+    case MRT_UINT16:
+        return 2;
+    case MRT_INT32:
+    case MRT_UINT32:
+        return 4;
+    case MRT_INT64:
+    case MRT_UINT64:
+        return 8;
     default:
         return 0;
     }
@@ -165,7 +181,7 @@ mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
     }
     v->refs = 1;
     v->cls = cls;
-    v->cplx = (cls == MRT_DOUBLE) ? (cplx != 0) : 0;
+    v->cplx = (cls == MRT_DOUBLE || cls == MRT_SINGLE) ? (cplx != 0) : 0;
     v->nd = ndo;
     v->n = n;
     memcpy(v->dim, d, sizeof(d));
@@ -527,11 +543,20 @@ const char *mrt_class_name(const mrt_val *v)
     case MRT_STRUCT: return "struct";
     case MRT_FUNC: return "function_handle";
     case MRT_OBJECT: return ((const mrt_object *)v->data)->cls;
+    default: return mrt__cls_name(v->cls);
     }
-    return "";
 }
 
-int mrt_is_numeric(const mrt_val *v) { return v->cls == MRT_DOUBLE; }
+const char *mrt__cls_name(mrt_cls cls)
+{
+    static const char *const names[] = {
+        "double", "logical", "char", "cell", "struct", "function_handle", "object",
+        "single", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64"
+    };
+    return ((int)cls >= 0 && (int)cls <= (int)MRT_UINT64) ? names[cls] : "";
+}
+
+int mrt_is_numeric(const mrt_val *v) { return MRT_IS_NUM(v->cls); }
 int mrt_is_real(const mrt_val *v) { return !v->cplx; }
 
 int mrt_clean_complex(mrt_ctx *c, mrt_val **v)
@@ -589,6 +614,16 @@ double mrt__getd(const mrt_val *v, mrt_int k)
         return (double)mrt_lg(v)[k];
     case MRT_CHAR:
         return (double)mrt_ch(v)[k];
+    case MRT_SINGLE:
+        return (double)((const float *)v->data)[v->cplx ? 2 * k : k];
+    case MRT_INT8: return (double)((const int8_t *)v->data)[k];
+    case MRT_UINT8: return (double)((const uint8_t *)v->data)[k];
+    case MRT_INT16: return (double)((const int16_t *)v->data)[k];
+    case MRT_UINT16: return (double)((const uint16_t *)v->data)[k];
+    case MRT_INT32: return (double)((const int32_t *)v->data)[k];
+    case MRT_UINT32: return (double)((const uint32_t *)v->data)[k];
+    case MRT_INT64: return (double)((const int64_t *)v->data)[k];
+    case MRT_UINT64: return (double)((const uint64_t *)v->data)[k];
     default:
         return 0.0;
     }
@@ -596,7 +631,133 @@ double mrt__getd(const mrt_val *v, mrt_int k)
 
 double mrt__geti(const mrt_val *v, mrt_int k)
 {
-    return (v->cls == MRT_DOUBLE && v->cplx) ? mrt_cx(v)[2 * k + 1] : 0.0;
+    if (!v->cplx) {
+        return 0.0;
+    }
+    return v->cls == MRT_SINGLE ? (double)((const float *)v->data)[2 * k + 1] : mrt_cx(v)[2 * k + 1];
+}
+
+/* element k <- x (and imaginary part xi when v is complex), with MATLAB's
+   conversion: integers round half away from zero and saturate, NaN -> 0;
+   single rounds to nearest; logical: x != 0; char: saturates to 0..65535 */
+void mrt__setd(mrt_val *v, mrt_int k, double x, double xi)
+{
+    switch (v->cls) {
+    case MRT_DOUBLE:
+        if (v->cplx) {
+            mrt_cx(v)[2 * k] = x;
+            mrt_cx(v)[2 * k + 1] = xi;
+        } else {
+            mrt_re(v)[k] = x;
+        }
+        return;
+    case MRT_SINGLE:
+        if (v->cplx) {
+            ((float *)v->data)[2 * k] = (float)x;
+            ((float *)v->data)[2 * k + 1] = (float)xi;
+        } else {
+            ((float *)v->data)[k] = (float)x;
+        }
+        return;
+    case MRT_LOGICAL:
+        mrt_lg(v)[k] = (mrt_bool)(x != 0.0);
+        return;
+    case MRT_CHAR:
+        mrt_ch(v)[k] = (mrt_char)(isnan(x) || x < 0 ? 0 : x > 65535 ? 65535 : x);
+        return;
+    default:
+        break;
+    }
+    if (MRT_IS_INT(v->cls)) {
+        mrt__set_i(v, k, x);
+    }
+}
+
+/* round half away from zero (x - floor(x) is exact for doubles) */
+double mrt__round_away(double x)
+{
+    double a = fabs(x), r = floor(a);
+    if (a - r >= 0.5) {
+        r += 1.0;
+    }
+    return x < 0 ? -r : r;
+}
+
+/* limits of an integer class as doubles */
+void mrt__int_range(mrt_cls cls, double *lo, double *hi)
+{
+    switch (cls) {
+    case MRT_INT8: *lo = -128.0; *hi = 127.0; break;
+    case MRT_UINT8: *lo = 0.0; *hi = 255.0; break;
+    case MRT_INT16: *lo = -32768.0; *hi = 32767.0; break;
+    case MRT_UINT16: *lo = 0.0; *hi = 65535.0; break;
+    case MRT_INT32: *lo = -2147483648.0; *hi = 2147483647.0; break;
+    case MRT_UINT32: *lo = 0.0; *hi = 4294967295.0; break;
+    case MRT_INT64: *lo = -9223372036854775808.0; *hi = 9223372036854775807.0; break;
+    default: *lo = 0.0; *hi = 18446744073709551615.0; break;
+    }
+}
+
+/* integer element k <- double x (round half away, saturate, NaN -> 0) */
+void mrt__set_i(mrt_val *v, mrt_int k, double x)
+{
+    double lo, hi, r;
+    if (isnan(x)) {
+        x = 0.0;
+    }
+    r = mrt__round_away(x);
+    mrt__int_range(v->cls, &lo, &hi);
+    switch (v->cls) {
+    case MRT_INT8: ((int8_t *)v->data)[k] = (int8_t)(r < lo ? lo : r > hi ? hi : r); break;
+    case MRT_UINT8: ((uint8_t *)v->data)[k] = (uint8_t)(r < lo ? lo : r > hi ? hi : r); break;
+    case MRT_INT16: ((int16_t *)v->data)[k] = (int16_t)(r < lo ? lo : r > hi ? hi : r); break;
+    case MRT_UINT16: ((uint16_t *)v->data)[k] = (uint16_t)(r < lo ? lo : r > hi ? hi : r); break;
+    case MRT_INT32: ((int32_t *)v->data)[k] = (int32_t)(r < lo ? lo : r > hi ? hi : r); break;
+    case MRT_UINT32: ((uint32_t *)v->data)[k] = (uint32_t)(r < lo ? lo : r > hi ? hi : r); break;
+    case MRT_INT64:
+        /* hi rounds up to 2^63 in double: anything >= it saturates */
+        ((int64_t *)v->data)[k] = r >= hi ? INT64_MAX : r <= lo ? INT64_MIN : (int64_t)r;
+        break;
+    case MRT_UINT64:
+        ((uint64_t *)v->data)[k] = r >= hi ? UINT64_MAX : r <= 0 ? 0 : (uint64_t)r;
+        break;
+    default:
+        break;
+    }
+}
+
+/* integer element k as int64 / uint64 (exact; other classes through double) */
+int64_t mrt__get_i64(const mrt_val *v, mrt_int k)
+{
+    switch (v->cls) {
+    case MRT_INT64: return ((const int64_t *)v->data)[k];
+    case MRT_UINT64: {
+        uint64_t u = ((const uint64_t *)v->data)[k];
+        return u > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)u;
+    }
+    default: break;
+    }
+    {
+        double x = mrt__getd(v, k);
+        return x >= 9223372036854775807.0 ? INT64_MAX : x <= -9223372036854775808.0 ? INT64_MIN :
+               isnan(x) ? 0 : (int64_t)mrt__round_away(x);
+    }
+}
+
+uint64_t mrt__get_u64(const mrt_val *v, mrt_int k)
+{
+    switch (v->cls) {
+    case MRT_UINT64: return ((const uint64_t *)v->data)[k];
+    case MRT_INT64: {
+        int64_t i = ((const int64_t *)v->data)[k];
+        return i < 0 ? 0 : (uint64_t)i;
+    }
+    default: break;
+    }
+    {
+        double x = mrt__getd(v, k);
+        return x >= 18446744073709551615.0 ? UINT64_MAX : (x <= 0 || isnan(x)) ? 0 : (uint64_t)mrt__round_away(x);
+    }
 }
 
 int mrt_get_double(mrt_ctx *c, const mrt_val *v, double *x)
@@ -678,7 +839,7 @@ mrt_val *mrt__new_as(mrt_ctx *c, const mrt_val *proto, int cplx, int nd, const m
     if (proto->cls == MRT_STRUCT) {
         return mrt_new_struct(c, nd, dim, proto->nf, (const char *const *)proto->fn);
     }
-    return mrt_new(c, proto->cls, proto->cls == MRT_DOUBLE ? cplx : 0, nd, dim);
+    return mrt_new(c, proto->cls, (proto->cls == MRT_DOUBLE || proto->cls == MRT_SINGLE) ? cplx : 0, nd, dim);
 }
 
 /* "2-by-3-by-4" */
@@ -699,21 +860,21 @@ int mrt__convert(mrt_ctx *c, const mrt_val *x, mrt_cls cls, int cplx, mrt_val **
 {
     mrt_val *y;
     mrt_int k;
+    int xok, cok;
     *out = NULL;
-    if (x->cls == cls && (cls != MRT_DOUBLE || x->cplx == (cplx != 0))) {
+    if (x->cls == cls && ((cls != MRT_DOUBLE && cls != MRT_SINGLE) || x->cplx == (cplx != 0))) {
         *out = mrt_ref((mrt_val *)x);
         return 0;
     }
-    if ((x->cls != MRT_DOUBLE && x->cls != MRT_LOGICAL && x->cls != MRT_CHAR) ||
-        (cls != MRT_DOUBLE && cls != MRT_LOGICAL && cls != MRT_CHAR)) {
+    xok = MRT_IS_NUM(x->cls) || x->cls == MRT_LOGICAL || x->cls == MRT_CHAR;
+    cok = MRT_IS_NUM(cls) || cls == MRT_LOGICAL || cls == MRT_CHAR;
+    if (!xok || !cok) {
         return mrt_error(c, "MATLAB:invalidConversion", "Conversion to %s from %s is not possible.",
-                         cls == MRT_CELL ? "cell" : cls == MRT_STRUCT ? "struct" :
-                         cls == MRT_FUNC ? "function_handle" : cls == MRT_CHAR ? "char" :
-                         cls == MRT_LOGICAL ? "logical" : "double", mrt_class_name(x));
+                         cls == MRT_FUNC ? "function_handle" : mrt__cls_name(cls), mrt_class_name(x));
     }
     if (cls == MRT_LOGICAL && x->cplx) {
         for (k = 0; k < x->n; k++) {
-            if (mrt_cx(x)[2 * k + 1] != 0.0) {
+            if (mrt__geti(x, k) != 0.0) {
                 return mrt_error(c, "MATLAB:nologicalcomplex", "Complex values cannot be converted to logicals.");
             }
         }
@@ -727,32 +888,25 @@ int mrt__convert(mrt_ctx *c, const mrt_val *x, mrt_cls cls, int cplx, mrt_val **
     if (cls == MRT_LOGICAL && x->cls == MRT_CHAR) {
         return mrt_error(c, "MATLAB:invalidConversion", "Conversion to logical from char is not possible.");
     }
-    y = mrt_new(c, cls, cplx, x->nd, x->dim);
+    if (MRT_IS_INT(cls) && x->cplx) {
+        return mrt_error(c, "mrt:complexInteger", "Complex integer values are not supported.");
+    }
+    y = mrt_new(c, cls, cplx || (x->cplx && cls == MRT_SINGLE), x->nd, x->dim);
     if (!y) {
         return MRT_ERR;
     }
     for (k = 0; k < x->n; k++) {
         double v = mrt__getd(x, k);
-        if (cls == MRT_DOUBLE) {
-            if (y->cplx) {
-                mrt_cx(y)[2 * k] = v;
-                mrt_cx(y)[2 * k + 1] = mrt__geti(x, k);
-            } else {
-                mrt_re(y)[k] = v;
-            }
-        } else if (cls == MRT_LOGICAL) {
-            if (isnan(v)) {
-                mrt_free(y);
-                return mrt_error(c, "MATLAB:nologicalnan", "NaN's cannot be converted to logicals.");
-            }
-            mrt_lg(y)[k] = (mrt_bool)(v != 0.0);
+        if (cls == MRT_LOGICAL && isnan(v)) {
+            mrt_free(y);
+            return mrt_error(c, "MATLAB:nologicalnan", "NaN's cannot be converted to logicals.");
+        }
+        if (cls == MRT_INT64 && MRT_IS_INT(x->cls)) {
+            ((int64_t *)y->data)[k] = mrt__get_i64(x, k);
+        } else if (cls == MRT_UINT64 && MRT_IS_INT(x->cls)) {
+            ((uint64_t *)y->data)[k] = mrt__get_u64(x, k);
         } else {
-            if (isnan(v) || v < 0) {
-                v = 0;
-            } else if (v > 65535) {
-                v = 65535;
-            }
-            mrt_ch(y)[k] = (mrt_char)v;
+            mrt__setd(y, k, v, mrt__geti(x, k));
         }
     }
     *out = y;

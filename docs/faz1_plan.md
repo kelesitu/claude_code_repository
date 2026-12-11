@@ -20,7 +20,7 @@ Amaç: amaç ve kısıt fonksiyonlarınızı (MATLAB kodu) C'ye çevirip MEX ola
 | 1 | MATLAB ayrıştırıcısı (dönüştürücünün ön ucu) ve kod envanteri aracı `ip_envanter` | Yazıldı. Envanter, kodunuz hazır olduğunda son denetim olarak kullanılacak (isteğe bağlı) |
 | 2 | Temel fonksiyon ve dil kapsamı listesi ([faz1_temel_liste.md](faz1_temel_liste.md)) ve MATLAB ölçümü `ip_ref_run('temel')` | Referans alındı: `matlab/ref/out/ref_temel.mat` (5388 vaka) |
 | 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Rastgele sayılar dışında tamam. Linux'ta 5374 vaka MATLAB ile aynı, 11 bilinen fark (aşağıda), 3 vaka anonim fonksiyon içerdiği için dönüştürücüyü bekliyor |
-| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | `ipc_c` ve MEX derleyicisi `ipc_build` yazıldı. Octave'a karşı 103 vakanın 84'ü aynı; kalanlar MATLAB verisini bekliyor (`ip_ref_run('donustur')`, `ipc_mex_test`). Control/Robust modelleri C'de nesne olarak çalışıyor (aşağıda) |
+| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | `ipc_c` ve MEX derleyicisi `ipc_build` yazıldı. MATLAB referansına (`ref_donustur.mat`) karşı 103 vakanın 103'ü aynı. Language Fundamentals deneme takımı (`matlab/code_generation/temel`) dönüştürülüp MATLAB'a karşı denetlendi: 1251 alanın hepsi aynı (aşağıda). Control/Robust modelleri C'de nesne olarak çalışıyor (aşağıda) |
 | 5 | Örnek amaç ve kısıt fonksiyonları (benim yazdığım): MATLAB ile C'nin değerleri, sayısal türev tutarlılığı, süre, parfor | İlk takım yazıldı (`tests/m/conv_ctrl`, `ipc_ctrl_test`); MATLAB koşunuzu bekliyor |
 | 6 | Faz2: interior-point çözücü | |
 
@@ -186,7 +186,7 @@ R = ipc_build({'amac.m', 'kisit.m'});   % amac_c, kisit_c
 f = amac_c(x);                           % amac(x) ile aynı
 ```
 
-- **Değer türleri:** girdiler ve çıktılar MATLAB'daki türleriyle geçer: double (gerçel/karmaşık), logical, char, hücre ve yapı dizileri (her boyutta), adlı fonksiyon tutamaçları ve Control modelleri (`ss`, `tf`, `zpk`, `frd`, `genss`, `uss`, `tunableGain`, `AnalysisPoint`, `ultidyn`, `realp`; hücre ve yapıların içinde de). Desteklenmeyen bir tür (single, tam sayı, seyrek, başka nesneler, model dizileri) türün adıyla hata verir; sessizce dönüştürülmez. Model kullanan MEX dosyaları için `matlab/faz1` yolda olmalı (`ipc_obj`).
+- **Değer türleri:** girdiler ve çıktılar MATLAB'daki türleriyle geçer: double (gerçel/karmaşık), logical, char, hücre ve yapı dizileri (her boyutta), adlı fonksiyon tutamaçları ve Control modelleri (`ss`, `tf`, `zpk`, `frd`, `genss`, `uss`, `tunableGain`, `AnalysisPoint`, `ultidyn`, `realp`; hücre ve yapıların içinde de). single ve tam sayı sınıfları (int8…uint64; single karmaşık da olabilir) da aynı sınıfla geçer. Desteklenmeyen bir tür (seyrek, başka nesneler, model dizileri) türün adıyla hata verir; sessizce dönüştürülmez. Model kullanan MEX dosyaları için `matlab/faz1` yolda olmalı (`ipc_obj`).
 - **nargout:** olduğu gibi geçer; `varargout` ve `ans` MATLAB'daki gibi davranır.
 - **Hatalar, uyarılar ve çıktı:**
   - hatalar aynı kimlik ve iletiyle MATLAB hatası olur;
@@ -210,6 +210,19 @@ Octave'a karşı 103 vakanın 84'ü aynı. Kalan 19 vaka Octave'ın MATLAB'dan a
 - `error` biçimlemesi (tek argüman, kimlik + ileti, kimlik benzeri tek argüman);
 - devre dışı uyarıda `lastwarn`;
 - dil hatalarının kimlikleri.
+
+## single ve tam sayı sınıfları; Language Fundamentals denetimi
+
+- **mrt:** `single` ve `int8`…`uint64` değer sınıfları eklendi (`mrt/src/mrt_num.c`). Kurallar MATLAB referansından alındı:
+  - tam sayılar en yakına (yarıda sıfırdan uzağa) yuvarlanır ve doyar, NaN → 0;
+  - tam sayı ile double/logical/char → tam sayı; iki farklı tam sayı sınıfı ya da tam sayı ile single hata verir;
+  - single ile double işlemi double'da hesaplanıp single'a yuvarlanır;
+  - int64/uint64 işlemleri tam (53 bitten büyük değerlerde de); 16 haneden uzun `int64(...)` sabitleri tam okunur;
+  - `sum`/`prod`/`cumsum`/`cumprod` 'native'/'double'/'default'; `idivide`, bit fonksiyonları, `typecast`, `swapbytes`, `intmax`/`intmin`/`flintmax`;
+  - birleştirmede sınıf önceliği: char > tam sayı (soldaki) > single > double > logical.
+  Tam sayı kabul etmeyen bir fonksiyon MATLAB'daki gibi tür hatası verir; single girdiler double'da hesaplanıp single'a döner.
+- **MATLAB Coder çıktısı:** `tests/py/kg_coder_check.py` kullanıcının ürettiği C paketini derleyip MATLAB referansıyla karşılaştırır: 1212 alan aynı, 9 alan 4 ulp içinde, 26 alan bilinen Coder farkı (dizi sınırı dışına yazarak büyütme; küme fonksiyonlarının sıralı girdi varsayması), 0 FAIL.
+- **ipc_c + mrt:** `tests/py/kg_mrt_check.py` aynı .m dosyalarını `ipc_c` ile çevirip MATLAB referansıyla karşılaştırır: kg_matris 456, kg_veri 417, kg_islec 270, kg_dongu 108 alan; 1251/1251 aynı. ASan altında da temiz. Tüm yerleşik fonksiyonlar single, single karmaşık ve tam sayı girdilerle ASan/UBSan altında tarandı (15350 çağrı, bellek hatası yok).
 
 ## Control/Robust modelleri C'de
 

@@ -29,6 +29,11 @@ import scipy.io as sio
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 MRT_DOUBLE, MRT_LOGICAL, MRT_CHAR, MRT_CELL, MRT_STRUCT, MRT_FUNC = range(6)
+# single and integer classes: mrt class number and numpy type
+XNUM = {'single': (7, np.float32), 'int8': (8, np.int8), 'uint8': (9, np.uint8), 'int16': (10, np.int16),
+        'uint16': (11, np.uint16), 'int32': (12, np.int32), 'uint32': (13, np.uint32), 'int64': (14, np.int64),
+        'uint64': (15, np.uint64)}
+XNUM_BY_ID = {v[0]: (k, v[1]) for k, v in XNUM.items()}
 MAXND = 8
 
 
@@ -173,6 +178,24 @@ class Runtime:
     def make(self, pv):
         kind = pv[0]
         lib = self.lib
+        if kind == 'num' and pv[1] in XNUM:
+            _, cls, cplx, dims, flat = pv
+            cid, dt = XNUM[cls]
+            d, nd = self._dims(dims)
+            v = lib.mrt_new(self.ctx, cid, int(bool(cplx) and cls == 'single'), nd, d)
+            if not v:
+                raise RuntimeError('mrt_new failed: ' + self.errid())
+            n = v.contents.n
+            if n:
+                if cplx:
+                    z = np.asarray(flat, dtype=complex)
+                    buf = np.empty(2 * n, dtype=dt)
+                    buf[0::2] = z.real
+                    buf[1::2] = z.imag
+                else:
+                    buf = np.ascontiguousarray(np.asarray(flat).real, dtype=dt)
+                C.memmove(v.contents.data, buf.ctypes.data, buf.nbytes)
+            return v
         if kind == 'num':
             _, cls, cplx, dims, flat = pv
             c = MRT_LOGICAL if cls == 'logical' else MRT_DOUBLE
@@ -252,6 +275,15 @@ class Runtime:
                 return ('num', 'double', True, dims, flat)
             flat = np.array(C.cast(v.data, C.POINTER(C.c_double))[:n]) if n else np.zeros(0)
             return ('num', 'double', False, dims, flat)
+        if v.cls in XNUM_BY_ID:
+            name, dt = XNUM_BY_ID[v.cls]
+            m = 2 * n if v.cplx else n
+            raw = np.ctypeslib.as_array(C.cast(v.data, C.POINTER(np.ctypeslib.as_ctypes_type(dt))), (m,)).copy() \
+                if m else np.zeros(0, dtype=dt)
+            if v.cplx:
+                flat = raw[0::2].astype(complex) + 1j * raw[1::2].astype(complex)
+                return ('num', name, True, dims, flat)
+            return ('num', name, False, dims, raw)
         if v.cls == MRT_CHAR:
             codes = np.array(C.cast(v.data, C.POINTER(C.c_uint16))[:n], dtype=np.uint16) if n else \
                 np.zeros(0, dtype=np.uint16)
@@ -329,6 +361,29 @@ def compare(ref, got, maxulp, where='out'):
             return False, 0, '%s: size %s, C %s' % (where, rd, gd)
         if rx != gx:
             return False, 0, '%s: complex flag %s, C %s' % (where, rx, gx)
+        if rc in XNUM and rc != 'single':
+            # integer classes: exact
+            for i, (a, b) in enumerate(zip(np.asarray(rf).ravel(), np.asarray(gf).ravel())):
+                if int(a) != int(b):
+                    return False, 0, '%s: element %d: MATLAB %d, C %d' % (where, i + 1, int(a), int(b))
+            return True, 0, ''
+        if rc == 'single' and not rx:
+            # single: ulps of float32
+            worst = 0
+            for i, (a, b) in enumerate(zip(np.asarray(rf, dtype=np.float32), np.asarray(gf, dtype=np.float32))):
+                if (np.isnan(a) and np.isnan(b)) or (a == b and np.signbit(a) == np.signbit(b)):
+                    continue
+                if np.isnan(a) or np.isnan(b) or np.isinf(a) or np.isinf(b) or a == b:
+                    return False, worst, '%s: element %d: MATLAB %r, C %r' % (where, i + 1, a, b)
+                ia = int(np.array(a).view(np.int32))
+                ib = int(np.array(b).view(np.int32))
+                ia = ia if ia >= 0 else -(1 << 31) - ia
+                ib = ib if ib >= 0 else -(1 << 31) - ib
+                u = abs(ia - ib)
+                worst = max(worst, u)
+                if u > maxulp:
+                    return False, worst, '%s: element %d: MATLAB %r, C %r (%d single ulp)' % (where, i + 1, a, b, u)
+            return True, worst, ''
         if rx:
             # complex results: non-finite parts and signed zeros exact,
             # finite elements within 2*maxulp eps of |w| (normwise: the

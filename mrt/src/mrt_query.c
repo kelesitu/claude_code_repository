@@ -157,8 +157,8 @@ int mrt_bi_ismatrix(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
 
 CLASS_TEST(mrt_bi_iscell, x->cls == MRT_CELL)
 CLASS_TEST(mrt_bi_ischar, x->cls == MRT_CHAR)
-CLASS_TEST(mrt_bi_isfloat, x->cls == MRT_DOUBLE)
-CLASS_TEST(mrt_bi_isnumeric, x->cls == MRT_DOUBLE)
+CLASS_TEST(mrt_bi_isfloat, x->cls == MRT_DOUBLE || x->cls == MRT_SINGLE)
+CLASS_TEST(mrt_bi_isnumeric, MRT_IS_NUM(x->cls))
 CLASS_TEST(mrt_bi_islogical, x->cls == MRT_LOGICAL)
 CLASS_TEST(mrt_bi_isstruct, x->cls == MRT_STRUCT)
 CLASS_TEST(mrt_bi_isreal, !x->cplx && x->cls != MRT_CELL && x->cls != MRT_STRUCT && x->cls != MRT_FUNC)

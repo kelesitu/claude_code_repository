@@ -81,9 +81,16 @@ static int transpose(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *cons
         mrt_int k;
         /* conj: an imaginary part of +-0 becomes +0 (MATLAB computes such
            elements as real numbers) */
-        for (k = 0; k < y->n; k++) {
-            double im = mrt_cx(y)[2 * k + 1];
-            mrt_cx(y)[2 * k + 1] = im == 0.0 ? 0.0 : -im;
+        if (y->cls == MRT_SINGLE) {
+            float *z = (float *)y->data;
+            for (k = 0; k < y->n; k++) {
+                z[2 * k + 1] = z[2 * k + 1] == 0.0f ? 0.0f : -z[2 * k + 1];
+            }
+        } else {
+            for (k = 0; k < y->n; k++) {
+                double im = mrt_cx(y)[2 * k + 1];
+                mrt_cx(y)[2 * k + 1] = im == 0.0 ? 0.0 : -im;
+            }
         }
     }
     return mrt__ret(out, y);

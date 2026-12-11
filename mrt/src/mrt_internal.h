@@ -6,6 +6,8 @@
 
 #include "mrt/mrt.h"
 
+#include <stdint.h>
+
 #include <math.h>
 
 #ifndef M_PI
@@ -28,6 +30,19 @@ int     mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int
 mrt_int mrt__prod(const mrt_int *d, int n);
 double  mrt__getd(const mrt_val *v, mrt_int k);
 double  mrt__geti(const mrt_val *v, mrt_int k);
+/* single and integer classes (mrt_core.c): element k <- x (+ i*xi) with
+   MATLAB's conversion (integers: round half away, saturate, NaN -> 0),
+   exact 64-bit integer reads, class limits, class names */
+void    mrt__setd(mrt_val *v, mrt_int k, double x, double xi);
+void    mrt__set_i(mrt_val *v, mrt_int k, double x);
+int64_t  mrt__get_i64(const mrt_val *v, mrt_int k);
+uint64_t mrt__get_u64(const mrt_val *v, mrt_int k);
+void    mrt__int_range(mrt_cls cls, double *lo, double *hi);
+double  mrt__round_away(double x);
+const char *mrt__cls_name(mrt_cls cls);
+/* mrt_num.c: calls with a single or integer input (NULL fn: by name) */
+int     mrt__num_call(mrt_ctx *c, const char *name, mrt_fn fn, int nout, mrt_val **out, int nin,
+                      mrt_val *const *in);
 void    mrt_rng_init(mrt_rng *r);
 /* warning state: is a warning with this id displayed (mrt_core.c) */
 int     mrt__warning_enabled(const mrt_ctx *c, const char *id);
@@ -150,6 +165,7 @@ mrt_char mrt__upper(mrt_char ch);
 /* model objects (mrt_obj.c) */
 int mrt__obj_isa(const mrt_val *x, const char *name);
 int mrt__has_object(int nin, mrt_val *const *in);
+int mrt__has_xnum(int nin, mrt_val *const *in);      /* a single or integer input (mrt_num.c) */
 int mrt__obj_method(mrt_ctx *c, const char *name, mrt_fn fn, int nout, mrt_val **out, int nin,
                     mrt_val *const *in);
 int mrt__ctrl_fn(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in);

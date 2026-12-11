@@ -3,7 +3,7 @@
 
     python3 tests/py/kg_mrt_check.py [--work DIR] [--only kg_matris ...]
         [--ref matlab/code_generation/temel/kg_temel_ref.mat or the zip]
-        [--lib build/libmrt.so] [--show N] [--ulp K]
+        [--build build] [--show N] [--ulp K]
 
 Each kg_<name>.m in matlab/code_generation/temel is converted to C with
 ipc_c (under Octave), built against libmrt and called with the input sets
@@ -72,7 +72,7 @@ def load_ref(path, work):
     return v, w
 
 
-def build(name, work, octave):
+def build(name, work, octave, bdir):
     src = os.path.join(work, name + '_gen.c')
     lib = os.path.join(work, 'lib%s_gen.so' % name)
     m = os.path.join(TEMEL, name + '.m')
@@ -86,10 +86,11 @@ def build(name, work, octave):
             raise RuntimeError('ipc_c: ' + line[7:])
         if line.startswith('@missing'):
             missing = line[9:].strip()
-    bdir = os.path.join(ROOT, 'build')
-    r = subprocess.run(['gcc', '-std=c99', '-O1', '-shared', '-fPIC', '-w',
-                        '-I', os.path.join(ROOT, 'mrt', 'include'), '-I', os.path.join(ROOT, 'mrt', 'src'),
-                        src, '-L', bdir, '-lmrt', '-Wl,-rpath,' + bdir, '-o', lib],
+    extra = ['-fsanitize=address'] if 'asan' in os.path.basename(bdir) else []
+    r = subprocess.run(['gcc'] + extra + ['-std=c99', '-O1', '-shared', '-fPIC', '-w',
+                                          '-I', os.path.join(ROOT, 'mrt', 'include'),
+                                          '-I', os.path.join(ROOT, 'mrt', 'src'),
+                                          src, '-L', bdir, '-lmrt', '-Wl,-rpath,' + bdir, '-o', lib],
                        capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError('gcc:\n' + r.stderr[-2000:])
@@ -100,7 +101,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--work', default=os.path.join(ROOT, 'build', 'kg_mrt'))
     ap.add_argument('--ref', default=os.path.join(TEMEL, 'kg_temel_paket.zip'))
-    ap.add_argument('--lib', default=os.path.join(ROOT, 'build', 'libmrt.so'))
+    ap.add_argument('--build', default=os.path.join(ROOT, 'build'),
+                    help='build directory holding libmrt.so (build-asan: ASan, run with LD_PRELOAD of libasan)')
     ap.add_argument('--octave', default='octave-cli')
     ap.add_argument('--only', nargs='*', default=[])
     ap.add_argument('--show', type=int, default=60)
@@ -108,7 +110,7 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.work, exist_ok=True)
     refv, refw = load_ref(a.ref, a.work)
-    lib = rtc.load_lib(a.lib)
+    lib = rtc.load_lib(os.path.join(a.build, 'libmrt.so'))
     rt = rtc.Runtime(lib)
     total = {'ok': 0, 'FAIL': 0}
     fails = []
@@ -117,7 +119,7 @@ def main():
             continue
         key = name[3:]
         try:
-            so, missing = build(name, a.work, a.octave)
+            so, missing = build(name, a.work, a.octave, os.path.abspath(a.build))
         except Exception as e:  # noqa: BLE001
             print('%-10s %s' % (name, e))
             continue

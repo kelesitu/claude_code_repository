@@ -804,7 +804,7 @@ int mrt_bi_polyder(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     nu = in[0]->n;
     nv = nin == 2 ? in[1]->n : 0;
     cx = ucx || vcx;
-    n = nu + nv + 2;
+    n = nu + 2 * nv + 2; /* also holds v*v (2*nv-1) */
     a = (mrt_z *)xcalloc(c, (size_t)n, sizeof(mrt_z));
     b = (mrt_z *)xcalloc(c, (size_t)n, sizeof(mrt_z));
     d = (mrt_z *)xcalloc(c, (size_t)n, sizeof(mrt_z));

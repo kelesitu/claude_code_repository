@@ -66,6 +66,8 @@ static int struct_fields_as(mrt_ctx *c, const mrt_val *proto, const mrt_val *b, 
 int mrt_cat(mrt_ctx *c, int dim, int n, mrt_val *const *in, mrt_val **out)
 {
     int has_cell = 0, has_struct = 0, has_char = 0, has_logical = 0, has_double = 0, has_func = 0, cplx = 0;
+    int has_single = 0;
+    mrt_cls intcls = MRT_DOUBLE;   /* leftmost integer class, if any */
     int i, k, nd = 2, m = 0, ref = -1, rc = MRT_ERR;
     mrt_cls cls;
     mrt_val **v = NULL, *y = NULL;
@@ -86,15 +88,25 @@ int mrt_cat(mrt_ctx *c, int dim, int n, mrt_val *const *in, mrt_val **out)
         case MRT_CHAR: has_char = 1; break;
         case MRT_LOGICAL: has_logical = 1; break;
         case MRT_FUNC: has_func = 1; break;
-        default: has_double = 1; cplx |= x->cplx; break;
+        default:
+            if (MRT_IS_INT(x->cls) && intcls == MRT_DOUBLE) {
+                intcls = x->cls;
+            } else if (x->cls == MRT_SINGLE) {
+                has_single = 1;
+            }
+            has_double = 1;
+            cplx |= x->cplx;
+            break;
         }
     }
     if (has_func) {
         return mrt_error(c, "MATLAB:concatenation:functionHandle",
                          "Nonscalar arrays of function handles are not allowed; use cell arrays instead.");
     }
-    cls = has_cell ? MRT_CELL : has_struct ? MRT_STRUCT : has_char ? MRT_CHAR : has_double ? MRT_DOUBLE :
-          has_logical ? MRT_LOGICAL : MRT_DOUBLE;
+    /* MATLAB: char over integer over single over double; the leftmost
+       integer class wins */
+    cls = has_cell ? MRT_CELL : has_struct ? MRT_STRUCT : has_char ? MRT_CHAR : intcls != MRT_DOUBLE ? intcls :
+          has_single ? MRT_SINGLE : has_double ? MRT_DOUBLE : has_logical ? MRT_LOGICAL : MRT_DOUBLE;
     if (cls == MRT_CHAR && has_logical) {
         return mrt_error(c, "MATLAB:UnableToConvert",
                          "The following error occurred converting from logical to char:\n"

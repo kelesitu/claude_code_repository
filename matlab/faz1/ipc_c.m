@@ -923,7 +923,14 @@ switch e.k
     case 'paren'
         [L, r, G] = ex(e.a{1}, G);
     case {'index', 'field', 'dynfield'}
-        if iscallnode(e, G)
+        [isl, digits, neg, uns] = int64_literal(e, G);
+        if isl
+            % int64(9007199254740993): MATLAB reads the literal exactly
+            [t, G] = newtemp(G);
+            L = {sprintf('%s = mrt_g_int64_lit(c, "%s", %d, %d);', t, digits, neg, uns), ...
+                 sprintf('if (!%s) {', t), ['    ' gofail(G)], '}'};
+            r = t;
+        elseif iscallnode(e, G)
             [L, t, G] = gen_call_node(e, 1, G);
             r = t{1};
         else
@@ -1352,6 +1359,29 @@ end
 % ========================================================================
 function t = isvar(name, G)
 t = any(strcmp(G.vars, name));
+end
+
+function [ok, digits, neg, uns] = int64_literal(e, G)
+% int64(<integer literal>) / uint64(...), literal beyond flintmax
+ok = false;
+digits = '';
+neg = false;
+uns = false;
+if ~(strcmp(e.k, 'index') && strcmp(e.s, '()') && numel(e.a) == 2 && strcmp(e.a{1}.k, 'id') && ...
+        any(strcmp(e.a{1}.s, {'int64', 'uint64'})) && ~isvar(e.a{1}.s, G))
+    return;
+end
+uns = strcmp(e.a{1}.s, 'uint64');
+a = e.a{2};
+if strcmp(a.k, 'unop') && strcmp(a.s, '-')
+    neg = true;
+    a = a.a{1};
+end
+if ~strcmp(a.k, 'num') || isempty(regexp(a.s, '^[0-9]+$', 'once'))
+    return;
+end
+digits = regexprep(a.s, '^0+', '');
+ok = numel(digits) >= 16;
 end
 
 function t = iscallnode(e, G)

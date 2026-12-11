@@ -9,10 +9,11 @@
  *
  * The MEX file takes and returns the same MATLAB values as the original
  * function: double (real or complex), logical, char, cell and struct
- * arrays of any size, function handles to named functions and the
+ * arrays of any size, single and the integer classes (real; single also
+ * complex), function handles to named functions and the
  * Control models ss, tf, zpk, frd, genss, uss, tunableGain,
  * AnalysisPoint, ultidyn and realp (also inside cells and structs). Other
- * classes (single, integers, sparse, other objects) give an error naming
+ * classes (complex integers, sparse, other objects) give an error naming
  * the class. nargout is passed through, so nargout, varargout and "ans"
  * behave as in MATLAB.
  *
@@ -265,6 +266,49 @@ static int obj_from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out)
     return *out ? 0 : MRT_ERR;
 }
 
+/* single and integer classes: mrt class of a MATLAB class (-1: none) */
+static int xnum_cls(mxClassID id)
+{
+    switch (id) {
+    case mxSINGLE_CLASS: return MRT_SINGLE;
+    case mxINT8_CLASS: return MRT_INT8;
+    case mxUINT8_CLASS: return MRT_UINT8;
+    case mxINT16_CLASS: return MRT_INT16;
+    case mxUINT16_CLASS: return MRT_UINT16;
+    case mxINT32_CLASS: return MRT_INT32;
+    case mxUINT32_CLASS: return MRT_UINT32;
+    case mxINT64_CLASS: return MRT_INT64;
+    case mxUINT64_CLASS: return MRT_UINT64;
+    default: return -1;
+    }
+}
+
+/* bytes of one real element of a single/integer class */
+static size_t xnum_size(mrt_cls cls)
+{
+    switch (cls) {
+    case MRT_INT8: case MRT_UINT8: return 1;
+    case MRT_INT16: case MRT_UINT16: return 2;
+    case MRT_SINGLE: case MRT_INT32: case MRT_UINT32: return 4;
+    default: return 8;
+    }
+}
+
+static mxClassID mx_of(mrt_cls cls)
+{
+    switch (cls) {
+    case MRT_SINGLE: return mxSINGLE_CLASS;
+    case MRT_INT8: return mxINT8_CLASS;
+    case MRT_UINT8: return mxUINT8_CLASS;
+    case MRT_INT16: return mxINT16_CLASS;
+    case MRT_UINT16: return mxUINT16_CLASS;
+    case MRT_INT32: return mxINT32_CLASS;
+    case MRT_UINT32: return mxUINT32_CLASS;
+    case MRT_INT64: return mxINT64_CLASS;
+    default: return mxUINT64_CLASS;
+    }
+}
+
 static int from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out)
 {
     mrt_int d[MRT_MAXND];
@@ -276,6 +320,26 @@ static int from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out)
     }
     if (mxIsSparse(a)) {
         return unsupported(c, a);
+    }
+    if (xnum_cls(mxGetClassID(a)) >= 0) {
+        mrt_cls cls = (mrt_cls)xnum_cls(mxGetClassID(a));
+        int cplx = mxIsComplex(a) ? 1 : 0;
+        if (cplx && cls != MRT_SINGLE) {
+            return unsupported(c, a);
+        }
+        if (dims_in(c, a, &nd, d)) {
+            return MRT_ERR;
+        }
+        v = mrt_new(c, cls, cplx, nd, d);
+        if (!v) {
+            return MRT_ERR;
+        }
+        if (v->n > 0) {
+            const void *src = cplx ? (const void *)mxGetComplexSingles(a) : mxGetData(a);
+            memcpy(v->data, src, (size_t)v->n * xnum_size(cls) * (cplx ? 2 : 1));
+        }
+        *out = v;
+        return 0;
     }
     switch (mxGetClassID(a)) {
     case mxDOUBLE_CLASS:
@@ -417,6 +481,18 @@ static int to_mx(mrt_ctx *c, const mrt_val *v, mxArray **out)
     mxArray *a = NULL;
     mrt_int k;
     *out = NULL;
+    if (MRT_IS_XNUM(v->cls)) {
+        a = mxCreateNumericArray((mwSize)nd, d, mx_of(v->cls), v->cplx ? mxCOMPLEX : mxREAL);
+        if (a && v->n > 0) {
+            void *dst = v->cplx ? (void *)mxGetComplexSingles(a) : mxGetData(a);
+            memcpy(dst, v->data, (size_t)v->n * xnum_size(v->cls) * (v->cplx ? 2 : 1));
+        }
+        if (!a) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        *out = a;
+        return 0;
+    }
     switch (v->cls) {
     case MRT_DOUBLE:
         a = mxCreateNumericArray((mwSize)nd, d, mxDOUBLE_CLASS, v->cplx ? mxCOMPLEX : mxREAL);
