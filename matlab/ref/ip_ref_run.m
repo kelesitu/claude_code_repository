@@ -28,7 +28,8 @@ function summary = ip_ref_run(varargin)
 %   (Faz1: MATLAB core functions and value semantics, docs/faz1_temel_liste.md);
 %   rasgele (Faz1: rng/rand/randn/randi/randperm/RandStream streams);
 %   temel2 (Faz1: follow-up edge cases of 'temel'); donustur (Faz1 step 4:
-%   the converter's test functions tests/m/conv/cv_*.m).
+%   the converter's test functions tests/m/conv/cv_*.m); rasgele2 (Faz1:
+%   randperm(n, k) paths and word use for many n and k).
 %
 %   Please send back the whole matlab/ref/out folder (for example by
 %   committing it to the dev branch). If the summary lists script errors
@@ -45,7 +46,7 @@ end
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
     'sizes', 'names', 'descriptor', 'realize', 'extra', ...
     'query', 'freq', 'time', 'disc', 'loop', 'probe', 'probe2', 'probe3', 'probe4', 'probe5', 'probe6', 'probe7', ...
-    'robust', 'classes', 'delay', 'temel', 'rasgele', 'temel2', 'donustur'};
+    'robust', 'classes', 'delay', 'temel', 'rasgele', 'temel2', 'donustur', 'rasgele2'};
 opts = struct('Parallel', false, 'Resume', true, 'Verbose', false);
 optnames = fieldnames(opts);
 cats = {};

@@ -114,7 +114,7 @@ Denetim: `python3 tests/py/ref_temel_check.py` (Linux, `build/libmrt.so`), böl�
 | 3 | indirgemeler (sum … maxk), sıralama ve küme fonksiyonları | indirge 1209/1212, sirala 264/264 |
 | 4 | doğrusal cebir (LAPACK) | lineer 882/890 |
 | 5 | polinom/interp, struct/hücre, metin | polinom 136/136, tur 96/96 (+3 anonim fonksiyon), metin 120/120 |
-| — | rastgele sayılar (rng, rand, randn, randi, randperm, RandStream) | `ref_rasgele.mat` bekleniyor |
+| — | rastgele sayılar (rng, rand, randn, randi, randperm, RandStream) | twister (varsayılan): rng, rand, randn (Ziggurat), randi, randperm(n), randperm(n,k) küçük k ve k=n MATLAB ile bit bit aynı (`tests/py/ref_rasgele_check.py`, 227/233). randperm(n,k)'nın büyük-k yolu `ref_rasgele2.mat` bekliyor; diğer üreteç türleri, RandStream ve eski tohumlama sırada |
 
 Bilinen farklar (MATLAB'ın davranışı modellenemedi; ileride küçük bir yoklama ile çözülecek):
 
