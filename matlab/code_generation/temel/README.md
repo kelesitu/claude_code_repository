@@ -22,3 +22,13 @@ kg_uret
 Produces `out/kg_temel_paket.zip`. It contains the `.c/.h` files of each
 function, `kg_temel_ref.mat` (MATLAB results) and, if a function fails code
 generation, `kg_hatalar.txt`. Upload the zip to `matlab/code_generation/temel/out/`.
+
+## Checking the generated C
+
+`python3 tests/py/kg_coder_check.py` extracts `kg_temel_paket.zip`, builds
+each entry point with gcc against a small harness (with
+`tests/py/kg_shim/tmwtypes.h` standing in for MATLAB's header) and compares
+every output field with `kg_temel_ref.mat`. Fields where Coder R2019b
+output differs from MATLAB by design (growth through an out-of-range index,
+set functions assuming sorted input) are reported as known Coder
+differences.
