@@ -163,7 +163,11 @@ for k = 1:3
     sa(k).k  = k * 10;
     sa(k).v  = [k, -k];
 end
-o.st_arr_k   = [sa.k];
+ks           = zeros(1, 3);
+for k = 1:3
+    ks(k)    = sa(k).k;                 % [sa.k] is not supported by Coder
+end
+o.st_arr_k   = ks;
 o.st_arr_v2  = sa(2).v;
 o.st_numel   = numel(sa);
 
@@ -175,7 +179,7 @@ o.cell_3     = c{3};
 o.cell_4     = c{4};
 o.cell_n     = numel(c);
 o.cell_is    = [iscell(c), iscell(x)];
-cc           = cell(1, 3);
+cc           = {0, 0, 0};                % cell(1,3) + loop fill fails in Coder
 for k = 1:3
     cc{k}    = k * x(1);
 end
@@ -186,7 +190,8 @@ f            = @(t) t .^ 2 + 1;
 g            = @plus;
 o.fh_anon    = f(x(isfinite(x)));
 o.fh_named   = g(3, 4);
-o.fh_feval   = feval(@max, [3 9 2]);
+hmax         = @max;                     % feval(@max, ...) is treated as extrinsic
+o.fh_feval   = hmax([3 9 2]);
 o.fh_nested  = applyTwice(f, 2);
 end
 

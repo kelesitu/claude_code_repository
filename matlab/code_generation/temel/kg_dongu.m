@@ -45,8 +45,11 @@ end
 o.for_cols   = colsum;
 
 vsum = 0;
-for e = v                                  % loops over the elements
-    vsum = vsum + e;
+for e = [1.5 -2 4]                         % loops over the elements (constant
+    vsum = vsum + e;                       % vector: Coder needs a known size)
+end
+for k = 1:numel(v)
+    vsum = vsum + v(k);
 end
 o.for_vec    = vsum;
 

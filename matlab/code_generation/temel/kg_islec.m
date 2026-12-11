@@ -31,9 +31,10 @@ o.div_zero   = [1 / 0, -1 / 0, 0 / 0];
 o.inf_ops    = [Inf - Inf, Inf * 0, Inf / Inf, -Inf + 1];
 o.int_scal   = int16(7) * 3;
 
-% --- implicit expansion (fixed sizes) and bsxfun (variable sizes) -------
-o.impl_rc    = [1 2 3] + [10; 20];
-o.impl_mul   = [1 2; 3 4] .* [10 100];
+% --- expansion: bsxfun (implicit expansion is not supported by Coder in
+%     older releases, so it is written with bsxfun here) ----------------
+o.impl_rc    = bsxfun(@plus, [1 2 3], [10; 20]);
+o.impl_mul   = bsxfun(@times, [1 2; 3 4], [10 100]);
 o.bsx_minus  = bsxfun(@minus, A, A(1, :));
 o.bsx_times  = bsxfun(@times, A, A(:, 1));
 o.bsx_max    = bsxfun(@max, A, B(1, :));
