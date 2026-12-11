@@ -69,7 +69,9 @@ logDosya = fullfile(cikti, 'kg_hatalar.txt');
 if exist(logDosya, 'file')
     delete(logDosya);
 end
-paket = {refDosya};
+% paths relative to the output folder, so the zip keeps one folder per
+% function (the functions share file names such as fliplr.c)
+paket = {'kg_temel_ref.mat'};
 for i = 1:numel(adlar)
     ad = ['kg_' adlar{i}];
     hedef = fullfile(cikti, ad);
@@ -81,7 +83,7 @@ for i = 1:numel(adlar)
         fprintf('ok\n');
         d = [dir(fullfile(hedef, '*.c')); dir(fullfile(hedef, '*.h'))];
         for j = 1:numel(d)
-            paket{end + 1} = fullfile(hedef, d(j).name); %#ok<AGROW>
+            paket{end + 1} = [ad '/' d(j).name]; %#ok<AGROW>
         end
     catch err
         fprintf('FAILED (see kg_hatalar.txt)\n');
@@ -89,7 +91,7 @@ for i = 1:numel(adlar)
     end
 end
 if exist(logDosya, 'file')
-    paket{end + 1} = logDosya;
+    paket{end + 1} = 'kg_hatalar.txt';
 end
 
 % ---- 3. package ----------------------------------------------------------
