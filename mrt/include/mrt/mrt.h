@@ -96,6 +96,13 @@ struct mrt_ctx {
     void (*warn_cb)(mrt_ctx *c, const char *id, const char *msg);
     mrt_rng rng;
     void *user;
+    /* converted code (mrt_gen.c): user functions by name (feval, str2func),
+       printed output (fid 1 or 2; NULL: stdout/stderr), disabled warnings */
+    mrt_fn (*ufind)(const char *name);
+    void (*out_cb)(mrt_ctx *c, int fid, const char *s, size_t n);
+    int warn_all_off;
+    int nwarn_off;
+    char warn_off[32][96];
 };
 
 /* ---- context ----------------------------------------------------------- */

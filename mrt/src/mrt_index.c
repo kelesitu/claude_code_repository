@@ -1036,6 +1036,51 @@ static int level_set(mrt_ctx *c, mrt_val **a, const mrt_level *lv, const mrt_val
     return mrt_field_set(c, a, lv->field, b);
 }
 
+/* a(i).f = v with a new field f: the field is added to every element of a
+   first (with [] values), as MATLAB does */
+static int add_new_fields(mrt_ctx *c, mrt_val **a, const mrt_val *b)
+{
+    mrt_val *A = *a, *y;
+    const char **names;
+    int j, nf, nnew = 0;
+    mrt_int i;
+    if (A->cls != MRT_STRUCT || b->cls != MRT_STRUCT) {
+        return 0;
+    }
+    for (j = 0; j < b->nf; j++) {
+        nnew += field_index(A, b->fn[j]) < 0;
+    }
+    if (nnew == 0) {
+        return 0;
+    }
+    names = (const char **)malloc((size_t)(A->nf + nnew) * sizeof(char *));
+    if (!names) {
+        return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+    }
+    for (j = 0; j < A->nf; j++) {
+        names[j] = A->fn[j];
+    }
+    nf = A->nf;
+    for (j = 0; j < b->nf; j++) {
+        if (field_index(A, b->fn[j]) < 0) {
+            names[nf++] = b->fn[j];
+        }
+    }
+    y = mrt_new_struct(c, A->nd, A->dim, nf, names);
+    free((void *)names);
+    if (!y) {
+        return MRT_ERR;
+    }
+    for (i = 0; i < A->n; i++) {
+        for (j = 0; j < A->nf; j++) {
+            ((mrt_val **)y->data)[i * nf + j] = mrt_ref(((mrt_val **)A->data)[i * A->nf + j]);
+        }
+    }
+    mrt_free(*a);
+    *a = y;
+    return 0;
+}
+
 int mrt_subsasgn_chain(mrt_ctx *c, mrt_val **a, int nlev, const mrt_level *lev, const mrt_val *b)
 {
     mrt_val *inner;
@@ -1054,11 +1099,63 @@ int mrt_subsasgn_chain(mrt_ctx *c, mrt_val **a, int nlev, const mrt_level *lev, 
         return mrt_error(c, "MATLAB:index:scalarStructRequired", "Scalar structure required for this assignment.");
     }
     rc = mrt_subsasgn_chain(c, &inner, nlev - 1, lev + 1, b);
+    if (rc == 0 && lev[0].kind == MRT_LV_PAREN) {
+        rc = add_new_fields(c, a, inner);
+    }
     if (rc == 0) {
         rc = level_set(c, a, &lev[0], inner);
     }
     mrt_free(inner);
     return rc;
+}
+
+/* number of values the lhs chain a...lev[nlev-1] takes in [..] = f(...):
+   the elements a brace level addresses, the elements of a struct array
+   under a field level, else 1 (a: NULL when the variable is undefined) */
+int mrt__lhs_count(mrt_ctx *c, const mrt_val *a, int nlev, const mrt_level *lev, mrt_int *n)
+{
+    mrt_val *p;
+    const mrt_level *lv = &lev[nlev - 1];
+    int i;
+    *n = 1;
+    if (lv->kind == MRT_LV_PAREN) {
+        return 0;
+    }
+    p = a ? mrt_ref((mrt_val *)a) : mrt_empty();
+    for (i = 0; i + 1 < nlev; i++) {
+        mrt_val *q;
+        if (level_get_or_new(c, p, &lev[i], &q)) {
+            mrt_free(p);
+            return MRT_ERR;
+        }
+        mrt_free(p);
+        p = q;
+    }
+    if (lv->kind == MRT_LV_FIELD) {
+        if (p->cls == MRT_STRUCT) {
+            *n = p->n;
+        }
+    } else {
+        sub_t sb[MRT_MAXND];
+        mrt_int e[MRT_MAXND], m = 1;
+        int k;
+        if (subs_make(c, lv->ns, lv->s, sb)) {
+            mrt_free(p);
+            return MRT_ERR;
+        }
+        if (lv->ns == 1) {
+            m = sb[0].colon ? p->n : sb[0].n;
+        } else {
+            eff_dims(p, lv->ns, e);
+            for (k = 0; k < lv->ns; k++) {
+                m *= sb[k].colon ? e[k] : sb[k].n;
+            }
+        }
+        subs_free(sb, lv->ns);
+        *n = m;
+    }
+    mrt_free(p);
+    return 0;
 }
 
 /* ---- subsref / subsasgn builtins ---------------------------------------------- */

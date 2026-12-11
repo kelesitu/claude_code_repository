@@ -29,6 +29,8 @@ mrt_int mrt__prod(const mrt_int *d, int n);
 double  mrt__getd(const mrt_val *v, mrt_int k);
 double  mrt__geti(const mrt_val *v, mrt_int k);
 void    mrt_rng_init(mrt_rng *r);
+/* warning state: is a warning with this id displayed (mrt_core.c) */
+int     mrt__warning_enabled(const mrt_ctx *c, const char *id);
 
 /* element copies (cell/struct: references), values shaped like a
    prototype, conversions between double/logical/char (mrt_core.c) */
@@ -88,6 +90,8 @@ int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsi
 
 /* a:d:b on doubles (mrt_create.c) */
 int mrt__colon(mrt_ctx *c, double a, double d, double b, mrt_val **out);
+/* values an lhs chain takes in a multiple assignment (mrt_index.c) */
+int mrt__lhs_count(mrt_ctx *c, const mrt_val *a, int nlev, const mrt_level *lev, mrt_int *n);
 
 /* MT19937 (mrt_rand.c) */
 void mrt__mt_seed(mrt_rng *r, unsigned int s);

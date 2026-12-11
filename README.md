@@ -25,9 +25,10 @@ addpath matlab/ref
 ip_ref_run('temel')      % yüklendi (10.12.2026)
 ip_ref_run('rasgele')    % rng, rand, randn, randi, randperm, RandStream
 ip_ref_run('temel2')     % 'temel'in kenar durumları (yaklaşık 1 dakika)
+ip_ref_run('donustur')   % dönüştürücünün deneme fonksiyonları (birkaç saniye)
 ```
 
-Yüklenecekler: `matlab/ref/out/ref_rasgele.mat`, `ref_temel2.mat` ve `ref_ozet.txt`.
+Yüklenecekler: `matlab/ref/out/ref_rasgele.mat`, `ref_temel2.mat`, `ref_donustur.mat` ve `ref_ozet.txt`.
 
 ## Faz1 — kod envanteri (sonra, isteğe bağlı)
 

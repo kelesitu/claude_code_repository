@@ -45,9 +45,30 @@ void mrt_warning(mrt_ctx *c, const char *id, const char *fmt, ...)
     vsnprintf(c->warnmsg, sizeof(c->warnmsg), fmt, ap);
     va_end(ap);
     c->nwarn++;
-    if (c->warn_display && c->warn_cb) {
+    /* a disabled warning still updates lastwarn (MATLAB does the same) */
+    if (c->warn_display && c->warn_cb && mrt__warning_enabled(c, c->warnid)) {
         c->warn_cb(c, c->warnid, c->warnmsg);
     }
+}
+
+int mrt__warning_enabled(const mrt_ctx *c, const char *id)
+{
+    int k;
+    if (c->warn_all_off) {
+        /* 'off','all' then 'on',id: the list holds the enabled ids */
+        for (k = 0; k < c->nwarn_off; k++) {
+            if (strcmp(c->warn_off[k], id) == 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    for (k = 0; k < c->nwarn_off; k++) {
+        if (strcmp(c->warn_off[k], id) == 0) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 void mrt_clear_error(mrt_ctx *c)

@@ -585,10 +585,29 @@ def main():
     ap.add_argument('--ulp', type=int, default=2)
     ap.add_argument('--strict', action='store_true', help='exit 1 on any FAIL')
     ap.add_argument('--detail', nargs='*', default=[], help='print inputs and both results of these case ids')
+    ap.add_argument('--gen', default='', help='library of converted functions (ipc_c): ops named like '
+                    'them call ipc_<op> there')
+    ap.add_argument('--noerrid', action='store_true', help='compare only that an error occurred (references '
+                    'made with Octave)')
     a = ap.parse_args()
 
     lib = load_lib(a.lib)
     rt = Runtime(lib)
+    gen = C.CDLL(a.gen) if a.gen else None
+    genfn = {}
+
+    def gen_lookup(op):
+        if gen is None:
+            return None
+        if op not in genfn:
+            try:
+                f = getattr(gen, 'ipc_' + op)
+                f.argtypes = [C.c_void_p, C.c_int, C.POINTER(VP), C.c_int, C.POINTER(VP)]
+                f.restype = C.c_int
+            except AttributeError:
+                f = None
+            genfn[op] = f
+        return genfn[op]
     d = sio.loadmat(a.ref, squeeze_me=False, struct_as_record=False, chars_as_strings=False)
     cases = d['cases'].ravel()
 
@@ -609,7 +628,8 @@ def main():
         if b_(x.harness):
             stat['harness'] += 1
             continue
-        if not lib.mrt_lookup(op.encode()):
+        gfn = gen_lookup(op)
+        if not gfn and not lib.mrt_lookup(op.encode()):
             notimpl[op] += 1
             stat['notimpl'] += 1
             continue
@@ -628,14 +648,17 @@ def main():
         ins = [rt.make(p) for p in args]
         inarr = (VP * max(1, len(ins)))(*ins)
         outarr = (VP * max(1, nout))()
-        rc = lib.mrt_call(rt.ctx, op.encode(), nout, outarr, len(ins), inarr)
+        if gfn:
+            rc = gfn(rt.ctx, nout, outarr, len(ins), inarr)
+        else:
+            rc = lib.mrt_call(rt.ctx, op.encode(), nout, outarr, len(ins), inarr)
         ok_ref = b_(x.ok)
         verdict, msg, worst = True, '', 0
         if not ok_ref:
             rid = s_(x.errid)
             if rc == 0:
                 verdict, msg = False, 'MATLAB error %s, C returned a value' % rid
-            elif rt.errid() != rid:
+            elif rt.errid() != rid and not a.noerrid:
                 verdict, msg = False, 'error id: MATLAB %s, C %s (%s)' % (rid, rt.errid(), rt.errmsg())
         else:
             if rc != 0:

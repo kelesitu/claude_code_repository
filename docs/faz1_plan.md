@@ -20,7 +20,7 @@ Amaç: amaç ve kısıt fonksiyonlarınızı (MATLAB kodu) C'ye çevirip MEX ola
 | 1 | MATLAB ayrıştırıcısı (dönüştürücünün ön ucu) ve kod envanteri aracı `ip_envanter` | Yazıldı. Envanter, kodunuz hazır olduğunda son denetim olarak kullanılacak (isteğe bağlı) |
 | 2 | Temel fonksiyon ve dil kapsamı listesi ([faz1_temel_liste.md](faz1_temel_liste.md)) ve MATLAB ölçümü `ip_ref_run('temel')` | Referans alındı: `matlab/ref/out/ref_temel.mat` (5388 vaka) |
 | 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Rastgele sayılar dışında tamam. Linux'ta 5374 vaka MATLAB ile aynı, 11 bilinen fark (aşağıda), 3 vaka anonim fonksiyon içerdiği için dönüştürücüyü bekliyor |
-| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | |
+| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | `ipc_c` yazıldı; Octave'a karşı 103 vakanın 84'ü aynı, kalanlar MATLAB verisini (`ip_ref_run('donustur')`) bekliyor. Sırada MEX geçidi ve Control nesneleri |
 | 5 | Örnek amaç ve kısıt fonksiyonları (benim yazdığım): MATLAB ile C'nin değerleri, sayısal türev tutarlılığı, süre, parfor | |
 | 6 | Faz2: interior-point çözücü | |
 
@@ -155,3 +155,38 @@ Polinom, interpolasyon, struct/hücre ve metin (5. parti) için ölçülen kural
 - `regexp`/`regexprep`: kendi düzenli ifade motorumuz (MATLAB sözdizimi: `.` yeni satırı da eşler, `\b` geri silme, `\<` `\>` sözcük sınırı, adlı gruplar, ileri/geri bakış, atomik ve sahiplenici niceleyiciler). Boş eşleşmeler varsayılan olarak atlanır (`'emptymatch'` ile dahil); boş eşleşen bir döngü yinelemesi döngüyü bitirir (Perl kuralı). Python `re` ile 5175 rastgele desende karşılaştırıldı; 1 fark kaldı (iç içe sahiplenici sayılı döngü).
 
 `ip_ref_run('temel2')` yoklamasında (ip_ref_cases_temel2.m) MATLAB'a sorulanlar: `conv` çıktı yönü (uzun satır × kısa sütun), `cplxpair` aynı reel kısımlı çiftlerin sırası, `polyder(a,b)` toplama sırası, `sprintf('%.2f',0.125)` gibi tam ortadaki yuvarlama (MATLAB'ın Windows'ta çifte mi yuvarladığı), `num2str` karmaşık tam sayı ve yalnız pozitif kesirli dizilerde genişlik, `mat2str(-0)`, `regexp` 'once' ile eşleşme yokken boyutlar, `strcmp('', zeros(1,0))`, bazı hata kimlikleri (`struct`, `cell2struct`, `cellfun` tür uyuşmazlığı).
+
+## Adım 4: dönüştürücü (ipc_c) — durum
+
+`matlab/faz1/ipc_c.m`, fonksiyon dosyalarını tek bir C kaynağına çevirir; üretilen C, mrt kütüphanesinin üzerinde çalışır (`mrt/src/mrt_gen.h`).
+
+```matlab
+addpath matlab/faz1
+R = ipc_c({'dosya1.m', 'dosya2.m'}, 'Out', 'uretilen.c');
+```
+
+- **Fonksiyonlar:** her dosyanın ana fonksiyonu `ipc_<ad>` adıyla dışa açılır. Yerel fonksiyonlar dosyaya özeldir. Dosyalar arası çağrılar doğrudan C çağrısıdır. `feval('ad')` ve `str2func('ad')` aynı modüldeki fonksiyonları adla bulur.
+- **Dil:**
+  - indisleme ve `end` (iç içe dahil), silme, büyüme;
+  - `if`/`switch`/`while`/`for` (sütunlar üzerinde), `break`/`continue`;
+  - `try`/`catch`, `error`/`warning`/`lastwarn`/`MException`/`rethrow`/`assert`;
+  - hücreler ve yapılar; virgüllü listeler (`c{:}`, `s.f`, `[c{1:2}] = deal(...)`, `[s.a] = deal(0)`);
+  - anonim fonksiyonlar (değerleri yakalanır, `varargin`, çoklu çıktı);
+  - özyineleme, `varargin`/`varargout`, `nargin`/`nargout`/`narginchk`/`nargoutchk`, `exist('x','var')`.
+- **Sabitler:** sayısal sabitler, MATLAB'ın okuduğu ikili değerle birebir yazılır (`num2hex`).
+- **Desteklenmeyenler** (dönüştürme sırasında satır numarasıyla hata verir): betik dosyaları, iç içe fonksiyonlar, `global`/`persistent`, `"..."` metinleri, tam sayı sabitleri (`0x..`, `..u8`), `eval` ve benzerleri.
+- **Kütüphanede olmayan bir fonksiyon** dönüştürmeyi durdurmaz: bir uyarıyla listelenir (`R.missing`). Çağrı çalıştığında adla aranır; bulunamazsa MATLAB gibi `MATLAB:UndefinedFunction` hatası verir.
+- **Bellek:** her deyimin ara değerleri deyim sonunda bırakılır. ASan/UBSan altında üretilen kodda ve kütüphanede bellek hatası ya da sızıntı yok.
+
+**Denetim:** `tests/m/conv/cv_*.m` dil yapılarını kapsayan deneme fonksiyonlarıdır. `ip_ref_run('donustur')` bunları MATLAB'da çalıştırıp kaydeder. Aynı çağrılar dönüştürülmüş C üzerinde yapılır ve sonuçlar `tests/py/ref_temel_check.py --gen` ile karşılaştırılır.
+
+Octave'a karşı 103 vakanın 84'ü aynı. Kalan 19 vaka Octave'ın MATLAB'dan ayrıldığı yerler; MATLAB verisi gelince kesinleşecek. `cv_yokla.m` MATLAB'a şu dil kurallarını soruyor:
+
+- boş matris/hücre/`1:0` üzerinde `for` (kaç tur döner, döngü değişkeni ne olur);
+- `switch`'te harf/sayı karşılaştırması, skaler olmayan ve boş `switch` değeri;
+- `if [1 NaN]`, `if {1}`, `&&`/`||`'da skaler olmayan ve boş işlenen;
+- boş hücreden `{c{:}}` ve `[c{:}]` boyutu;
+- `func2str` metin biçimi;
+- `error` biçimlemesi (tek argüman, kimlik + ileti, kimlik benzeri tek argüman);
+- devre dışı uyarıda `lastwarn`;
+- dil hatalarının kimlikleri.
