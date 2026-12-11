@@ -1,0 +1,20 @@
+ipc_ctrl_test  2026-12-11 14:17:40  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
+compiler: Microsoft Visual C++ 2017 (C) 15.0
+build: 73.6 s, 7 MEX files, ctrl 1, missing: 
+cases: 4 AYNI, 0 YAKIN (rel <= 1e-6), 11 FARK
+case               grade     max rel  MATLAB ms     MEX ms  note
+pi_amac_1          FARK     3.34e-03     36.865      4.023  
+pi_amac_2          FARK     8.01e-03     35.377      4.197  
+pi_amac_hata       AYNI     0.00e+00      0.452      0.339  
+pi_kisit_1         FARK     1.32e-06     19.399      1.797  
+pi_kisit_2         FARK     5.25e-04     17.590      1.762  
+genss_amac_1       FARK     1.94e-04    117.915      7.608  
+genss_amac_2       FARK     8.17e-05    109.501      7.771  
+robust_kisit_1     FARK     1.37e-03    100.953     27.825  
+robust_kisit_2     FARK     2.17e-03    115.511     28.525  
+ss_amac_1          AYNI     3.29e-15     16.426      2.346  
+ss_amac_2          AYNI     2.28e-14     11.277      3.346  
+gecikme_amac_1     FARK     1.13e-05     16.976     37.771  
+gecikme_amac_2     FARK     1.69e-05     35.190    111.465  
+model_gc_1         AYNI     0.00e+00     16.170     74.215  
+model_gc_2         FARK     0.00e+00     17.714     82.604  output 4: {1} StateName differs

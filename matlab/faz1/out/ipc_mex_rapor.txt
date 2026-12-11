@@ -1,0 +1,15 @@
+ipc_mex_test  2026-12-11 14:23:36  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
+compiler: Microsoft Visual C++ 2017 (C) 15.0
+build: 26.0 s, 15 MEX files, rng 0, missing: qqq_tanimsiz
+cases: 93 same, 10 different
+one pass over the list: MATLAB 46.22 ms, MEX 23.34 ms
+FARK yokla/5: output 1: element 5: 0 vs 1
+FARK yokla/9: output 1: element 1: 1 vs 2
+FARK yokla/10: output 1: element 1: 1 vs 2
+FARK yokla/12: error id: MATLAB [], C [MATLAB:switch_case_type]
+FARK yokla/13: error id: MATLAB [MATLAB:badSwitchExpression], C [MATLAB:switch_expression_type]
+FARK yokla/14: error id: MATLAB [MATLAB:badSwitchExpression], C [MATLAB:switch_expression_type]
+FARK yokla/28: error id: MATLAB [MATLAB:error:missingMessageArgument], C []
+FARK yokla/39: error id: MATLAB [MATLAB:maxlhs], C [MATLAB:TooManyOutputs]
+FARK yokla/52: output 1: {3} element 2: 0 vs 1
+FARK yokla/54: error message: MATLAB [Unrecognized function or variable 'qqq_tanimsiz'.], C [Undefined function or variable 'qqq_tanimsiz'.]
