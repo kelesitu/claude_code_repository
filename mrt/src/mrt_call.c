@@ -57,7 +57,7 @@ int mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt
         out[k] = NULL;
     }
     if (!f) {
-        return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function or variable '%s'.", name);
+        return mrt_error(c, "MATLAB:UndefinedFunction", "Unrecognized function or variable '%s'.", name);
     }
     if (mrt__has_object(nin, in) ? mrt__obj_method(c, name, f, nout, out, nin, in) : f(c, nout, out, nin, in)) {
         for (k = 0; k < nout; k++) {

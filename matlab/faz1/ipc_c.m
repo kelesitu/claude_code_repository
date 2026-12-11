@@ -1209,7 +1209,7 @@ A = [A, decls(H)];
 A{end + 1} = sprintf('    /* %s */', strrep(ipc_unparse(e), '*/', '* /'));
 if ~multi
     A{end + 1} = '    if (nout > 1) {';
-    A{end + 1} = '        return mrt_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");';
+    A{end + 1} = '        return mrt_error(c, "MATLAB:maxlhs", "Too many output arguments.");';
     A{end + 1} = '    }';
 end
 va = ~isempty(params) && strcmp(params{end}, 'varargin');

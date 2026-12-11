@@ -335,7 +335,7 @@ int mrt_g_nargoutchk(mrt_ctx *c, int n, const mrt_val *lo, const mrt_val *hi)
 
 int mrt_g_undefined(mrt_ctx *c, const char *name)
 {
-    return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function or variable '%s'.", name);
+    return mrt_error(c, "MATLAB:UndefinedFunction", "Unrecognized function or variable '%s'.", name);
 }
 
 int mrt_g_notenough(mrt_ctx *c)
@@ -555,7 +555,8 @@ int mrt_g_for_empty(mrt_ctx *c, const mrt_val *r, mrt_val **v)
     if (r->cls == MRT_STRUCT) {
         *v = mrt_new_struct(c, 2, d, r->nf, (const char *const *)r->fn);
     } else {
-        *v = mrt_new(c, r->cls == MRT_FUNC ? MRT_DOUBLE : r->cls, 0, 2, d);
+        /* an empty cell leaves [] (MATLAB) */
+        *v = mrt_new(c, (r->cls == MRT_FUNC || r->cls == MRT_CELL) ? MRT_DOUBLE : r->cls, 0, 2, d);
     }
     return *v ? 0 : MRT_ERR;
 }
@@ -573,33 +574,41 @@ int mrt_g_switch_check(mrt_ctx *c, const mrt_val *x)
     if ((x->cls == MRT_DOUBLE || x->cls == MRT_LOGICAL || x->cls == MRT_CHAR) && x->n == 1) {
         return 0;
     }
-    return mrt_error(c, "MATLAB:switch_expression_type",
+    return mrt_error(c, "MATLAB:badSwitchExpression",
                      "SWITCH expression must be a scalar or a character vector.");
 }
 
 static int case_one(mrt_ctx *c, const mrt_val *x, const mrt_val *cv, int *match)
 {
+    /* MATLAB: char against char compares the text; otherwise the values
+       are compared as isequal does ('a' matches 97, a non-scalar case
+       matches nothing) */
+    mrt_int k;
+    (void)c;
     *match = 0;
-    if (is_text(x) || is_text(cv)) {
-        if (is_text(x) && is_text(cv) && x->n == cv->n) {
-            *match = x->n == 0 || memcmp(mrt_ch(x), mrt_ch(cv), (size_t)x->n * sizeof(mrt_char)) == 0;
-        }
+    if (is_text(x) && is_text(cv)) {
+        *match = x->n == cv->n &&
+                 (x->n == 0 || memcmp(mrt_ch(x), mrt_ch(cv), (size_t)x->n * sizeof(mrt_char)) == 0);
         return 0;
     }
-    if (cv->cls != MRT_DOUBLE && cv->cls != MRT_LOGICAL) {
+    if ((cv->cls != MRT_DOUBLE && cv->cls != MRT_LOGICAL && cv->cls != MRT_CHAR) ||
+        (x->cls != MRT_DOUBLE && x->cls != MRT_LOGICAL && x->cls != MRT_CHAR) || x->n != cv->n ||
+        x->nd != cv->nd || cv->n == 0) {
         return 0;
     }
-    if (cv->n != 1) {
-        if (cv->n == 0) {
+    for (k = 0; k < x->nd; k++) {
+        if (x->dim[k] != cv->dim[k]) {
             return 0;
         }
-        return mrt_error(c, "MATLAB:switch_case_type", "CASE expression must be a scalar or a character vector.");
     }
-    {
-        double xr = x->cplx ? mrt_cx(x)[0] : mrt__getd(x, 0), xi = x->cplx ? mrt_cx(x)[1] : 0.0;
-        double cr = cv->cplx ? mrt_cx(cv)[0] : mrt__getd(cv, 0), ci = cv->cplx ? mrt_cx(cv)[1] : 0.0;
-        *match = xr == cr && xi == ci;
+    for (k = 0; k < x->n; k++) {
+        double xr = x->cplx ? mrt_cx(x)[2 * k] : mrt__getd(x, k), xi = x->cplx ? mrt_cx(x)[2 * k + 1] : 0.0;
+        double cr = cv->cplx ? mrt_cx(cv)[2 * k] : mrt__getd(cv, k), ci = cv->cplx ? mrt_cx(cv)[2 * k + 1] : 0.0;
+        if (!(xr == cr && xi == ci)) {
+            return 0;
+        }
     }
+    *match = 1;
     return 0;
 }
 
@@ -647,7 +656,7 @@ static mrt_val *err_struct(mrt_ctx *c, const char *id, const char *msg)
         goto fail;
     }
     mrt_free(v);
-    v = mrt_new(c, MRT_CELL, 0, 2, z1);
+    v = mrt_new2(c, MRT_CELL, 0, 0, 0);
     if (!v || mrt_field_set(c, &s, "cause", v)) {
         goto fail;
     }
@@ -779,7 +788,7 @@ int mrt_g_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, 
         }
         fn = find_fn(c, name);
         if (!fn) {
-            return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function or variable '%s'.", name);
+            return mrt_error(c, "MATLAB:UndefinedFunction", "Unrecognized function or variable '%s'.", name);
         }
         for (k = 0; k < nout; k++) {
             out[k] = NULL;
@@ -1113,6 +1122,34 @@ static int struct_text_field(const mrt_val *s, const char *name, char *dst, size
     return 1;
 }
 
+/* text of the form comp:comp[:comp...], each component a letter followed
+   by letters, digits, '_' or '-' (a message identifier) */
+static int looks_like_id(const mrt_val *v)
+{
+    mrt_int k;
+    int ncomp = 0, start = 1;
+    if (v->n == 0) {
+        return 0;
+    }
+    for (k = 0; k < v->n; k++) {
+        mrt_char ch = mrt_ch(v)[k];
+        int alpha = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+        int other = (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+        if (start) {
+            if (!alpha) {
+                return 0;
+            }
+            start = 0;
+            ncomp++;
+        } else if (ch == ':') {
+            start = 1;
+        } else if (!alpha && !other) {
+            return 0;
+        }
+    }
+    return !start && ncomp >= 2;
+}
+
 int mrt_bi_error(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     char id[sizeof(c->errid)], msg[sizeof(c->errmsg)];
@@ -1127,6 +1164,10 @@ int mrt_bi_error(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
             return 0;
         }
         return mrt_error(c, id, "%s", msg);
+    }
+    if (nin == 1 && is_text(in[0]) && looks_like_id(in[0])) {
+        return mrt_error(c, "MATLAB:error:missingMessageArgument",
+                         "If you specify a message identifier argument, you must specify the message text argument.");
     }
     if (message_args(c, nin, in, 1, id, sizeof id, msg, sizeof msg)) {
         return MRT_ERR;

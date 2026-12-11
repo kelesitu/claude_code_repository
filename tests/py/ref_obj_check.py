@@ -764,7 +764,7 @@ def main():
                     outs = run_op(R, op, vals, nout)
                 except MrtError as e:
                     if e.eid == 'ctrl:unsupported' or e.eid == 'ctrl:noglue' or \
-                            e.msg.startswith('Undefined function or variable'):
+                            e.msg.startswith(('Undefined function or variable', 'Unrecognized function or variable')):
                         raise Skip('unsupported: ' + e.msg[:60])
                     if ok:
                         raise Fail('error %s: %s' % (e.eid, e.msg[:120]))
