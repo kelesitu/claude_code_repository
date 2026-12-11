@@ -56,7 +56,7 @@ static const char *const gen_names[GEN_COUNT] = {
 static int gen_ready(int type)
 {
     return type == GEN_TWISTER || type == GEN_SIMDTWISTER || type == GEN_COMBRECURSIVE || type == GEN_PHILOX
-           || type == GEN_THREEFRY || type == GEN_V4 || type == GEN_V5NORMAL;
+           || type == GEN_THREEFRY || type == GEN_V4 || type == GEN_V5UNIFORM || type == GEN_V5NORMAL;
 }
 
 /* State length in 32-bit words (MATLAB's RandStream State) */
@@ -73,6 +73,8 @@ static int state_len(int type)
         return 17;
     case GEN_V4:
         return 1;
+    case GEN_V5UNIFORM:
+        return 35;
     case GEN_V5NORMAL:
         return 2;
     default:
@@ -493,6 +495,62 @@ static double v4_normal(mrt_rng *r)
     return a * sqrt(-2.0 * log(q) / q);
 }
 
+/* ---- legacy 'v5uniform' (swb2712) ---------------------------------------
+ *
+ * MATLAB 5's rand('state'): a subtract-with-borrow generator on 32 doubles
+ * z with borrow b, x = z[i+20] - z[i+5] - b (indices mod 32), x < 0 adds 1
+ * and sets b = 1.11022302462516e-16 (2^-53 to 15 digits, as MATLAB
+ * stores it); then the 52-bit fraction of x is XORed with bits
+ * from a 32-bit xorshift j (13/17/5). rng(s) fills z bit by bit from bit 19
+ * of successive xorshift outputs started at j = s (s = 0: 2^31), b = 0,
+ * i = 0. State (35 doubles) = [z; b; i*2^-52; j*2^-52]. Algorithm as in
+ * Moler's NCM randtx.m. Here z, b live in dw[0..32], i, j in w[0], w[1].
+ */
+static unsigned int swb_int(unsigned int j)
+{
+    j ^= j << 13;
+    j ^= j >> 17;
+    j ^= j << 5;
+    return j;
+}
+
+static void swb_seed(mrt_rng *r, unsigned int j)
+{
+    int k, d;
+    for (k = 0; k < 32; k++) {
+        double x = 0.0;
+        for (d = 0; d < 53; d++) {
+            j = swb_int(j);
+            x = 2.0 * x + (double)((j >> 19) & 1u);
+        }
+        r->dw[k] = ldexp(x, -53);
+    }
+    r->dw[32] = 0.0;
+    r->w[0] = 0;
+}
+
+static double swb_double(mrt_rng *r)
+{
+    unsigned int i = r->w[0], jlo = r->w[1], jhi;
+    double x = r->dw[(i + 20) & 31] - r->dw[(i + 5) & 31] - r->dw[32], f;
+    unsigned long long m, mask;
+    int e;
+    if (x < 0.0) {
+        x += 1.0;
+        r->dw[32] = 1.11022302462516e-16;   /* MATLAB's borrow: 2^-53 rounded to 15 digits */
+    } else {
+        r->dw[32] = 0.0;
+    }
+    r->dw[i] = x;
+    r->w[0] = (i + 1) & 31;
+    jhi = swb_int(jlo);
+    r->w[1] = jhi;
+    mask = (((unsigned long long)jhi << 32) & 0xfffffffffffffULL) ^ (unsigned long long)jlo;
+    f = frexp(x, &e);
+    m = (unsigned long long)ldexp(f, 53);
+    return ldexp((double)(m ^ mask), e - 53);
+}
+
 /* ---- legacy 'v5normal' (shr3cong) ----------------------------------------
  *
  * State [cong; shr3]: cong <- 69069 cong + 1234567, shr3 <- xorshift 13/17/5,
@@ -614,6 +672,10 @@ static int rng_seed(mrt_ctx *c, mrt_rng *r, int type, double seed)
         r->w[0] = seed == 0.0 ? 931316785u : (unsigned int)seed;
         r->w[0] = v4_fold(v4_swap(v4_x(r)));   /* State as MATLAB shows it */
         break;
+    case GEN_V5UNIFORM:
+        r->w[1] = seed == 0.0 ? 2147483648u : (unsigned int)seed;
+        swb_seed(r, r->w[1]);
+        break;
     case GEN_V5NORMAL:
         r->w[0] = 362436069u;
         r->w[1] = seed == 0.0 ? 521288629u : (unsigned int)seed;
@@ -641,6 +703,8 @@ static double rng_u01(mrt_rng *r)
         return threefry_double(r);
     case GEN_V4:
         return v4_double(r);
+    case GEN_V5UNIFORM:
+        return swb_double(r);
     case GEN_V5NORMAL:
         return sc_double(r);
     case GEN_TWISTER:
@@ -764,7 +828,7 @@ static double mt_normal(mrt_rng *r)
 
 /* The same Ziggurat on a generator's doubles (combRecursive, measured):
  * an attempt takes u1, u2; layer i = 255 - floor(256*u1), x = (2*u2-1)*X[i];
- * tail and wedge as for twister. */
+ * tail and wedge as for twister. v5uniform's randn is the same. */
 static double zig_double(mrt_rng *r)
 {
     for (;;) {
@@ -865,6 +929,7 @@ static int rng_normal(mrt_ctx *c, mrt_rng *r, double *x)
         *x = ds_normal(r);
         return 0;
     case GEN_COMBRECURSIVE:
+    case GEN_V5UNIFORM:
         *x = zig_double(r);
         return 0;
     case GEN_PHILOX:
@@ -892,6 +957,14 @@ static mrt_val *rng_state(mrt_ctx *c, const mrt_rng *r)
     if (!y) {
         return NULL;
     }
+    if (r->type == GEN_V5UNIFORM) {
+        for (k = 0; k < 33; k++) {
+            mrt_re(y)[k] = r->dw[k];
+        }
+        mrt_re(y)[33] = ldexp((double)r->w[0], -52);
+        mrt_re(y)[34] = ldexp((double)r->w[1], -52);
+        return y;
+    }
     for (k = 0; k < n; k++) {
         mrt_re(y)[k] = (double)w[k];
     }
@@ -908,6 +981,26 @@ static int rng_set_state(mrt_ctx *c, mrt_rng *r, const mrt_val *st)
     unsigned int *w = r->type == GEN_TWISTER ? r->mt : r->w;
     if (st->cls != MRT_DOUBLE || st->cplx || st->n != n) {
         bad = 1;
+    }
+    if (!bad && r->type == GEN_V5UNIFORM) {
+        const double *u = mrt_re(st);
+        double i = ldexp(u[33], 52), j = ldexp(u[34], 52);
+        for (k = 0; k < 33; k++) {
+            if (!(u[k] >= 0.0 && u[k] < 1.0)) {
+                bad = 1;
+            }
+        }
+        if (bad || !(i >= 0.0 && i < 32.0) || i != floor(i) || !(j >= 0.0 && j <= 4294967295.0)
+            || j != floor(j)) {
+            return mrt_error(c, "MATLAB:RandStream:setstate:InvalidState",
+                             "Invalid state vector for the %s generator.", alg[r->type]);
+        }
+        for (k = 0; k < 33; k++) {
+            r->dw[k] = u[k];
+        }
+        r->w[0] = (unsigned int)i;
+        r->w[1] = (unsigned int)j;
+        return 0;
     }
     for (k = 0; !bad && k < n; k++) {
         double v = mrt_re(st)[k];
