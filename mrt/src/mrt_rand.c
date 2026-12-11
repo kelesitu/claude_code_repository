@@ -56,7 +56,7 @@ static const char *const gen_names[GEN_COUNT] = {
 static int gen_ready(int type)
 {
     return type == GEN_TWISTER || type == GEN_SIMDTWISTER || type == GEN_COMBRECURSIVE || type == GEN_PHILOX
-           || type == GEN_THREEFRY;
+           || type == GEN_THREEFRY || type == GEN_V4 || type == GEN_V5NORMAL;
 }
 
 /* State length in 32-bit words (MATLAB's RandStream State) */
@@ -71,6 +71,10 @@ static int state_len(int type)
         return 7;
     case GEN_THREEFRY:
         return 17;
+    case GEN_V4:
+        return 1;
+    case GEN_V5NORMAL:
+        return 2;
     default:
         return MT_N + 1;
     }
@@ -445,6 +449,72 @@ void mrt_rng_init(mrt_rng *r)
     mrt__mt_seed(r, 5489u);
 }
 
+/* ---- legacy 'v4' (mcg16807) ----------------------------------------------
+ *
+ * Park-Miller x <- 16807 x mod (2^31-1), rand = x * (1/(2^31-1)).
+ * State holds x with its 16-bit halves swapped; a swapped word with bit 31
+ * set folds that bit into bit 15 (fold). rng(s) stores s itself (0: MATLAB 4's
+ * default 931316785), so x = fold(swap(s)); 2^31-1 lands on x = 2^31-2.
+ */
+#define V4_M 2147483647u
+
+static unsigned int v4_swap(unsigned int v)
+{
+    return (v >> 16) | (v << 16);
+}
+
+static unsigned int v4_fold(unsigned int v)
+{
+    return (v & 0x7fffffffu) + ((v >> 31) ? 0x8000u : 0u);
+}
+
+static unsigned int v4_x(const mrt_rng *r)
+{
+    unsigned int x = v4_fold(v4_swap(r->w[0]));
+    return x >= V4_M ? V4_M - 1u : x;
+}
+
+static double v4_double(mrt_rng *r)
+{
+    unsigned long long x = (unsigned long long)v4_x(r) * 16807u % V4_M;
+    r->w[0] = v4_fold(v4_swap((unsigned int)x));
+    return (double)x * (1.0 / (double)V4_M);
+}
+
+/* v4 randn: Marsaglia's polar method, one value per accepted pair */
+static double v4_normal(mrt_rng *r)
+{
+    double a, b, q;
+    do {
+        a = 2.0 * v4_double(r) - 1.0;
+        b = 2.0 * v4_double(r) - 1.0;
+        q = a * a + b * b;
+    } while (!(q > 0.0 && q < 1.0));
+    return a * sqrt(-2.0 * log(q) / q);
+}
+
+/* ---- legacy 'v5normal' (shr3cong) ----------------------------------------
+ *
+ * State [cong; shr3]: cong <- 69069 cong + 1234567, shr3 <- xorshift 13/17/5,
+ * output (cong + shr3) mod 2^32 times 2.328306436538696e-10.
+ * rng(s): [362436069; s] (s = 0: 521288629).
+ */
+static unsigned int sc_next(mrt_rng *r)
+{
+    unsigned int j = r->w[1];
+    j ^= j << 13;
+    j ^= j >> 17;
+    j ^= j << 5;
+    r->w[1] = j;
+    r->w[0] = 69069u * r->w[0] + 1234567u;
+    return r->w[0] + j;
+}
+
+static double sc_double(mrt_rng *r)
+{
+    return (double)sc_next(r) * 2.328306436538696e-10;
+}
+
 static int not_ready(mrt_ctx *c, const char *what)
 {
     return mrt_error(c, "mrt:notImplemented",
@@ -479,12 +549,20 @@ static int rng_seed(mrt_ctx *c, mrt_rng *r, int type, double seed)
     case GEN_THREEFRY:
         threefry_seed(r, (unsigned int)seed);
         break;
+    case GEN_V4:
+        r->w[0] = seed == 0.0 ? 931316785u : (unsigned int)seed;
+        r->w[0] = v4_fold(v4_swap(v4_x(r)));   /* State as MATLAB shows it */
+        break;
+    case GEN_V5NORMAL:
+        r->w[0] = 362436069u;
+        r->w[1] = seed == 0.0 ? 521288629u : (unsigned int)seed;
+        break;
     case GEN_TWISTER:
     default:
         mrt__mt_seed(r, seed == 0.0 ? 5489u : (unsigned int)seed);
         break;
     }
-    r->normal = (type == GEN_PHILOX || type == GEN_THREEFRY) ? 2 : 0;
+    r->normal = (type == GEN_PHILOX || type == GEN_THREEFRY) ? 2 : type == GEN_V4 ? 1 : 0;
     return 0;
 }
 
@@ -500,6 +578,10 @@ static double rng_u01(mrt_rng *r)
         return philox_double(r);
     case GEN_THREEFRY:
         return threefry_double(r);
+    case GEN_V4:
+        return v4_double(r);
+    case GEN_V5NORMAL:
+        return sc_double(r);
     case GEN_TWISTER:
     default:
         return mrt__mt_double(r);
@@ -727,6 +809,9 @@ static int rng_normal(mrt_ctx *c, mrt_rng *r, double *x)
     case GEN_PHILOX:
     case GEN_THREEFRY:
         *x = ppnd16(rng_u01(r));
+        return 0;
+    case GEN_V4:
+        *x = v4_normal(r);
         return 0;
     default:
         *x = 0.0;
@@ -1080,8 +1165,12 @@ int mrt_bi_randi(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
  * [~, p] = sort(rand(1, n)).
  * randperm(n, k), k < n: k draws, each picks one of the n-i items still
  * left (floor(u*(n-i))) and moves the last one left into its place.
- * Measured on k << n; MATLAB takes another path when k is a large part of
- * n (see faz1_plan.md), which this does not reproduce yet.
+ * Used while 4k < n.
+ * randperm(n, k), n <= 4k < 4n: two draws per item. The first picks the
+ * next item of a sorted sample by sequential skips (u' = 1-u: skip while
+ * top/left > u', with top = n-k shrinking along; the last item is
+ * floor(left*u) further on). The second places the item inside-out:
+ * position floor(u*(m+1)) among the m items placed so far.
  * randperm(n, n): inside-out shuffle, item i+1 goes to position
  * floor(u*(i+1)) for i = 1..n-1 (one draw each).
  */
@@ -1131,6 +1220,33 @@ static int randperm_fill(mrt_ctx *c, mrt_val **out, mrt_int n, mrt_int k, int ha
             } else {
                 p[i] = p[j];
                 p[j] = (double)(i + 1);
+            }
+        }
+    } else if (k > 0 && 4 * k >= n) {
+        double top = (double)(n - k), left = (double)n, cur = 0.0;
+        mrt_int m;
+        for (m = 0; m < k; m++) {
+            mrt_int j;
+            if (m < k - 1) {
+                double v = 1.0 - rng_u01(&c->rng);
+                double quot = top / left, skip = 0.0;
+                while (quot > v) {
+                    skip += 1.0;
+                    top -= 1.0;
+                    left -= 1.0;
+                    quot = quot * top / left;
+                }
+                cur += skip + 1.0;
+                left -= 1.0;
+            } else {
+                cur += floor(left * rng_u01(&c->rng)) + 1.0;
+            }
+            j = (mrt_int)(rng_u01(&c->rng) * (double)(m + 1));
+            if (j == m) {
+                p[m] = cur;
+            } else {
+                p[m] = p[j];
+                p[j] = cur;
             }
         }
     } else if (k > 0) {
