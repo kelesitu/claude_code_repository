@@ -52,11 +52,13 @@ static const char *const gen_names[GEN_COUNT] = {
     "v4", "v5uniform", "v5normal"
 };
 
-/* implemented generators */
+#define MF_L 63      /* multFibonacci lags */
+#define MF_ROWS 130  /* multFibonacci State rows */
+
+/* implemented generators: all nine of rng's */
 static int gen_ready(int type)
 {
-    return type == GEN_TWISTER || type == GEN_SIMDTWISTER || type == GEN_COMBRECURSIVE || type == GEN_PHILOX
-           || type == GEN_THREEFRY || type == GEN_V4 || type == GEN_V5UNIFORM || type == GEN_V5NORMAL;
+    return type >= 0 && type < GEN_COUNT;
 }
 
 /* State length in 32-bit words (MATLAB's RandStream State) */
@@ -75,6 +77,8 @@ static int state_len(int type)
         return 1;
     case GEN_V5UNIFORM:
         return 35;
+    case GEN_MULTFIBONACCI:
+        return 2 * MF_ROWS;
     case GEN_V5NORMAL:
         return 2;
     default:
@@ -495,6 +499,96 @@ static double v4_normal(mrt_rng *r)
     return a * sqrt(-2.0 * log(q) / q);
 }
 
+/* ---- 'multFibonacci' (mlfg6331_64) ---------------------------------------
+ *
+ * Multiplicative lagged Fibonacci x_n = x_{n-63} * x_{n-31} mod 2^64 on odd
+ * words (SPRNG's MLFG, lags 63/31); a double is x_n * 2^-64. The 63 lags
+ * sit in a ring, the next write goes to (idx + 1) mod 63 and multiplies it
+ * by the word 32 places further on. Seeding (measured, bit-exact State on
+ * 25 seeds up to 2^32-1): e_1 = ((s << 29) | s) + 1, e_k = a e_{k-1} + k
+ * mod 2^61-1 for k = 2..62, E_k = 2 e_k (E_16 also gets its low bit), E_0 =
+ * E_1 = 0; lag k = (-1)^bit_k(S) * 3^E_k mod 2^64 with S = 0x6db6db6db6db6db6.
+ * State (130 x 2, [hi lo] words): 63 lags, 63 E, S, 0, 0, idx (62 after
+ * seeding). Here word k lives in w[2k] (hi) and w[2k+1] (lo).
+ */
+
+
+static const unsigned long long mf_a = 1267205010812451270ULL;
+static const unsigned long long mf_p = 2305843009213693951ULL;   /* 2^61 - 1 */
+static const unsigned long long mf_sign = 0x6db6db6db6db6db6ULL;
+
+static unsigned long long mf_get(const mrt_rng *r, int k)
+{
+    return ((unsigned long long)r->w[2 * k] << 32) | r->w[2 * k + 1];
+}
+
+static void mf_put(mrt_rng *r, int k, unsigned long long v)
+{
+    r->w[2 * k] = (unsigned int)(v >> 32);
+    r->w[2 * k + 1] = (unsigned int)v;
+}
+
+/* a * b mod 2^61-1 for a, b < 2^61, with 32-bit pieces (no 128-bit type) */
+static unsigned long long mf_mulmod(unsigned long long a, unsigned long long b)
+{
+    unsigned long long a0 = a & 0xffffffffULL, a1 = a >> 32, b0 = b & 0xffffffffULL, b1 = b >> 32;
+    unsigned long long p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    unsigned long long mid = (p00 >> 32) + (p01 & 0xffffffffULL) + (p10 & 0xffffffffULL);
+    unsigned long long lo = (p00 & 0xffffffffULL) | (mid << 32);
+    unsigned long long hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    unsigned long long x = (lo & mf_p) + ((lo >> 61) | (hi << 3));
+    x = (x & mf_p) + (x >> 61);
+    return x >= mf_p ? x - mf_p : x;
+}
+
+static unsigned long long mf_pow3(unsigned long long e)
+{
+    unsigned long long v = 1, b = 3;
+    while (e) {
+        if (e & 1) {
+            v *= b;
+        }
+        b *= b;
+        e >>= 1;
+    }
+    return v;
+}
+
+static void mf_seed(mrt_rng *r, unsigned int s)
+{
+    unsigned long long x = ((((unsigned long long)s << 29) | s) + 1) % mf_p;
+    int k;
+    memset(r->w, 0, 2 * MF_ROWS * sizeof(r->w[0]));
+    for (k = 2; k < MF_L; k++) {
+        unsigned long long e;
+        x = mf_mulmod(mf_a, x) + (unsigned long long)k;
+        if (x >= mf_p) {
+            x -= mf_p;
+        }
+        e = 2 * x;
+        if (k == 16) {
+            e |= 1;
+        }
+        mf_put(r, MF_L + k, e);
+    }
+    for (k = 0; k < MF_L; k++) {
+        unsigned long long v = mf_pow3(mf_get(r, MF_L + k));
+        mf_put(r, k, (mf_sign >> k) & 1 ? 0 - v : v);
+    }
+    mf_put(r, 2 * MF_L, mf_sign);
+    mf_put(r, MF_ROWS - 1, MF_L - 1);
+}
+
+static double mf_double(mrt_rng *r)
+{
+    int p = (int)(mf_get(r, MF_ROWS - 1) + 1) % MF_L, q = (p + 32) % MF_L;
+    unsigned long long y = mf_get(r, p) * mf_get(r, q);
+    mf_put(r, p, y);
+    mf_put(r, MF_ROWS - 1, (unsigned long long)p);
+    /* hi * 2^32 + lo is one correctly rounded sum of two exact doubles */
+    return ((double)(unsigned int)(y >> 32) * 4294967296.0 + (double)(unsigned int)y) * 5.421010862427522e-20;
+}
+
 /* ---- legacy 'v5uniform' (swb2712) ---------------------------------------
  *
  * MATLAB 5's rand('state'): a subtract-with-borrow generator on 32 doubles
@@ -644,9 +738,7 @@ static int not_ready(mrt_ctx *c, const char *what)
 static int rng_seed(mrt_ctx *c, mrt_rng *r, int type, double seed)
 {
     if (!gen_ready(type)) {
-        char msg[64];
-        sprintf(msg, "Generator '%s'", gen_names[type]);
-        return not_ready(c, msg);
+        return not_ready(c, "This generator");
     }
     memset(r, 0, sizeof(*r));
     r->type = type;
@@ -671,6 +763,9 @@ static int rng_seed(mrt_ctx *c, mrt_rng *r, int type, double seed)
     case GEN_V4:
         r->w[0] = seed == 0.0 ? 931316785u : (unsigned int)seed;
         r->w[0] = v4_fold(v4_swap(v4_x(r)));   /* State as MATLAB shows it */
+        break;
+    case GEN_MULTFIBONACCI:
+        mf_seed(r, (unsigned int)seed);
         break;
     case GEN_V5UNIFORM:
         r->w[1] = seed == 0.0 ? 2147483648u : (unsigned int)seed;
@@ -703,6 +798,8 @@ static double rng_u01(mrt_rng *r)
         return threefry_double(r);
     case GEN_V4:
         return v4_double(r);
+    case GEN_MULTFIBONACCI:
+        return mf_double(r);
     case GEN_V5UNIFORM:
         return swb_double(r);
     case GEN_V5NORMAL:
@@ -828,7 +925,8 @@ static double mt_normal(mrt_rng *r)
 
 /* The same Ziggurat on a generator's doubles (combRecursive, measured):
  * an attempt takes u1, u2; layer i = 255 - floor(256*u1), x = (2*u2-1)*X[i];
- * tail and wedge as for twister. v5uniform's randn is the same. */
+ * tail and wedge as for twister. v5uniform's and multFibonacci's randn is
+ * the same. */
 static double zig_double(mrt_rng *r)
 {
     for (;;) {
@@ -929,6 +1027,7 @@ static int rng_normal(mrt_ctx *c, mrt_rng *r, double *x)
         *x = ds_normal(r);
         return 0;
     case GEN_COMBRECURSIVE:
+    case GEN_MULTFIBONACCI:
     case GEN_V5UNIFORM:
         *x = zig_double(r);
         return 0;
@@ -953,9 +1052,17 @@ static mrt_val *rng_state(mrt_ctx *c, const mrt_rng *r)
 {
     int k, n = state_len(r->type);
     const unsigned int *w = r->type == GEN_TWISTER ? r->mt : r->w;
-    mrt_val *y = mrt_new2(c, MRT_DOUBLE, 0, n, 1);
+    mrt_val *y = r->type == GEN_MULTFIBONACCI ? mrt_new2(c, MRT_DOUBLE, 0, MF_ROWS, 2)
+                                              : mrt_new2(c, MRT_DOUBLE, 0, n, 1);
     if (!y) {
         return NULL;
+    }
+    if (r->type == GEN_MULTFIBONACCI) {
+        for (k = 0; k < MF_ROWS; k++) {
+            mrt_re(y)[k] = (double)r->w[2 * k];
+            mrt_re(y)[MF_ROWS + k] = (double)r->w[2 * k + 1];
+        }
+        return y;
     }
     if (r->type == GEN_V5UNIFORM) {
         for (k = 0; k < 33; k++) {
@@ -1015,13 +1122,22 @@ static int rng_set_state(mrt_ctx *c, mrt_rng *r, const mrt_val *st)
         }
         if ((r->type == GEN_TWISTER && last > MT_N) || (r->type == GEN_PHILOX && last > 1)
             || (r->type == GEN_SIMDTWISTER && last > 2 * DS_N)
-            || (r->type == GEN_THREEFRY && last > 3)) {
+            || (r->type == GEN_THREEFRY && last > 3)
+            || (r->type == GEN_MULTFIBONACCI
+                && (mrt_re(st)[MF_ROWS - 1] != 0.0 || mrt_re(st)[2 * MF_ROWS - 1] >= MF_L))) {
             bad = 1;
         }
     }
     if (bad) {
         return mrt_error(c, "MATLAB:RandStream:setstate:InvalidState",
                          "Invalid state vector for the %s generator.", alg[r->type]);
+    }
+    if (r->type == GEN_MULTFIBONACCI) {
+        for (k = 0; k < MF_ROWS; k++) {
+            w[2 * k] = (unsigned int)mrt_re(st)[k];
+            w[2 * k + 1] = (unsigned int)mrt_re(st)[MF_ROWS + k];
+        }
+        return 0;
     }
     for (k = 0; k < n; k++) {
         w[k] = (unsigned int)mrt_re(st)[k];

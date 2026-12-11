@@ -83,6 +83,19 @@ def as_double(p):
     return p
 
 
+def u64_as_double(r, g):
+    """A uint64 State (multFibonacci) is N-by-1 uint64 in MATLAB; mrt gives
+    the lossless N-by-2 [high low] doubles that ref_rasgele2 also stores.
+    ref_rasgele.mat kept double(State) (rounded), so compare in that form."""
+    if (g[0] == 'num' and r[0] == 'num' and list(np.ravel(g[3])) == [130, 2]
+            and list(np.ravel(r[3])) == [130, 1]):
+        v = np.asarray(g[4], dtype=float).reshape(-1)
+        hi, lo = v[:130].astype(np.uint64), v[130:].astype(np.uint64)
+        d = ((hi << np.uint64(32)) | lo).astype(np.float64)
+        return (g[0], g[1], g[2], (130, 1), d)
+    return g
+
+
 def state_fields(p):
     """struct tuple -> dict of fields"""
     return dict(zip(p[2], p[3][0])) if p[0] == 'struct' and p[3] else {}
@@ -179,7 +192,10 @@ def main():
                     if f == 'Type' and text(r) in STREAM_TYPE:
                         t = STREAM_TYPE[text(r)]
                         r = ('char', [1, len(t)], np.array([ord(ch) for ch in t], np.uint16))
-                    ok, _, m = T.compare(r, gf[f], 0)
+                    g = gf[f]
+                    if f == 'State':
+                        g = u64_as_double(r, g)
+                    ok, _, m = T.compare(r, g, 0)
                     if not ok:
                         verdict, msg = False, '%s: %s' % (f, m)
                         break
