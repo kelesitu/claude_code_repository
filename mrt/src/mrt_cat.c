@@ -454,3 +454,179 @@ int mrt_bi_blkdiag(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     }
     return mrt__ret(out, y);
 }
+
+/* ---- repelem ------------------------------------------------------------------ */
+/* source index of each output position along one dimension of length len;
+   r: scalar count or one count per element */
+static mrt_int *repelem_map(mrt_ctx *c, const mrt_val *r, mrt_int len, mrt_int *outlen)
+{
+    mrt_int k, j, t = 0, *map;
+    if (r->cls != MRT_DOUBLE && r->cls != MRT_LOGICAL && r->cls != MRT_CHAR) {
+        mrt_error(c, "MATLAB:repelem:invalidReplications", "Replication factors must be a row vector of integers or integer scalars.");
+        return NULL;
+    }
+    if (r->n != 1 && r->n != len) {
+        mrt_error(c, "MATLAB:repelem:mismatchedReplications",
+                  "Replication vector must have the same length as the dimension being replicated.");
+        return NULL;
+    }
+    for (k = 0; k < r->n; k++) {
+        double v = mrt__getd(r, k);
+        if (!(v >= 0) || v != floor(v)) {
+            mrt_error(c, "MATLAB:repelem:invalidReplications", "Replication factors must be a row vector of integers or integer scalars.");
+            return NULL;
+        }
+        t += (mrt_int)v * (r->n == 1 ? len : 1);
+    }
+    map = (mrt_int *)malloc(sizeof(mrt_int) * (size_t)(t > 0 ? t : 1));
+    if (!map) {
+        mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        return NULL;
+    }
+    t = 0;
+    for (k = 0; k < len; k++) {
+        mrt_int cnt = (mrt_int)mrt__getd(r, r->n == 1 ? 0 : k);
+        for (j = 0; j < cnt; j++) {
+            map[t++] = k;
+        }
+    }
+    *outlen = t;
+    return map;
+}
+
+int mrt_bi_repelem(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *a;
+    mrt_int *map[MRT_MAXND], ad[MRT_MAXND], d[MRT_MAXND], i[MRT_MAXND], t;
+    int k, nd, nr, rc = MRT_ERR;
+    mrt_val *y = NULL;
+    MRT_ARGS(2, -1, 1);
+    a = in[0];
+    for (k = 0; k < MRT_MAXND; k++) {
+        map[k] = NULL;
+    }
+    if (nin == 2) {
+        mrt_int len;
+        int vd;
+        if (a->nd > 2 || (a->dim[0] != 1 && a->dim[1] != 1)) {
+            return mrt_error(c, "MATLAB:repelem:invalidInputsVector",
+                             "The first input must be a vector when using two input arguments.");
+        }
+        vd = (a->dim[0] != 1) ? 0 : 1;   /* column vector: along rows; row or scalar: along columns */
+        map[vd] = repelem_map(c, in[1], a->n, &len);
+        if (!map[vd]) {
+            return MRT_ERR;
+        }
+        nd = 2;
+        d[0] = vd == 0 ? len : 1;
+        d[1] = vd == 1 ? len : 1;
+        ad[0] = a->dim[0];
+        ad[1] = a->dim[1];
+    } else {
+        nr = nin - 1;
+        if (nr > MRT_MAXND) {
+            return mrt_error(c, "mrt:maxdims", "Arrays with more than %d dimensions are not supported.", MRT_MAXND);
+        }
+        nd = a->nd > nr ? a->nd : nr;
+        mrt__dims(a, nd, ad);
+        for (k = 0; k < nd; k++) {
+            if (k < nr) {
+                map[k] = repelem_map(c, in[k + 1], ad[k], &d[k]);
+                if (!map[k]) {
+                    goto done;
+                }
+            } else {
+                d[k] = ad[k];
+            }
+        }
+    }
+    y = mrt__new_as(c, a, a->cplx, nd, d);
+    if (!y) {
+        goto done;
+    }
+    for (k = 0; k < nd; k++) {
+        i[k] = 0;
+    }
+    for (t = 0; t < y->n; t++) {
+        mrt_int q = 0, st = 1;
+        for (k = 0; k < nd; k++) {
+            q += (map[k] ? map[k][i[k]] : i[k]) * st;
+            st *= ad[k];
+        }
+        mrt__elcpy(y, t, a, q, 1);
+        for (k = 0; k < nd; k++) {
+            if (++i[k] < d[k]) {
+                break;
+            }
+            i[k] = 0;
+        }
+    }
+    rc = 0;
+done:
+    for (k = 0; k < MRT_MAXND; k++) {
+        free(map[k]);
+    }
+    if (rc) {
+        mrt_free(y);
+        return MRT_ERR;
+    }
+    return mrt__ret(out, y);
+}
+
+/* ---- bsxfun: both inputs expanded to the common size, then one call ---------- */
+static mrt_val *expand_to(mrt_ctx *c, const mrt_val *a, int nd, const mrt_int *d)
+{
+    mrt_int ad[MRT_MAXND], i[MRT_MAXND], t;
+    int k;
+    mrt_val *y;
+    mrt__dims(a, nd, ad);
+    y = mrt__new_as(c, a, a->cplx, nd, d);
+    if (!y) {
+        return NULL;
+    }
+    for (k = 0; k < nd; k++) {
+        i[k] = 0;
+    }
+    for (t = 0; t < y->n; t++) {
+        mrt_int q = 0, st = 1;
+        for (k = 0; k < nd; k++) {
+            q += (ad[k] == 1 ? 0 : i[k]) * st;
+            st *= ad[k];
+        }
+        mrt__elcpy(y, t, a, q, 1);
+        for (k = 0; k < nd; k++) {
+            if (++i[k] < d[k]) {
+                break;
+            }
+            i[k] = 0;
+        }
+    }
+    return y;
+}
+
+int mrt_bi_bsxfun(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    mrt_int ad[MRT_MAXND], bd[MRT_MAXND], d[MRT_MAXND];
+    mrt_val *x[2] = {NULL, NULL};
+    int k, nd, rc;
+    MRT_ARGS(3, 3, 1);
+    if (in[0]->cls != MRT_FUNC) {
+        return mrt_error(c, "MATLAB:bsxfun:invalidFunctionHandle", "First argument must be a function handle.");
+    }
+    nd = in[1]->nd > in[2]->nd ? in[1]->nd : in[2]->nd;
+    mrt__dims(in[1], nd, ad);
+    mrt__dims(in[2], nd, bd);
+    for (k = 0; k < nd; k++) {
+        if (ad[k] != bd[k] && ad[k] != 1 && bd[k] != 1) {
+            return mrt_error(c, "MATLAB:bsxfun:arrayDimensionsMustMatch",
+                             "Non-singleton dimensions of the two input arrays must match each other.");
+        }
+        d[k] = ad[k] == 1 ? bd[k] : ad[k];
+    }
+    x[0] = expand_to(c, in[1], nd, d);
+    x[1] = x[0] ? expand_to(c, in[2], nd, d) : NULL;
+    rc = x[1] ? mrt_feval(c, in[0], 1, out, 2, x) : MRT_ERR;
+    mrt_free(x[0]);
+    mrt_free(x[1]);
+    return rc;
+}

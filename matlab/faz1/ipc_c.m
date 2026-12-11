@@ -398,6 +398,14 @@ end
 function [L, G] = st_expr(s, G)
 e = s.a{1};
 disp_ = strcmp(s.s, 'p');
+[root, lev] = flatten(e);
+if strcmp(root.k, 'id') && strcmp(root.s, 'coder') && ~isvar('coder', G) && ...
+        ~isempty(lev) && strcmp(lev{1}.k, 'field')
+    % coder.varsize, coder.inline, ...: code-generation directives, no
+    % effect on the computed values
+    L = {};
+    return;
+end
 if strcmp(e.k, 'id') && isvar(e.s, G)
     % x  (display only)
     [L, r, G] = ex(e, G);
