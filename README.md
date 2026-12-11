@@ -10,7 +10,7 @@ Hedef ortam: Windows 7+, MATLAB R2019b+, Visual Studio 2017 (MSVC), Parallel Com
 |---|---|---|
 | Faz0 Nesne | Desteklenecek nesneler (`ss`, `tf`, `zpk`, `genss`, `tunableGain`, `AnalysisPoint`, `ultidyn`/`uss`) ve C çekirdeği | Tamam; N4'te MATLAB ile doğrulandı (2 tur) |
 | Faz0b | Toolbox fonksiyonlarının C çekirdeği ve MEX'leri | Tamam: listedeki 70 fonksiyon (zaman gecikmeleri dahil) yazıldı ve N4'te MATLAB ile doğrulandı (son koşular 0 FAIL); sayısal fonksiyonlar (`eig`, `svd`, `interp1`, ...) Faz1'in çalışma kütüphanesine kaldı ([plan](docs/faz0b_plan.md)) |
-| Faz1 | MATLAB → C dönüştürücü ve kabul testleri | Başladı: MATLAB ayrıştırıcısı ve kod envanteri aracı (`matlab/faz1`) yazıldı; sırada temel MATLAB fonksiyonlarının ölçümü ([liste](docs/faz1_temel_liste.md)), `ip_ref_run('temel')` koşunuzu bekliyor ([plan](docs/faz1_plan.md)) |
+| Faz1 | MATLAB → C dönüştürücü ve kabul testleri | Sürüyor: C çalışma kütüphanesi (mrt), dönüştürücü `ipc_c`, MEX derleyicisi `ipc_build` ve Control/Robust modelleri (C'de nesne olarak) yazıldı. `ipc_mex_test` ve `ipc_ctrl_test` koşularınızı bekliyor ([plan](docs/faz1_plan.md)) |
 | Faz2 | Interior-point çözücü çekirdeği ve fmincon doğrulaması | — |
 | Faz3 | Kalan seçenekler, performans, dokümantasyon | — |
 
@@ -40,6 +40,17 @@ ipc_mex_test
 ```
 
 Yüklenecek: `matlab/faz1/out/ipc_mex_rapor.txt`.
+
+## Faz1 — Control/Robust örnek amaç ve kısıt fonksiyonları (sizin makinenizde)
+
+Benim yazdığım örnek amaç/kısıt fonksiyonlarını (`tests/m/conv_ctrl/cc_*.m`: `tf`, `ss`, `zpk`, `feedback`, `stepinfo`, `margin`, `tunableGain`, `connect`, `getLoopTransfer`, `ultidyn`, `robstab`, `diskmargin`, `loopsens`, `lqr`, `c2d`, gecikmeler, …) C'ye çevirip MEX olarak derler ve MATLAB ile karşılaştırır. Model nesneleri MEX'e girdi olarak verilir ve çıktı olarak döner. İlk çalıştırmada Control katmanı C'ye çevrilip derlendiği için birkaç dakika sürebilir.
+
+```matlab
+addpath matlab/faz1
+ipc_ctrl_test
+```
+
+Yüklenecek: `matlab/faz1/out/ipc_ctrl_rapor.txt`.
 
 ## Faz1 — kod envanteri (sonra, isteğe bağlı)
 

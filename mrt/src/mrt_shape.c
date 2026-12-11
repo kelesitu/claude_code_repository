@@ -877,6 +877,12 @@ int mrt__isequal(const mrt_val *a, const mrt_val *b, int nan_equal)
         const mrt_fhandle *ha = (const mrt_fhandle *)a->data, *hb = (const mrt_fhandle *)b->data;
         return !ha->anon && !hb->anon && strcmp(ha->name, hb->name) == 0;
     }
+    if (a->cls == MRT_OBJECT) {
+        /* same class, data and properties */
+        const mrt_object *oa = (const mrt_object *)a->data, *ob = (const mrt_object *)b->data;
+        return strcmp(oa->cls, ob->cls) == 0 && mrt__isequal(oa->p, ob->p, nan_equal) &&
+               mrt__isequal(oa->meta, ob->meta, nan_equal);
+    }
     return 0;
 }
 

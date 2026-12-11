@@ -139,9 +139,25 @@ int      mrt__sprintf(mrt_ctx *c, const mrt_val *fmt, int na, mrt_val *const *ar
 mrt_char mrt__lower(mrt_char ch);
 mrt_char mrt__upper(mrt_char ch);
 
-/* builtins: declarations of every mrt_bi_<name> */
+/* builtins: declarations of every mrt_bi_<name> and mrt_bi_c_<name> */
 #define MRT_BUILTIN(name, cfn) int cfn(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in);
 #include "mrt_builtins.h"
 #undef MRT_BUILTIN
+#define MRT_CTRLFN(name) int mrt_bi_c_##name(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in);
+#include "mrt_ctrlfns.h"
+#undef MRT_CTRLFN
+
+/* model objects (mrt_obj.c) */
+int mrt__obj_isa(const mrt_val *x, const char *name);
+int mrt__has_object(int nin, mrt_val *const *in);
+int mrt__obj_method(mrt_ctx *c, const char *name, mrt_fn fn, int nout, mrt_val **out, int nin,
+                    mrt_val *const *in);
+int mrt__ctrl_fn(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in);
+int mrt__obj_get(mrt_ctx *c, const mrt_val *a, const char *prop, mrt_val **out);
+int mrt__obj_set(mrt_ctx *c, mrt_val **a, const char *prop, const mrt_val *b);
+int mrt__obj_index(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_val **out);
+int mrt__obj_end(mrt_ctx *c, const mrt_val *a, int k, int n, mrt_val **out);
+/* name of a builtin by its function (NULL: not a builtin) */
+const char *mrt__builtin_of(mrt_fn fn);
 
 #endif

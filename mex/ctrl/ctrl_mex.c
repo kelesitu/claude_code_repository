@@ -72,7 +72,9 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
-#include "mex.h"
+#ifndef CTRL_MX_SHIM            /* else: compiled into the mrt library by */
+#include "mex.h"                /* mrt_ctrlmex.c on its matrix API shim    */
+#endif
 #include "ctrl/ctrl_sys.h"
 #include "ctrl/ctrl_lft.h"
 #include "ctrl/ctrl_minreal.h"

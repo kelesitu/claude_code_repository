@@ -75,6 +75,9 @@ int mrt_g_anon(mrt_ctx *c, const char *text, mrt_fn fn, int ncap, mrt_val *const
    function handle */
 int mrt_g_paren(mrt_ctx *c, const mrt_val *a, int nout, mrt_val **out, int ns, mrt_val *const *s);
 
+/* call of builtin fn; with a model object argument the call goes to its
+   method (the Control layer, mrt_obj.c) */
+int mrt_g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in);
 /* call a function by name: converted functions of the module, then mrt;
  * MATLAB:UndefinedFunction when neither has it */
 int mrt_g_callname(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in);

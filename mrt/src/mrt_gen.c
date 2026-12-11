@@ -389,6 +389,9 @@ int mrt_g_one(mrt_ctx *c, mrt_val *cs, mrt_val **out)
 int mrt_g_end(mrt_ctx *c, const mrt_val *a, int k, int n, mrt_val **out)
 {
     double e;
+    if (a->cls == MRT_OBJECT) {
+        return mrt__obj_end(c, a, k, n, out);
+    }
     if (n <= 1) {
         e = (double)a->n;
     } else if (k < n - 1) {
@@ -732,6 +735,21 @@ static mrt_fn find_fn(mrt_ctx *c, const char *name)
         f = mrt_lookup(name);
     }
     return f;
+}
+
+int mrt_g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    int k;
+    for (k = 0; k < nin; k++) {
+        if (in[k]->cls == MRT_OBJECT) {
+            const char *name = mrt__builtin_of(fn);
+            if (name) {
+                return mrt__obj_method(c, name, fn, nout, out, nin, in);
+            }
+            break;
+        }
+    }
+    return fn(c, nout, out, nin, in);
 }
 
 int mrt_g_callname(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in)

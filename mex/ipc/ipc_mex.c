@@ -3,15 +3,24 @@
  *
  * Built by matlab/faz1/ipc_build.m once per converted main function:
  *
- *   mex -R2018a -DIPC_ENTRY=ipc_<name> [-DIPC_RNG] ipc_mex.c <generated>.c
- *       <mrt objects> -lmwlapack -lmwblas -output <name>_c
+ *   mex -R2018a -DIPC_ENTRY=ipc_<name> [-DIPC_RNG] [-DIPC_CTRL] ipc_mex.c
+ *       <generated>.o <mrt, ctrl and glue objects> -lmwlapack -lmwblas
+ *       -output <name>_c
  *
  * The MEX file takes and returns the same MATLAB values as the original
  * function: double (real or complex), logical, char, cell and struct
- * arrays of any size, and function handles to named functions. Other
- * classes (single, integers, sparse, objects) give an error naming the
- * class. nargout is passed through, so nargout, varargout and "ans"
+ * arrays of any size, function handles to named functions and the
+ * Control models ss, tf, zpk, frd, genss, uss, tunableGain,
+ * AnalysisPoint, ultidyn and realp (also inside cells and structs). Other
+ * classes (single, integers, sparse, other objects) give an error naming
+ * the class. nargout is passed through, so nargout, varargout and "ans"
  * behave as in MATLAB.
+ *
+ * Models cross the boundary through matlab/faz1/ipc_obj.m (on the MATLAB
+ * path): ipc_obj('in', x) gives the ctrl data and properties of the mrt
+ * object, ipc_obj('out', S) builds the MATLAB model of an mrt object
+ * (matlab/ctrl: ctrl_pack / ctrl_unpack). With IPC_CTRL (the code uses
+ * the Control layer) the MATLAB release is passed to it (ctrl_release).
  *
  * MATLAB state:
  *   - errors of the converted code are MATLAB errors with the same
@@ -50,6 +59,75 @@ static int callml(int nlhs, mxArray **plhs, int nrhs, mxArray **prhs, const char
     if (ex) {
         mxDestroyArray(ex);
         return 1;
+    }
+    return 0;
+}
+
+/* MATLAB function call; on an error the context gets its identifier and
+   message (MRT_ERR) */
+static int callml_err(mrt_ctx *c, int nlhs, mxArray **plhs, int nrhs, mxArray **prhs, const char *fn)
+{
+    mxArray *ex = mexCallMATLABWithTrap(nlhs, plhs, nrhs, prhs, fn);
+    char id[128], msg[1024];
+    mxArray *f;
+    if (!ex) {
+        return 0;
+    }
+    id[0] = msg[0] = '\0';
+    f = mxGetProperty(ex, 0, "identifier");
+    if (f) {
+        mxGetString(f, id, sizeof id);
+        mxDestroyArray(f);
+    }
+    f = mxGetProperty(ex, 0, "message");
+    if (f) {
+        mxGetString(f, msg, sizeof msg);
+        mxDestroyArray(f);
+    }
+    mxDestroyArray(ex);
+    if (!strcmp(id, "MATLAB:UndefinedFunction") && strstr(msg, "ipc_obj")) {
+        return mrt_error(c, "ipc:mex:path",
+                         "Control models need matlab/faz1 (ipc_obj) on the MATLAB path.");
+    }
+    return mrt_error(c, id[0] ? id : "ipc:mex:call", "%s", msg[0] ? msg : "MATLAB call failed.");
+}
+
+/* ipc_obj(op, x): its result, or an error of the context with the
+   identifier and message of the MATLAB error (ipc_obj returns errors as
+   struct('ipc_error_', {{identifier, message}})) */
+static int call_ipc_obj(mrt_ctx *c, const char *op, mxArray *x, mxArray **r)
+{
+    mxArray *in[2];
+    const mxArray *e;
+    int rc;
+    *r = NULL;
+    in[0] = mxCreateString(op);
+    in[1] = x;
+    if (!in[0]) {
+        return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+    }
+    rc = callml_err(c, 1, r, 2, in, "ipc_obj");
+    mxDestroyArray(in[0]);
+    if (rc) {
+        return MRT_ERR;
+    }
+    if (!*r) {
+        return mrt_error(c, "ipc:mex:call", "ipc_obj returned nothing.");
+    }
+    if (mxIsStruct(*r) && (e = mxGetField(*r, 0, "ipc_error_")) != NULL && mxIsCell(e) &&
+        mxGetNumberOfElements(e) == 2) {
+        char id[128], msg[1024];
+        const mxArray *a = mxGetCell(e, 0), *b = mxGetCell(e, 1);
+        id[0] = msg[0] = '\0';
+        if (a && mxIsChar(a)) {
+            mxGetString(a, id, sizeof id);
+        }
+        if (b && mxIsChar(b)) {
+            mxGetString(b, msg, sizeof msg);
+        }
+        mxDestroyArray(*r);
+        *r = NULL;
+        return mrt_error(c, id[0] ? id : "ipc:mex:object", "%s", msg);
     }
     return 0;
 }
@@ -125,12 +203,77 @@ static int handle_from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out)
     return mrt_g_fhandle(c, name, NULL, out);
 }
 
+/* Control model classes (ipc_obj.m) */
+static int is_model(const char *cls)
+{
+    static const char *const names[] = { "ss", "tf", "zpk", "frd", "genss", "uss", "tunableGain",
+                                         "AnalysisPoint", "ultidyn", "realp", NULL };
+    int i;
+    for (i = 0; names[i]; i++) {
+        if (!strcmp(cls, names[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* model -> mrt object: ipc_obj('in', a) gives its class, ctrl data and
+   properties (models inside them are converted the same way) */
+static int obj_from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out)
+{
+    mxArray *S = NULL;
+    const mxArray *f;
+    mrt_val *p = NULL, *meta = NULL;
+    char cls[32];
+    int rc;
+    if (call_ipc_obj(c, "in", (mxArray *)a, &S)) {
+        return MRT_ERR;
+    }
+    f = mxIsStruct(S) ? mxGetField(S, 0, "mrt_object_") : NULL;
+    if (!f || mxGetString(f, cls, sizeof cls) != 0) {
+        mxDestroyArray(S);
+        return mrt_error(c, "ipc:mex:object", "Could not convert a '%s' argument.", mxGetClassName(a));
+    }
+    rc = from_mx(c, mxGetField(S, 0, "p"), &p);
+    if (!rc) {
+        rc = from_mx(c, mxGetField(S, 0, "meta"), &meta);
+    }
+    mxDestroyArray(S);
+    if (rc) {
+        mrt_free(p);
+        return MRT_ERR;
+    }
+    if (!strcmp(cls, "tunableGain") || !strcmp(cls, "AnalysisPoint") || !strcmp(cls, "ultidyn") ||
+        !strcmp(cls, "realp")) {
+        /* a lone block keeps its value as ss data (ctrl_mex getValue) */
+        mrt_val *args[2], *val = NULL;
+        args[0] = mrt_str(c, "getValue");
+        args[1] = p;
+        rc = !args[0] || mrt_call(c, "ctrl_mex", 1, &val, 2, args);
+        mrt_free(args[0]);
+        if (!rc) {
+            rc = mrt_field_set(c, &p, "value", val);
+        }
+        mrt_free(val);
+        if (rc) {
+            mrt_free(p);
+            mrt_free(meta);
+            return MRT_ERR;
+        }
+    }
+    *out = mrt_new_object(c, cls, p, meta);
+    return *out ? 0 : MRT_ERR;
+}
+
 static int from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out)
 {
     mrt_int d[MRT_MAXND];
     int nd;
     mrt_val *v;
     *out = NULL;
+    if (is_model(mxGetClassName(a))) {
+        return obj_from_mx(c, a, out);
+    }
     if (mxIsSparse(a)) {
         return unsupported(c, a);
     }
@@ -351,6 +494,36 @@ static int to_mx(mrt_ctx *c, const mrt_val *v, mxArray **out)
         a = r;
         break;
     }
+    case MRT_OBJECT: {
+        /* mrt object -> model: ipc_obj('out', S) with S.mrt_object_ (class),
+           S.p and S.meta (models inside them already converted) */
+        const mrt_object *o = (const mrt_object *)v->data;
+        static const char *fields[3] = { "mrt_object_", "p", "meta" };
+        mxArray *S, *e, *r = NULL;
+        int rc;
+        S = mxCreateStructMatrix(1, 1, 3, fields);
+        if (!S) {
+            break;
+        }
+        mxSetFieldByNumber(S, 0, 0, mxCreateString(o->cls));
+        if (to_mx(c, o->p, &e)) {
+            mxDestroyArray(S);
+            return MRT_ERR;
+        }
+        mxSetFieldByNumber(S, 0, 1, e);
+        if (to_mx(c, o->meta, &e)) {
+            mxDestroyArray(S);
+            return MRT_ERR;
+        }
+        mxSetFieldByNumber(S, 0, 2, e);
+        rc = call_ipc_obj(c, "out", S, &r);
+        mxDestroyArray(S);
+        if (rc) {
+            return MRT_ERR;
+        }
+        a = r;
+        break;
+    }
     default:
         return mrt_error(c, "ipc:mex:class", "Unknown value class.");
     }
@@ -448,6 +621,30 @@ static int rng_to_matlab(mrt_ctx *c)
 }
 #endif
 
+#ifdef IPC_CTRL
+/* the MATLAB release (version('-release'), '2019b' -> 2019.5) for the
+   Control layer, whose definitions follow it (ctrl_release) */
+static void set_release(mrt_ctx *c)
+{
+    mxArray *in[1], *r = NULL;
+    char buf[16];
+    int year = 0;
+    char half = 'a';
+    in[0] = mxCreateString("-release");
+    if (!in[0]) {
+        return;
+    }
+    if (!callml(1, &r, 1, in, "version") && r && mxGetString(r, buf, sizeof buf) == 0 &&
+        sscanf(buf, "%d%c", &year, &half) >= 1 && year >= 2000) {
+        c->release = year + (half == 'b' ? 0.5 : 0.0);
+    }
+    if (r) {
+        mxDestroyArray(r);
+    }
+    mxDestroyArray(in[0]);
+}
+#endif
+
 /* ---- gateway ---------------------------------------------------------------- */
 typedef struct {
     mrt_ctx *c;
@@ -499,6 +696,9 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     k.c->warn_display = 1;
     k.c->warn_cb = cb_warning;
     k.c->out_cb = cb_output;
+#ifdef IPC_CTRL
+    set_release(k.c);
+#endif
     k.nin = nrhs;
     nslot = nlhs > 1 ? nlhs : 1;
     k.in = (mrt_val **)calloc((size_t)(nrhs > 0 ? nrhs : 1), sizeof(mrt_val *));

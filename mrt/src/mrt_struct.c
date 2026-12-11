@@ -887,6 +887,8 @@ int mrt_bi_isa(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
         r = x->cls == MRT_DOUBLE;
     } else if (strcmp(name, "integer") == 0) {
         r = 0;
+    } else if (x->cls == MRT_OBJECT) {
+        r = mrt__obj_isa(x, name);
     } else {
         r = strcmp(name, mrt_class_name(x)) == 0;
     }

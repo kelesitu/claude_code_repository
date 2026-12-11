@@ -15,8 +15,22 @@ static const mrt_entry TABLE[] = {
 #define MRT_BUILTIN(name, cfn) { #name, cfn },
 #include "mrt_builtins.h"
 #undef MRT_BUILTIN
+#define MRT_CTRLFN(name) { #name, mrt_bi_c_##name },
+#include "mrt_ctrlfns.h"
+#undef MRT_CTRLFN
     { NULL, NULL }
 };
+
+const char *mrt__builtin_of(mrt_fn fn)
+{
+    int k;
+    for (k = 0; TABLE[k].name; k++) {
+        if (TABLE[k].fn == fn) {
+            return TABLE[k].name;
+        }
+    }
+    return NULL;
+}
 
 mrt_fn mrt_lookup(const char *name)
 {
@@ -45,7 +59,7 @@ int mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt
     if (!f) {
         return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function or variable '%s'.", name);
     }
-    if (f(c, nout, out, nin, in)) {
+    if (mrt__has_object(nin, in) ? mrt__obj_method(c, name, f, nout, out, nin, in) : f(c, nout, out, nin, in)) {
         for (k = 0; k < nout; k++) {
             mrt_free(out[k]);
             out[k] = NULL;
@@ -80,7 +94,10 @@ int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mr
     for (k = 0; k < nout; k++) {
         out[k] = NULL;
     }
-    if (!h->anon || h->ncap == 0) {
+    if (!h->anon && mrt__has_object(nin, in) && mrt__builtin_of(h->fn)) {
+        /* a builtin called with a model object: its method */
+        rc = mrt__obj_method(c, mrt__builtin_of(h->fn), h->fn, nout, out, nin, in);
+    } else if (!h->anon || h->ncap == 0) {
         rc = h->fn(c, nout, out, nin, in);
     } else {
         args = (mrt_val **)malloc((size_t)(h->ncap + nin) * sizeof(mrt_val *));

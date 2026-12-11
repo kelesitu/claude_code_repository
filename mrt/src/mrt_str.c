@@ -289,6 +289,116 @@ int mrt_bi_isletter(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
     return char_test(c, nout, out, nin, in, is_alpha);
 }
 
+/* isstrprop categories (ASCII exact; letters and white space as isletter
+   and isspace) */
+static int sp_digit(mrt_char ch) { return ch >= '0' && ch <= '9'; }
+static int sp_alnum(mrt_char ch) { return is_alpha(ch) || sp_digit(ch); }
+static int sp_cntrl(mrt_char ch) { return ch < 32 || (ch >= 127 && ch < 160); }
+static int sp_graph(mrt_char ch) { return !sp_cntrl(ch) && !ws_any(ch); }
+static int sp_print(mrt_char ch) { return sp_graph(ch) || ch == ' '; }
+static int sp_punct(mrt_char ch) { return ch < 128 ? sp_graph(ch) && !sp_alnum(ch) : 0; }
+static int sp_upper(mrt_char ch) { return is_alpha(ch) && mrt__lower(ch) != ch; }
+static int sp_lower(mrt_char ch) { return is_alpha(ch) && mrt__upper(ch) != ch; }
+static int sp_xdigit(mrt_char ch)
+{
+    return sp_digit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+}
+
+static int strprop_one(mrt_ctx *c, const mrt_val *x, int (*t)(mrt_char), mrt_val **y)
+{
+    mrt_int k;
+    if (x->cls != MRT_CHAR && x->cls != MRT_DOUBLE && x->cls != MRT_LOGICAL) {
+        return mrt_error(c, "MATLAB:isstrprop:InvalidInputType",
+                         "Input must be a character vector, cell array of character vectors, or numeric array.");
+    }
+    *y = mrt__like(c, x, MRT_LOGICAL, 0);
+    if (!*y) {
+        return MRT_ERR;
+    }
+    for (k = 0; k < x->n; k++) {
+        double v;
+        if (x->cls == MRT_CHAR) {
+            mrt_lg(*y)[k] = (mrt_bool)(t(mrt_ch(x)[k]) != 0);
+            continue;
+        }
+        v = x->cls == MRT_DOUBLE ? mrt_re(x)[k] : (double)mrt_lg(x)[k];
+        mrt_lg(*y)[k] = (mrt_bool)(v >= 0 && v <= 65535 && v == floor(v) && t((mrt_char)v) != 0);
+    }
+    return 0;
+}
+
+int mrt_bi_isstrprop(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    static const struct { const char *name; int (*t)(mrt_char); } cat[] = {
+        { "alpha", is_alpha }, { "alphanum", sp_alnum }, { "cntrl", sp_cntrl },
+        { "digit", sp_digit }, { "graphic", sp_graph }, { "lower", sp_lower },
+        { "print", sp_print }, { "punct", sp_punct }, { "wspace", ws_any },
+        { "upper", sp_upper }, { "xdigit", sp_xdigit } };
+    char name[16];
+    int (*t)(mrt_char) = NULL;
+    int force = 0;
+    size_t i;
+    mrt_val *y;
+    MRT_ARGS(2, 4, 1);
+    if (in[1]->cls != MRT_CHAR || mrt_get_string(c, in[1], name, sizeof name)) {
+        mrt_clear_error(c);
+        name[0] = 0;
+    }
+    for (i = 0; i < sizeof cat / sizeof cat[0]; i++) {
+        if (strcmp(name, cat[i].name) == 0) {
+            t = cat[i].t;
+        }
+    }
+    if (!t) {
+        return mrt_error(c, "MATLAB:isstrprop:InvalidCategory",
+                         "Unrecognized character category. Valid categories are 'alpha', 'alphanum', "
+                         "'cntrl', 'digit', 'graphic', 'lower', 'print', 'punct', 'wspace', 'upper', and 'xdigit'.");
+    }
+    if (nin == 4) {
+        double f;
+        if (!mrt_is_string(in[2], "ForceCellOutput")) {
+            return mrt_error(c, "MATLAB:isstrprop:InvalidOption", "Unrecognized option.");
+        }
+        if (mrt_get_double(c, in[3], &f)) {
+            return MRT_ERR;
+        }
+        force = f != 0;
+    } else if (nin == 3) {
+        return mrt_error(c, "MATLAB:isstrprop:InvalidOption", "Unrecognized option.");
+    }
+    if (in[0]->cls == MRT_CELL) {
+        mrt_int k;
+        y = mrt__like(c, in[0], MRT_CELL, 0);
+        if (!y) {
+            return MRT_ERR;
+        }
+        for (k = 0; k < in[0]->n; k++) {
+            mrt_val *e;
+            if (strprop_one(c, mrt_cells(in[0])[k], t, &e)) {
+                mrt_free(y);
+                return MRT_ERR;
+            }
+            mrt_free(mrt_cells(y)[k]);
+            mrt_cells(y)[k] = e;
+        }
+        return mrt__ret(out, y);
+    }
+    if (strprop_one(c, in[0], t, &y)) {
+        return MRT_ERR;
+    }
+    if (force) {
+        mrt_val *w = mrt_new2(c, MRT_CELL, 0, 1, 1);
+        if (!w) {
+            mrt_free(y);
+            return MRT_ERR;
+        }
+        mrt_free(mrt_cells(w)[0]);
+        mrt_cells(w)[0] = y;
+        y = w;
+    }
+    return mrt__ret(out, y);
+}
+
 static int case_char(mrt_ctx *c, const mrt_val *x, mrt_val **y, const void *arg)
 {
     int up = *(const int *)arg;

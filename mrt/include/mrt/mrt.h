@@ -42,7 +42,8 @@ typedef enum {
     MRT_CHAR = 2,
     MRT_CELL = 3,
     MRT_STRUCT = 4,
-    MRT_FUNC = 5
+    MRT_FUNC = 5,
+    MRT_OBJECT = 6     /* a model of the Control layer (ss, tf, zpk, genss, ...) */
 } mrt_cls;
 
 typedef struct mrt_val mrt_val;
@@ -61,6 +62,16 @@ typedef struct {
     int anon;
 } mrt_fhandle;
 
+/* object payload (MRT_OBJECT, a 1-by-1 value): class name, the ctrl data
+   of the model (the form ctrl_pack gives, matlab/ctrl/mrt) and a scalar
+   struct with its other properties (names, ...). Operations on objects
+   are those of the Control layer (mrt_obj.c). */
+typedef struct {
+    char cls[32];
+    mrt_val *p;
+    mrt_val *meta;
+} mrt_object;
+
 struct mrt_val {
     long refs;         /* reference count; < 0 immortal */
     mrt_cls cls;
@@ -71,7 +82,7 @@ struct mrt_val {
     void *data;        /* double[n] / double[2n] / mrt_bool[n] / mrt_char[n] /
                           mrt_val*[n] (cell) / mrt_val*[n*nf] (struct,
                           element-major: element i field j at i*nf + j) /
-                          mrt_fhandle (func) */
+                          mrt_fhandle (func) / mrt_object (object) */
     int nf;            /* struct: number of fields */
     char **fn;         /* struct: field names (owned) */
 };
@@ -103,6 +114,11 @@ struct mrt_ctx {
     int warn_all_off;
     int nwarn_off;
     char warn_off[32][96];
+    /* MATLAB release whose definitions the Control layer follows
+       (ctrl_release: year + 0 or 0.5; 0 = R2019b) and the depth of
+       Control calls in progress */
+    double release;
+    int ctrl_depth;
 };
 
 /* ---- context ----------------------------------------------------------- */
@@ -123,6 +139,8 @@ mrt_val *mrt_bool_scalar(mrt_ctx *c, int b);
 mrt_val *mrt_str(mrt_ctx *c, const char *s);          /* 1-by-n char (or 0x0 for "") */
 mrt_val *mrt_new_struct(mrt_ctx *c, int nd, const mrt_int *dim, int nf, const char *const *names);
 mrt_val *mrt_new_func(mrt_ctx *c, const char *name);  /* handle to a builtin */
+/* object of class cls with data p and properties meta (references taken) */
+mrt_val *mrt_new_object(mrt_ctx *c, const char *cls, mrt_val *p, mrt_val *meta);
 /* the shared [] (0x0 double, immortal). New cells and struct fields hold
    it, so cell and struct elements are never NULL. */
 mrt_val *mrt_empty(void);

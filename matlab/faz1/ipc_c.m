@@ -10,7 +10,8 @@ function R = ipc_c(files, varargin)
 %   Options:
 %     'Out'       path of the .c file to write ('' = do not write)
 %     'Builtins'  path of mrt_builtins.h (default: next to this file,
-%                 ../../mrt/src/mrt_builtins.h)
+%                 ../../mrt/src/mrt_builtins.h); the Control functions
+%                 of mrt_ctrlfns.h in the same folder are builtins too
 %     'Prefix'    prefix of the exported entry points (default 'ipc_')
 %
 %   R.c        the C text
@@ -25,7 +26,7 @@ function R = ipc_c(files, varargin)
 %     int ipc_<name>(mrt_ctx *c, int nout, mrt_val **out, int nin,
 %                    mrt_val *const *in)
 %   and installs the lookup of converted functions in the context (feval
-%   and str2func find them by name).
+%   and str2func find them by name) while it runs.
 %
 %   Not supported (an error names the line): scripts, nested functions,
 %   global and persistent variables, string ("...") literals, integer
@@ -106,9 +107,12 @@ end
 T = [T, {'    return NULL;', '}', ''}];
 E = {};
 for k = 1:numel(mains)
+    % the lookup of the caller (another converted module) is restored on return
     E = [E, {sprintf('int %s%s(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)', ...
-        opts.Prefix, mains(k).name), '{', '    c->ufind = ipc_find;', ...
-        sprintf('    return %s(c, nout, out, nin, in);', mains(k).cname), '}', ''}]; %#ok<AGROW>
+        opts.Prefix, mains(k).name), '{', '    mrt_fn (*sv)(const char *) = c->ufind;', ...
+        '    int rc;', '    c->ufind = ipc_find;', ...
+        sprintf('    rc = %s(c, nout, out, nin, in);', mains(k).cname), '    c->ufind = sv;', ...
+        '    return rc;', '}', ''}]; %#ok<AGROW>
 end
 A = {};
 for k = 1:X.nanon
@@ -137,10 +141,21 @@ end
 % builtins
 % ========================================================================
 function B = read_builtins(path)
+% mrt_builtins.h, and the Control functions of mrt_ctrlfns.h next to it
+% (builtin mrt_bi_c_<name>: the Control layer, models as mrt objects)
 txt = fileread(path);
 tok = regexp(txt, 'MRT_BUILTIN\((\w+),\s*(\w+)\)', 'tokens');
-B = struct('names', {cellfun(@(t) t{1}, tok, 'UniformOutput', false)}, ...
-    'cfun', {cellfun(@(t) t{2}, tok, 'UniformOutput', false)});
+names = cellfun(@(t) t{1}, tok, 'UniformOutput', false);
+cfun = cellfun(@(t) t{2}, tok, 'UniformOutput', false);
+cpath = fullfile(fileparts(path), 'mrt_ctrlfns.h');
+if exist(cpath, 'file') == 2
+    tok = regexp(fileread(cpath), 'MRT_CTRLFN\((\w+)\)', 'tokens');
+    cn = cellfun(@(t) t{1}, tok, 'UniformOutput', false);
+    keep = ~ismember(cn, names);
+    names = [names, cn(keep)];
+    cfun = [cfun, strcat('mrt_bi_c_', cn(keep))];
+end
+B = struct('names', {names}, 'cfun', {cfun});
 end
 
 % ========================================================================
@@ -1013,6 +1028,17 @@ end
 cf = G.X.B.cfun{k};
 end
 
+function s = cpre(cf)
+% start of a call to C function cf, up to the nout argument: builtins go
+% through mrt_g_bi, which sends a call with a model object argument to
+% its method (the Control layer)
+if strncmp(cf, 'mrt_bi_', 7)
+    s = ['mrt_g_bi(c, ' cf ', '];
+else
+    s = [cf '(c, '];
+end
+end
+
 function [L, G] = emit_call(cf, nout, outs, refs, G)
 % call C function cf with argument refs (borrowed), outputs into outs
 % (temporary slots; for nout 0 one slot receives an optional value)
@@ -1028,9 +1054,9 @@ for i = 1:n
 end
 L{end + 1} = sprintf('    memset(O_, 0, sizeof O_);');
 if n > 0
-    L{end + 1} = sprintf('    if (%s(c, %d, O_, %d, A_)) {', cf, nout, n);
+    L{end + 1} = sprintf('    if (%s%d, O_, %d, A_)) {', cpre(cf), nout, n);
 else
-    L{end + 1} = sprintf('    if (%s(c, %d, O_, 0, NULL)) {', cf, nout);
+    L{end + 1} = sprintf('    if (%s%d, O_, 0, NULL)) {', cpre(cf), nout);
 end
 L{end + 1} = ['        ' gofail(G)];
 L{end + 1} = '    }';
@@ -1093,7 +1119,7 @@ for i = 1:numel(els)
     L = [L, Li]; %#ok<AGROW>
 end
 [t, G] = newtemp(G);
-L{end + 1} = sprintf('if (mrt_bi_%s(c, 1, &%s, %s.n, %s.v)) {', fn, t, lst, lst);
+L{end + 1} = sprintf('if (%s1, &%s, %s.n, %s.v)) {', cpre(['mrt_bi_' fn]), t, lst, lst);
 L{end + 1} = ['    ' gofail(G)];
 L{end + 1} = '}';
 r = t;
@@ -1806,7 +1832,7 @@ if dyn
             argn = '0';
         end
     end
-    L = [L, dyn_call(sprintf('%s(c, %s, %s.v, %s, %s)', cf, ndyn, G.dynout, argn, argv), ndyn, G)];
+    L = [L, dyn_call(sprintf('%s%s, %s.v, %s, %s)', cpre(cf), ndyn, G.dynout, argn, argv), ndyn, G)];
     L{end + 1} = '}';
     outs = {};
     return;
@@ -1825,7 +1851,7 @@ if nout == -1
         argv = 'NULL';
         argn = '0';
     end
-    L{end + 1} = sprintf('    if (%s(c, nout, out, %s, %s)) {', cf, argn, argv);
+    L{end + 1} = sprintf('    if (%snout, out, %s, %s)) {', cpre(cf), argn, argv);
     L{end + 1} = '        goto L_fail;';
     L{end + 1} = '    }';
     L{end + 1} = '}';
@@ -1844,7 +1870,7 @@ if isempty(refs) && ~isempty(argv)
     L{end + 1} = '{';
     L{end + 1} = sprintf('    mrt_val *O_[%d];', no);
     L{end + 1} = '    memset(O_, 0, sizeof O_);';
-    L{end + 1} = sprintf('    if (%s(c, %s, O_, %s, %s)) {', cf, nchar, argn, argv);
+    L{end + 1} = sprintf('    if (%s%s, O_, %s, %s)) {', cpre(cf), nchar, argn, argv);
     L{end + 1} = ['        ' gofail(G)];
     L{end + 1} = '    }';
     for i = 1:no

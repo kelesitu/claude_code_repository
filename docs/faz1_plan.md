@@ -20,8 +20,8 @@ Amaç: amaç ve kısıt fonksiyonlarınızı (MATLAB kodu) C'ye çevirip MEX ola
 | 1 | MATLAB ayrıştırıcısı (dönüştürücünün ön ucu) ve kod envanteri aracı `ip_envanter` | Yazıldı. Envanter, kodunuz hazır olduğunda son denetim olarak kullanılacak (isteğe bağlı) |
 | 2 | Temel fonksiyon ve dil kapsamı listesi ([faz1_temel_liste.md](faz1_temel_liste.md)) ve MATLAB ölçümü `ip_ref_run('temel')` | Referans alındı: `matlab/ref/out/ref_temel.mat` (5388 vaka) |
 | 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Rastgele sayılar dışında tamam. Linux'ta 5374 vaka MATLAB ile aynı, 11 bilinen fark (aşağıda), 3 vaka anonim fonksiyon içerdiği için dönüştürücüyü bekliyor |
-| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | `ipc_c` ve MEX derleyicisi `ipc_build` yazıldı. Octave'a karşı 103 vakanın 84'ü aynı; kalanlar MATLAB verisini bekliyor (`ip_ref_run('donustur')`, `ipc_mex_test`). Sırada Control nesneleri |
-| 5 | Örnek amaç ve kısıt fonksiyonları (benim yazdığım): MATLAB ile C'nin değerleri, sayısal türev tutarlılığı, süre, parfor | |
+| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | `ipc_c` ve MEX derleyicisi `ipc_build` yazıldı. Octave'a karşı 103 vakanın 84'ü aynı; kalanlar MATLAB verisini bekliyor (`ip_ref_run('donustur')`, `ipc_mex_test`). Control/Robust modelleri C'de nesne olarak çalışıyor (aşağıda) |
+| 5 | Örnek amaç ve kısıt fonksiyonları (benim yazdığım): MATLAB ile C'nin değerleri, sayısal türev tutarlılığı, süre, parfor | İlk takım yazıldı (`tests/m/conv_ctrl`, `ipc_ctrl_test`); MATLAB koşunuzu bekliyor |
 | 6 | Faz2: interior-point çözücü | |
 
 ## Adım 1: kod envanteri
@@ -186,14 +186,14 @@ R = ipc_build({'amac.m', 'kisit.m'});   % amac_c, kisit_c
 f = amac_c(x);                           % amac(x) ile aynı
 ```
 
-- **Değer türleri:** girdiler ve çıktılar MATLAB'daki türleriyle geçer: double (gerçel/karmaşık), logical, char, hücre ve yapı dizileri (her boyutta) ve adlı fonksiyon tutamaçları. Desteklenmeyen bir tür (single, tam sayı, seyrek, nesne) türün adıyla hata verir; sessizce dönüştürülmez.
+- **Değer türleri:** girdiler ve çıktılar MATLAB'daki türleriyle geçer: double (gerçel/karmaşık), logical, char, hücre ve yapı dizileri (her boyutta), adlı fonksiyon tutamaçları ve Control modelleri (`ss`, `tf`, `zpk`, `frd`, `genss`, `uss`, `tunableGain`, `AnalysisPoint`, `ultidyn`, `realp`; hücre ve yapıların içinde de). Desteklenmeyen bir tür (single, tam sayı, seyrek, başka nesneler, model dizileri) türün adıyla hata verir; sessizce dönüştürülmez. Model kullanan MEX dosyaları için `matlab/faz1` yolda olmalı (`ipc_obj`).
 - **nargout:** olduğu gibi geçer; `varargout` ve `ans` MATLAB'daki gibi davranır.
 - **Hatalar, uyarılar ve çıktı:**
   - hatalar aynı kimlik ve iletiyle MATLAB hatası olur;
   - uyarılar MATLAB'ın uyarı durumuna ve `lastwarn`'a gider;
   - `fprintf`/`disp` komut penceresine yazar.
 - **Rastgele sayılar:** kod rastgele sayı kullanıyorsa MEX dosyası MATLAB'ın genel akışını (`rng`) çağrıdan önce okur, sonra geri yazar. Böylece `rand`/`randn`/… MATLAB'ın kendi dizisini sürdürür. Octave'da MATLAB biçimli bir `rng` ile denendi: değerler MATLAB'ın twister dizisiyle aynı ve çağrılar arasında süreklilik var.
-- **Derleme:** mrt kütüphanesi bir kez `build_mex/mrt_<mexext>` altına derlenir; yalnız kaynağı değişirse yeniden derlenir.
+- **Derleme:** mrt kütüphanesi, ctrl kütüphanesi (`ctrl/src`) ve C'ye çevrilmiş Control katmanı bir kez `build_mex/<ad>_<mexext>` altına derlenir; yalnız kaynakları değişirse yeniden derlenir. `'Ctrl', false` ile Control katmanı olmadan derlenir (modeller `ctrl:noglue` hatası verir).
 - **İş parçacığı güvenliği:** genel durum yok; her çağrı kendi bağlamını kurar.
 
 `ipc_mex_test` deneme fonksiyonlarını bu yolla derler ve her vakayı MATLAB'da ve MEX üzerinden çalıştırıp karşılaştırır: çıktıların türü, boyutu ve bitleri, hata kimlikleri ve iletileri, uyarılar. Süreleri de ölçer. Rapor `matlab/faz1/out/ipc_mex_rapor.txt` dosyasına yazılır. Octave'da (mkoctfile) aynı geçitle 103 vakadan farkların hepsi yukarıdaki Octave farkları ve hata kimlikleriydi. Listenin tamamı Octave'ın yorumlayıcısında 230 ms, MEX ile 9 ms sürdü.
@@ -210,3 +210,14 @@ Octave'a karşı 103 vakanın 84'ü aynı. Kalan 19 vaka Octave'ın MATLAB'dan a
 - `error` biçimlemesi (tek argüman, kimlik + ileti, kimlik benzeri tek argüman);
 - devre dışı uyarıda `lastwarn`;
 - dil hatalarının kimlikleri.
+
+## Control/Robust modelleri C'de
+
+Dönüştürülmüş kodda `tf`, `ss`, `zpk`, `frd`, `genss`, `uss` ve Control Design blokları (`tunableGain`, `AnalysisPoint`, `ultidyn`, `realp`) birer mrt nesnesidir: sınıf adı, ctrl verisi (ctrl_mex'in verisi) ve öteki özellikler (adlar, birimler, gruplar, `Notes`, `UserData`, `Name`, blok listesi).
+
+- **İşlemler:** modelli her çağrı (`G*K`, `feedback`, `[G 2*G]`, `G(1,2)`, `pole`, `size`, …) ve Control fonksiyonları `matlab/ctrl` katmanının C'ye çevrilmiş haline gider ("Control glue", `ipc_ctrlglue`). Bu katman Faz0/Faz0b'de N4 ile MATLAB'a karşı doğrulanan `ctrl_call` yolunun aynısıdır; C'de `ctrl_mex` doğrudan çağrılır.
+- **Özellikler:** `G.InputName`, `G.A`, `T.Blocks.K.Gain.Value = 5` (iç içe atama), `get`/`set`, kısaltılmış ve büyük/küçük harf duyarsız özellik adları MATLAB'daki gibi. Ad yayılımı MATLAB kurallarıyla (`ref_names.mat`): `mtimes`, `series`, `plus`, birleştirme, `inv`, indis, `lft`, `getLoopTransfer`/`getIOTransfer`, `loopsens`.
+- **Sürüm:** Control katmanı MATLAB sürümüne göre değişen tanımları (`ctrl_release`) MEX'in çalıştığı MATLAB'ın sürümünden alır.
+- **MEX sınırı:** `ipc_obj('in', x)` modeli `ctrl_pack` ile C nesnesinin verisine çevirir, `ipc_obj('out', S)` C nesnesinden `ctrl_unpack` ile MATLAB modelini kurar; varsayılan olmayan özellikler (adlar, gruplar, `Gain.Minimum`, `Location`, `Bound`, …) taşınır.
+- **Denetim (Linux):** `tests/py/ref_obj_check.py` Faz0/Faz0b referanslarını (`matlab/ref/out/ref_*.mat`) modeller C nesnesiyken yeniden oynatır: 4472 vaka aynı, 406 vaka bilinen yaklaşık farklar (adım ızgarası, `mussv` ölçekleri, hata kimlikleri; N4'te MATLAB'da denetlendi), 0 FAIL. Örnek amaç/kısıt fonksiyonları (`tests/m/conv_ctrl`) ve dönüştürülmüş Control kodu ASan altında bellek hatası ve sızıntı olmadan çalışıyor; MEX sınırı Octave'da sahte sınıflarla sınandı.
+- **MATLAB'da denetim:** `ipc_ctrl_test` örnek fonksiyonları MEX olarak derler, MATLAB ile karşılaştırır (sayılar göreli tolerans ile, modeller sınıf, boyut, adlar, gecikmeler, bloklar ve frekans yanıtıyla) ve her çağrının süresini ölçer. Rapor: `matlab/faz1/out/ipc_ctrl_rapor.txt`.

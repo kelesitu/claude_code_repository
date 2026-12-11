@@ -222,6 +222,9 @@ int mrt_index_paren(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt
     if (a->cls == MRT_FUNC) {
         return mrt_error(c, "mrt:funcIndex", "Function handles are called, not indexed.");
     }
+    if (a->cls == MRT_OBJECT) {
+        return mrt__obj_index(c, a, ns, s, out);
+    }
     if (subs_make(c, ns, s, sb)) {
         return MRT_ERR;
     }
@@ -715,6 +718,9 @@ int mrt_index_paren_asgn(mrt_ctx *c, mrt_val **a, int ns, mrt_val *const *s, con
     if (ns == 0) {
         return mrt_error(c, "mrt:noSubscripts", "Assignment with no subscripts.");
     }
+    if ((*a)->cls == MRT_OBJECT || b->cls == MRT_OBJECT) {
+        return mrt_error(c, "ctrl:unsupported", "Indexed assignment of models is not supported.");
+    }
     if (subs_make(c, ns, s, sb)) {
         return MRT_ERR;
     }
@@ -790,6 +796,20 @@ int mrt_field_list(mrt_ctx *c, const mrt_val *a, const char *name, mrt_val **lis
     mrt_int i;
     mrt_val *y;
     *list = NULL;
+    if (a->cls == MRT_OBJECT) {
+        mrt_val *v;
+        if (mrt__obj_get(c, a, name, &v)) {
+            return MRT_ERR;
+        }
+        y = mrt_new2(c, MRT_CELL, 0, 1, 1);
+        if (!y) {
+            mrt_free(v);
+            return MRT_ERR;
+        }
+        mrt_cells(y)[0] = v;
+        *list = y;
+        return 0;
+    }
     if (a->cls != MRT_STRUCT) {
         return mrt_error(c, "MATLAB:structRefFromNonStruct", "Dot indexing is not supported for variables of this type.");
     }
@@ -812,6 +832,9 @@ int mrt_field_set(mrt_ctx *c, mrt_val **a, const char *name, const mrt_val *b)
 {
     mrt_val *A = *a;
     int j;
+    if (A->cls == MRT_OBJECT) {
+        return mrt__obj_set(c, a, name, b);
+    }
     if (A->cls != MRT_STRUCT) {
         mrt_int one[2];
         if (A->cls != MRT_DOUBLE || A->n != 0) {
@@ -1012,6 +1035,9 @@ static int level_get_or_new(mrt_ctx *c, const mrt_val *a, const mrt_level *lv, m
             return MRT_ERR;
         }
         return one_value(c, l, out);
+    }
+    if (a->cls == MRT_OBJECT) {
+        return mrt__obj_get(c, a, lv->field, out);
     }
     if (a->cls == MRT_STRUCT && a->n == 1) {
         int j = field_index(a, lv->field);

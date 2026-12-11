@@ -181,6 +181,18 @@ mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
     if (cls == MRT_STRUCT) {
         return v;   /* mrt_new_struct allocates the field storage */
     }
+    if (cls == MRT_OBJECT) {
+        mrt_object *o = (mrt_object *)calloc(1, sizeof(mrt_object));
+        if (!o) {
+            free(v);
+            mrt_error(c, "MATLAB:nomem", "Out of memory.");
+            return NULL;
+        }
+        o->p = mrt_empty();
+        o->meta = mrt_empty();
+        v->data = o;
+        return v;
+    }
     es = elem_size(cls, v->cplx);
     bytes = (size_t)(n > 0 ? n : 1) * es;
     v->data = calloc(1, bytes);
@@ -306,6 +318,22 @@ mrt_val *mrt_new_func(mrt_ctx *c, const char *name)
     return v;
 }
 
+mrt_val *mrt_new_object(mrt_ctx *c, const char *cls, mrt_val *p, mrt_val *meta)
+{
+    mrt_val *v = mrt_new2(c, MRT_OBJECT, 0, 1, 1);
+    mrt_object *o;
+    if (!v) {
+        mrt_free(p);
+        mrt_free(meta);
+        return NULL;
+    }
+    o = (mrt_object *)v->data;
+    snprintf(o->cls, sizeof o->cls, "%s", cls);
+    o->p = p ? p : mrt_empty();
+    o->meta = meta ? meta : mrt_empty();
+    return v;
+}
+
 mrt_val *mrt_ref(mrt_val *v)
 {
     if (v && v->refs > 0) {
@@ -343,6 +371,10 @@ static void free_contents(mrt_val *v)
             }
             free(v->fn);
         }
+    } else if (v->cls == MRT_OBJECT && v->data) {
+        mrt_object *o = (mrt_object *)v->data;
+        mrt_free(o->p);
+        mrt_free(o->meta);
     } else if (v->cls == MRT_FUNC && v->data) {
         mrt_fhandle *h = (mrt_fhandle *)v->data;
         int j;
@@ -380,6 +412,10 @@ mrt_val *mrt_copy(mrt_ctx *c, const mrt_val *v)
             ((mrt_val **)w->data)[k] = mrt_ref(((mrt_val **)v->data)[k]);
         }
         return w;
+    }
+    if (v->cls == MRT_OBJECT) {
+        const mrt_object *o = (const mrt_object *)v->data;
+        return mrt_new_object(c, o->cls, mrt_ref(o->p), mrt_ref(o->meta));
     }
     if (v->cls == MRT_FUNC) {
         const mrt_fhandle *h = (const mrt_fhandle *)v->data;
@@ -490,6 +526,7 @@ const char *mrt_class_name(const mrt_val *v)
     case MRT_CELL: return "cell";
     case MRT_STRUCT: return "struct";
     case MRT_FUNC: return "function_handle";
+    case MRT_OBJECT: return ((const mrt_object *)v->data)->cls;
     }
     return "";
 }

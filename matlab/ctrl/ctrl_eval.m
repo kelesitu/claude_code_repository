@@ -32,6 +32,15 @@ if ~isempty(k)
     nout = str2double(op(k+1:end));
     op = op(1:k-1);
 end
+% tzero(A, B, C, D[, E]): the transmission zeros of that state-space model
+if strcmp(op, 'tzero') && any(numel(a) == [4 5]) && all(cellfun(@isnumeric, a))
+    E = [];
+    if numel(a) == 5
+        E = double(a{5});
+    end
+    a = {ctrl_unpack(ctrl_mex('ss', struct('cls', 'ss', 'A', double(a{1}), 'B', double(a{2}), ...
+        'C', double(a{3}), 'D', double(a{4}), 'E', E, 'Ts', 0)))};
+end
 % plain numeric operands (no model object): MATLAB's own double rules
 % (round 19, classes/*/double)
 if ~isempty(a) && all(cellfun(@(x) ~isobject(x), a)) && isnumeric(a{1})
@@ -1513,7 +1522,16 @@ switch op
         s = ctrl_mex('ss', p);
         if strcmp(op, 'ssdata')
             if ~isempty(s.E)
-                s = ctrl_mex('explicit', s);   % MATLAB: the explicit form
+                try
+                    s = ctrl_mex('explicit', s);   % MATLAB: the explicit form
+                catch err
+                    if ~strcmp(err.identifier, 'Control:ltiobject:ssExplicit')
+                        rethrow(err);
+                    end
+                    error('Control:ltiobject:ssdata1', ['Improper state-space models (models ' ...
+                        'with infinite gain at s,z=Inf) do not have an explicit representation. ' ...
+                        'Use the "dssdata" command to retrieve their descriptor representation.']);
+                end
             end
             Rs = s.A;
             info.out = {s.B, s.C, s.D, s.Ts};
@@ -2391,7 +2409,11 @@ if ~all(cellfun(@(x) isnumeric(x) || iscell(x), a))
     error('ctrl:unsupported', '%s: only numeric constructor arguments are supported', op);
 end
 cplx = @(x) (isnumeric(x) && ~isreal(x)) || (iscell(x) && any(cellfun(@(y) ~isreal(y), x(:))));
-if any(cellfun(cplx, a)) || ~isreal(E)
+ca = a;
+if strcmp(op, 'zpk') && numel(a) >= 3 && all(cellfun(@conj_pairs, a(1:2)))
+    ca = a(3:end);              % complex zeros / poles in conjugate pairs
+end
+if any(cellfun(cplx, ca)) || ~isreal(E)
     error('ctrl:unsupported', '%s: models with complex data are not supported', op);
 end
 if strcmp(op, 'ss')
@@ -2422,6 +2444,36 @@ if ~isempty(E)
 end
 if ~isempty(TsNV)
     s.Ts = TsNV;
+end
+end
+
+function tf = conj_pairs(x)
+% zeros or poles (a vector, or a cell of vectors) that come in complex
+% conjugate pairs: the zpk model is real
+if ~iscell(x)
+    x = {x};
+end
+tf = true;
+for i = 1:numel(x)
+    v = x{i};
+    if ~isnumeric(v)
+        tf = false;
+        return;
+    end
+    v = v(:);
+    c = find(imag(v) ~= 0);
+    used = false(size(v));
+    for j = c.'
+        if used(j)
+            continue;
+        end
+        k = find(~used & v == conj(v(j)) & (1:numel(v)).' ~= j, 1);
+        if isempty(k)
+            tf = false;
+            return;
+        end
+        used([j, k]) = true;
+    end
 end
 end
 
