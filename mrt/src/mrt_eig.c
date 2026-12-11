@@ -2005,6 +2005,9 @@ int mrt_bi_mpower(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
         }
         return put(c, out, 0, &X);
     }
+    if (a->nd > 2 || p->nd > 2) {
+        return mrt_error(c, "MATLAB:mpower:inputsMustBe2D", "Arguments must be 2-D. Use POWER (.^) for elementwise power.");
+    }
     return mrt_error(c, "MATLAB:mpower:notScalarAndSquareMatrix",
                      "Incorrect dimensions for raising a matrix to a power. Check that the matrix is square and the power is a scalar. To perform elementwise matrix powers, use '.^'.");
 }

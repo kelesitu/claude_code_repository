@@ -833,6 +833,16 @@ int mrt__lin_arg(mrt_ctx *c, const mrt_val *v, const char *fn, int conv, mrt_lm 
     }
     if (v->nd > 2) {
         char id[96];
+        /* MATLAB's own identifiers where they differ from the pattern */
+        if (strcmp(fn, "eig") == 0) {
+            return mrt_error(c, "MATLAB:eig:inputMustBe2DStandard", "Input array must be 2-dimensional.");
+        }
+        if (strcmp(fn, "expm") == 0) {
+            return mrt_error(c, "MATLAB:expectedSquare", "Expected input to be a square matrix.");
+        }
+        if (strcmp(fn, "trace") == 0) {
+            return mrt_error(c, "MATLAB:trace:square", "Matrix must be square.");
+        }
         sprintf(id, "MATLAB:%.40s:inputMustBe2D", fn);
         return mrt_error(c, id, "Input must be 2-D.");
     }
@@ -966,6 +976,24 @@ int mrt_bi_inv(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
         mrt__lm_free(&A);
         return MRT_ERR;
     }
+    {
+        /* MATLAB: NaN anywhere gives an all-NaN inverse (and the warning) */
+        mrt_int k, cnt = (mrt_int)A.m * A.n * (A.cx ? 2 : 1);
+        for (k = 0; k < cnt && A.a[k] == A.a[k]; k++) {
+        }
+        if (k < cnt) {
+            mrt_val *y = mrt_new2(c, MRT_DOUBLE, 0, A.m, A.n);
+            mrt__lm_free(&A);
+            if (!y) {
+                return MRT_ERR;
+            }
+            for (k = 0; k < y->n; k++) {
+                mrt_re(y)[k] = NAN;
+            }
+            mrt_warning(c, "MATLAB:singularMatrix", "Matrix is singular to working precision.");
+            return mrt__ret(out, y);
+        }
+    }
     rc = mrt__lm_inv(c, &A, &X);
     mrt__lm_free(&A);
     if (rc) {
@@ -1032,9 +1060,9 @@ int mrt_bi_trace(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
     if (mrt__lin_arg(c, in[0], "trace", 1, &A)) {
         return MRT_ERR;
     }
-    if (mrt__lin_square(c, &A)) {
+    if (A.m != A.n) {
         mrt__lm_free(&A);
-        return MRT_ERR;
+        return mrt_error(c, "MATLAB:trace:square", "Matrix must be square.");
     }
     for (i = 0; i < A.n; i++) {
         if (A.cx) {

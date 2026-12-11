@@ -486,7 +486,7 @@ int mrt_bi_diag(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
                          mrt_class_name(a));
     }
     if (a->nd > 2) {
-        return mrt_error(c, "MATLAB:diag:firstInputNotVectorOrMatrix", "First input must be 2-D.");
+        return mrt_error(c, "MATLAB:diag:firstInputMustBe2D", "First input must be 2-D.");
     }
     k = (mrt_int)kd;
     if (a->dim[0] == 0 && a->dim[1] == 0) {

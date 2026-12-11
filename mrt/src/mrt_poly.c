@@ -607,7 +607,7 @@ int mrt_bi_conv(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
         } else if (mrt_is_string(in[2], "valid")) {
             shape = 2;
         } else {
-            return mrt_error(c, "MATLAB:conv:unknownShapeParameter", "Shape parameter must be 'full', 'same', or 'valid'.");
+            return mrt_error(c, "MATLAB:conv2:unknownShapeParameter", "SHAPE must be 'full', 'same', or 'valid'.");
         }
     }
     if (!numeric_in(a) || !numeric_in(b)) {
@@ -622,14 +622,15 @@ int mrt_bi_conv(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
     }
     na = a->n;
     nb = b->n;
-    nr = (na > 0 && nb > 0) ? na + nb - 1 : 0;
+    /* MATLAB: an empty input gives zeros as long as the other one */
+    nr = (na > 0 && nb > 0) ? na + nb - 1 : (na > nb ? na : nb);
     r = (mrt_z *)xcalloc(c, (size_t)nr + 1, sizeof(mrt_z));
     if (!r) {
         free(az);
         free(bz);
         return MRT_ERR;
     }
-    if (nr > 0) {
+    if (na > 0 && nb > 0) {
         conv_full(az, acx, na, bz, bcx, nb, r);
     }
     len = nr;
@@ -643,7 +644,13 @@ int mrt_bi_conv(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
     if (off + len > nr) {
         len = nr - off > 0 ? nr - off : 0;
     }
-    row = mrt_rows(a) == 1 && mrt_rows(b) == 1;
+    /* 'full': shaped like the longer input (b on a tie); 'same'/'valid':
+       shaped like a */
+    if (shape == 0) {
+        row = na > nb ? mrt_rows(a) == 1 : mrt_rows(b) == 1;
+    } else {
+        row = mrt_rows(a) == 1 && a->n != 0 ? 1 : a->n == 0 ? mrt_rows(a) == 1 : 0;
+    }
     y = zvec(c, r + off, acx || bcx, len, row);
     free(az);
     free(bz);
@@ -722,7 +729,7 @@ int mrt_bi_deconv(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
         for (k = 0; k < ny; k++) {
             cv[k] = zsub(yz[k], cv[k], cx);
         }
-        Q = zvec(c, q, cx, nq, 1);
+        Q = zvec(c, q, cx, nq, mrt_rows(y) == 1);   /* q shaped like the numerator */
         Rm = zval(c, cv, cx, y->nd, y->dim);
     }
     if (!Q || !Rm) {

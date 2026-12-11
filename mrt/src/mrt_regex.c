@@ -69,6 +69,7 @@ typedef struct {
     int nloop;
     int icase, dotall, lineanch;
     int err;
+    int unopen; /* failed on an unclosed ( */
 } rx;
 
 static int rx_fail(rx *r, const char *id, const char *msg)
@@ -77,6 +78,9 @@ static int rx_fail(rx *r, const char *id, const char *msg)
         mrt_error(r->c, id, "%s", msg);
     }
     r->err = 1;
+    if (strncmp(msg, "Unmatched (", 11) == 0) {
+        r->unopen = 1;
+    }
     return -1;
 }
 
@@ -859,7 +863,15 @@ static int rx_compile(mrt_ctx *c, rx *r, const mrt_val *pat, int icase, int dota
         emit(r, I_MATCH);
     }
     if (r->err) {
+        int un = r->unopen;
         rx_free(r);
+        if (un) {
+            /* MATLAB: an unclosed ( matches nothing, without an error */
+            mrt_clear_error(c);
+            memset(r, 0, sizeof *r);
+            r->c = c;
+            r->unopen = 1;
+        }
         return MRT_ERR;
     }
     return 0;
@@ -1190,6 +1202,12 @@ typedef struct {
     int once, icase, emptymatch, dotall, lineanch, nth;
 } rxopt;
 
+/* MATLAB's error for a non-text STRING, EXPRESSION or REPLACE input */
+static int bad_input(mrt_ctx *c, const char *which)
+{
+    return mrt_error(c, "MATLAB:REGEXP:invalidInputs", "The \'%s\' input must be either a char row vector, a cell array of char row vectors, or a string array.", which);
+}
+
 static int parse_opts(mrt_ctx *c, int nin, mrt_val *const *in, int first, rxopt *o, int is_rep)
 {
     static const char *const keyn[K_NKEYS] = { "start", "end", "tokenExtents", "match", "tokens", "names", "split" };
@@ -1243,7 +1261,9 @@ static int parse_opts(mrt_ctx *c, int nin, mrt_val *const *in, int first, rxopt 
         } else if (mrt_is_string(v, "freespacing") || (is_rep && mrt_is_string(v, "preservecase"))) {
             return mrt_error(c, "mrt:notImplemented", "This regular expression option is not implemented yet.");
         } else {
-            return mrt_error(c, "MATLAB:regexp:InvalidOption", "Invalid option.");
+            char t[64];
+            mrt_get_string(c, v, t, sizeof t);
+            return mrt_error(c, "MATLAB:REGEXP:invalidOptions", "Invalid option for %s: %s.", is_rep ? "regexprep" : "regexp", t);
         }
     }
     return 0;
@@ -1318,8 +1338,9 @@ static void mlist_free(mlist *L)
 static mrt_val *sub_text(mrt_ctx *c, const mrt_val *t, mrt_int a, mrt_int b)
 {
     mrt_val *y;
-    if (a < 0 || b < a) {
-        a = b = 0;
+    if (a < 0 || b <= a) {
+        /* MATLAB gives '' (0x0) for every empty piece */
+        return mrt_new2(c, MRT_CHAR, 0, 0, 0);
     }
     y = mrt_new2(c, MRT_CHAR, 0, 1, b - a);
     if (y && b > a) {
@@ -1351,7 +1372,8 @@ static mrt_val *rx_output(mrt_ctx *c, const rx *r, const mrt_val *t, const rxopt
             return L->nm ? mrt_scalar(c, (double)(key == K_START ? L->st[0] + 1 : L->en[0]))
                          : mrt_new2(c, MRT_DOUBLE, 0, 0, 0);
         }
-        y = mrt_new2(c, MRT_DOUBLE, 0, 1, L->nm);
+        /* no match: [] (0x0) */
+        y = mrt_new2(c, MRT_DOUBLE, 0, L->nm ? 1 : 0, L->nm);
         for (i = 0; y && i < L->nm; i++) {
             mrt_re(y)[i] = (double)(key == K_START ? L->st[i] + 1 : L->en[i]);
         }
@@ -1360,7 +1382,7 @@ static mrt_val *rx_output(mrt_ctx *c, const rx *r, const mrt_val *t, const rxopt
         if (once) {
             return L->nm ? sub_text(c, t, L->st[0], L->en[0]) : mrt_new2(c, MRT_CHAR, 0, 0, 0);
         }
-        y = mrt_new2(c, MRT_CELL, 0, 1, L->nm);
+        y = mrt_new2(c, MRT_CELL, 0, L->nm ? 1 : 0, L->nm);
         for (i = 0; y && i < L->nm; i++) {
             if (set_cell(y, i, sub_text(c, t, L->st[i], L->en[i]))) {
                 mrt_free(y);
@@ -1374,13 +1396,14 @@ static mrt_val *rx_output(mrt_ctx *c, const rx *r, const mrt_val *t, const rxopt
         if (once && !L->nm) {
             return mrt_new2(c, key == K_TOKENS ? MRT_CELL : MRT_DOUBLE, 0, 0, 0);
         }
-        y = once ? NULL : mrt_new2(c, MRT_CELL, 0, 1, nm);
+        y = once ? NULL : mrt_new2(c, MRT_CELL, 0, nm ? 1 : 0, nm);
         if (!once && !y) {
             return NULL;
         }
         for (i = 0; i < nm; i++) {
-            int nt = ng ? ng : 1;
+            int nt = ng;
             mrt_val *e;
+            /* without groups each match has no tokens: {} (1x0), [] (0x0) */
             if (key == K_TOKENS) {
                 e = mrt_new2(c, MRT_CELL, 0, 1, nt);
                 for (k = 0; e && k < nt; k++) {
@@ -1391,7 +1414,7 @@ static mrt_val *rx_output(mrt_ctx *c, const rx *r, const mrt_val *t, const rxopt
                     }
                 }
             } else {
-                e = mrt_new2(c, MRT_DOUBLE, 0, nt, 2);
+                e = nt ? mrt_new2(c, MRT_DOUBLE, 0, nt, 2) : mrt_new2(c, MRT_DOUBLE, 0, 0, 0);
                 for (k = 0; e && k < nt; k++) {
                     mrt_int a = ng ? L->tok[i * w + 2 * k] : L->st[i], b = ng ? L->tok[i * w + 2 * k + 1] : L->en[i];
                     if (a < 0) {
@@ -1432,7 +1455,7 @@ static mrt_val *rx_output(mrt_ctx *c, const rx *r, const mrt_val *t, const rxopt
         cnt = nn == 0 ? 1 : once ? 1 : L->nm;
         dim[0] = 1;
         dim[1] = cnt;
-        if (nn && !once && L->nm == 0) {
+        if (L->nm == 0) {
             dim[0] = 0;
             dim[1] = 0;
             cnt = 0;
@@ -1499,8 +1522,7 @@ static int regexp_core(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *co
     S = in[0];
     E = in[1];
     if (!(S->cls == MRT_CHAR || S->cls == MRT_CELL) || !(E->cls == MRT_CHAR || E->cls == MRT_CELL)) {
-        return mrt_error(c, "MATLAB:regexp:InvalidInput",
-                         "All cells must be char row vectors or string scalars.");
+        return bad_input(c, (S->cls == MRT_CHAR || S->cls == MRT_CELL) ? "EXPRESSION" : "STRING");
     }
     no = nout > 0 ? nout : 1;
     /* output order: the keys given, then the rest in default order */
@@ -1540,13 +1562,15 @@ static int regexp_core(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *co
         rx r;
         mlist L;
         if (t->cls != MRT_CHAR || p->cls != MRT_CHAR) {
-            mrt_error(c, "MATLAB:regexp:InvalidInput", "All cells must be char row vectors or string scalars.");
+            bad_input(c, t->cls != MRT_CHAR ? "STRING" : "EXPRESSION");
             goto done;
         }
         if (rx_compile(c, &r, p, o.icase, o.dotall, o.lineanch)) {
-            goto done;
-        }
-        if (find_all(c, &r, t, &o, &L)) {
+            if (!r.unopen) {
+                goto done;
+            }
+            memset(&L, 0, sizeof L);
+        } else if (find_all(c, &r, t, &o, &L)) {
             rx_free(&r);
             goto done;
         }
@@ -1600,8 +1624,11 @@ static void expand_rep(const rx *r, const mrt_val *t, const mrt_val *rep, const 
             int g = -1;
             mrt_int k2 = k + 1;
             if (s[k2] >= '0' && s[k2] <= '9') {
-                g = s[k2] - '0';
-                k = k2;
+                /* a group the expression does not have stays as text */
+                if (s[k2] - '0' <= r->ngroup) {
+                    g = s[k2] - '0';
+                    k = k2;
+                }
             } else if (s[k2] == '{') {
                 int v = 0, nd = 0;
                 k2++;
@@ -1672,11 +1699,22 @@ static int rep_one(mrt_ctx *c, const mrt_val *t, const mrt_val *pat, const mrt_v
     mrt__sbuf b;
     mrt_int i, prev = 0, q;
     if (rx_compile(c, &r, pat, o->icase, o->dotall, o->lineanch)) {
+        if (r.unopen) {
+            *y = mrt_ref((mrt_val *)t);
+            return 0;
+        }
         return MRT_ERR;
     }
     if (find_all(c, &r, t, o, &L)) {
         rx_free(&r);
         return MRT_ERR;
+    }
+    if (L.nm == 0 || (o->nth > 0 && o->nth > L.nm)) {
+        /* nothing replaced: the text as it was */
+        mlist_free(&L);
+        rx_free(&r);
+        *y = mrt_ref((mrt_val *)t);
+        return 0;
     }
     memset(&b, 0, sizeof b);
     for (i = 0; i < L.nm; i++) {
@@ -1714,7 +1752,7 @@ static int rep_text(mrt_ctx *c, const mrt_val *t, const mrt_val *P, const mrt_va
         mrt_val *nx = NULL;
         if (p->cls != MRT_CHAR || rp->cls != MRT_CHAR) {
             mrt_free(cur);
-            return mrt_error(c, "MATLAB:regexprep:InvalidInput", "All cells must be char row vectors.");
+            return bad_input(c, p->cls != MRT_CHAR ? "EXPRESSION" : "REPLACE");
         }
         if (rep_one(c, cur, p, rp, o, &nx)) {
             mrt_free(cur);
@@ -1752,7 +1790,7 @@ int mrt_bi_regexprep(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *cons
             mrt_val *e = NULL;
             if (mrt_cells(S)[i]->cls != MRT_CHAR) {
                 mrt_free(y);
-                return mrt_error(c, "MATLAB:regexprep:InvalidInput", "All cells must be char row vectors.");
+                return bad_input(c, "STRING");
             }
             if (rep_text(c, mrt_cells(S)[i], in[1], in[2], &o, &e)) {
                 mrt_free(y);
@@ -1763,7 +1801,7 @@ int mrt_bi_regexprep(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *cons
         return mrt__ret(out, y);
     }
     if (S->cls != MRT_CHAR) {
-        return mrt_error(c, "MATLAB:regexprep:InvalidInput", "Input must be a character vector or cell array.");
+        return bad_input(c, "STRING");
     }
     if (rep_text(c, S, in[1], in[2], &o, &y)) {
         return MRT_ERR;

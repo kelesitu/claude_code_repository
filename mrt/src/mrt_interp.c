@@ -734,6 +734,9 @@ int mrt_bi_interp1(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
         n = vv->dim[0];
         m = vv->n / (n ? n : 1);
     }
+    if (xv && xv->n != n && mrt_is_vector(vv)) {
+        return mrt_error(c, "MATLAB:interp1:YVectorInvalidNumRows", "X and V must be of the same length.");
+    }
     if (xv && xv->n != n) {
         return mrt_error(c, "MATLAB:interp1:YInvalidNumRows",
                          "The number of rows in V must equal the length of X when V is a matrix.");

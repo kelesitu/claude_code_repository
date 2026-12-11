@@ -87,6 +87,11 @@ mrt_z mrt_z_sqrt(mrt_z a)
         }
         return mrt_z_make(0.0, copysign(INFINITY, a.im));
     }
+    if (a.re == 0.0) {
+        /* purely imaginary: both parts are sqrt(|b|/2) */
+        t = sqrt(fabs(a.im) * 0.5);
+        return mrt_z_make(t, copysign(t, a.im));
+    }
     t = sqrt((fabs(a.re) + hypot(a.re, a.im)) * 0.5);
     if (a.re >= 0.0) {
         return mrt_z_make(t, a.im / (2.0 * t));

@@ -374,7 +374,7 @@ int mrt_bi_kron(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
     A = in[0];
     B = in[1];
     if (A->nd > 2 || B->nd > 2) {
-        return mrt_error(c, "MATLAB:kron:ndArray", "KRON is not defined for N-D arrays.");
+        return mrt_error(c, "MATLAB:kron:TwoDInput", "Inputs must be 2-D.");
     }
     da[0] = 1;
     da[1] = A->dim[0];

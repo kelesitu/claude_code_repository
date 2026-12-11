@@ -250,7 +250,7 @@ static int char_rows(mrt_ctx *c, const mrt_val *x, int multi, mrt_val ***rows, m
         for (k = 0; k < x->n; k++) {
             const mrt_val *e = mrt_cells(x)[k];
             if (e->cls != MRT_CHAR) {
-                return mrt_error(c, "MATLAB:char:CellsMustContainChars", "Cell elements must be character arrays.");
+                return mrt_error(c, "MATLAB:character:CellsMustContainChars", "Cell elements must be character arrays.");
             }
             if (char_rows(c, e, 1, rows, nr, cap)) {
                 return MRT_ERR;

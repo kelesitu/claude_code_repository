@@ -123,7 +123,7 @@ int mrt_bi_struct(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
             goto done;
         }
         if (!is_charrow(in[2 * j])) {
-            mrt_error(c, "MATLAB:struct:InvalidFieldName", "Field names must be non-empty character vectors.");
+            mrt_error(c, "MATLAB:Cell2Struct:NonStringFieldNames", "Field names must be non-empty character vectors or a string scalars.");
             goto done;
         }
         text_of(in[2 * j], names[j], NAMELEN);
@@ -571,8 +571,8 @@ int mrt_bi_cell2struct(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *co
     } else if (f->cls == MRT_CELL) {
         nf = (int)f->n;
     } else {
-        return mrt_error(c, "MATLAB:cell2struct:InvalidFieldNames",
-                         "Field names must be a character array or a cell array of character vectors.");
+        return mrt_error(c, "MATLAB:Cell2Struct:NonStringFieldNames",
+                         "Field names must be non-empty character vectors or a string scalars.");
     }
     names = (char **)xcalloc(c, (size_t)nf + 1, sizeof(char *));
     if (!names) {
@@ -595,8 +595,8 @@ int mrt_bi_cell2struct(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *co
             }
         } else {
             if (!is_charrow(mrt_cells(f)[j])) {
-                mrt_error(c, "MATLAB:cell2struct:InvalidFieldNames",
-                          "Field names must be a character array or a cell array of character vectors.");
+                mrt_error(c, "MATLAB:Cell2Struct:NonStringFieldNames",
+                          "Field names must be non-empty character vectors or a string scalars.");
                 goto done;
             }
             text_of(mrt_cells(f)[j], names[j], NAMELEN);
@@ -607,7 +607,7 @@ int mrt_bi_cell2struct(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *co
         }
     }
     if (dimc[dm] != nf) {
-        mrt_error(c, "MATLAB:cell2struct:ArrayDims",
+        mrt_error(c, "MATLAB:Cell2Struct:NumberOfNamesMismatch",
                   "Number of field names must match number of fields in new structure.");
         goto done;
     }
@@ -768,7 +768,7 @@ int mrt_bi_cell2mat(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
     MRT_ARGS(1, 1, 1);
     cv = in[0];
     if (cv->cls != MRT_CELL) {
-        return mrt_error(c, "MATLAB:cell2mat:InvalidInput", "C must be a cell array.");
+        return mrt_error(c, "MATLAB:cellRefFromNonCell", "Brace indexing is not supported for variables of this type.");
     }
     if (cv->n == 0) {
         mrt_int z[2] = { 0, 0 };
@@ -880,7 +880,7 @@ int mrt_bi_isa(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
     MRT_ARGS(2, 2, 1);
     x = in[0];
     if (!is_charrow(in[1])) {
-        return mrt_error(c, "MATLAB:isa:InvalidClassName", "Class name must be a character vector or string scalar.");
+        return mrt_error(c, "MATLAB:string:MustBeStringScalarOrCharacterVector", "Must be a string scalar or character vector.");
     }
     text_of(in[1], name, sizeof name);
     if (strcmp(name, "numeric") == 0 || strcmp(name, "float") == 0) {
@@ -1143,7 +1143,8 @@ static int apply_core(mrt_ctx *c, const applyopt *o, int nd, const mrt_int *dim,
                 res[j] = NULL;
                 continue;
             }
-            if (r->n != 1 || (r->cls != MRT_DOUBLE && r->cls != MRT_LOGICAL && r->cls != MRT_CHAR)) {
+            if (r->n != 1 || (r->cls != MRT_DOUBLE && r->cls != MRT_LOGICAL && r->cls != MRT_CHAR &&
+                              r->cls != MRT_CELL)) {
                 mrt_error(c, o->who[0] == 'c'   ? "MATLAB:cellfun:NotAScalarOutput"
                              : o->who[0] == 'a' ? "MATLAB:arrayfun:NotAScalarOutput"
                                                 : "MATLAB:structfun:NotAScalarOutput",
@@ -1298,8 +1299,8 @@ static int same_size_check(mrt_ctx *c, const char *who, int nd, mrt_val *const *
             mrt__dims(data[j], m, dj);
             for (k = 0; k < m && d0[k] == dj[k]; k++) {
             }
-            return mrt_error(c, strcmp(who, "cellfun") == 0 ? "MATLAB:cellfun:AllInputsSameSize"
-                                                             : "MATLAB:arrayfun:AllInputsSameSize",
+            return mrt_error(c, strcmp(who, "cellfun") == 0 ? "MATLAB:cellfun:UnequalSize"
+                                                             : "MATLAB:arrayfun:UnequalSize",
                              "All of the input arguments must be of the same size and shape.\nPrevious inputs had "
                              "size %d in dimension %d. Input #%d has size %d",
                              (int)d0[k], k + 1, j + 2, (int)dj[k]);
@@ -1377,7 +1378,7 @@ int mrt_bi_structfun(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *cons
     if (nd != 1 || s->cls != MRT_STRUCT || s->n != 1) {
         mrt_free(o.fn);
         mrt_free(o.handler);
-        return mrt_error(c, "MATLAB:structfun:NotAScalarStructure", "Inputs to STRUCTFUN must be scalar structures.");
+        return mrt_error(c, "MATLAB:structfun:NonStruct", "Inputs to STRUCTFUN must be scalar structures.");
     }
     dim[0] = s->nf;
     dim[1] = 1;

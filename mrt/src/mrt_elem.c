@@ -983,6 +983,9 @@ static mrt_z bcplx(int op, mrt_z x, mrt_z y)
     case B_RDIVIDE: return mrt_z_div(x, y);
     case B_LDIVIDE: return mrt_z_div(y, x);
     case B_POWER:
+        if (x.im == 0.0 && y.im == 0.0 && y.re == 0.5 && x.re < 0.0) {
+            return mrt_z_sqrt(x);
+        }
         if (x.im == 0.0 && y.im == 0.0) {
             int cx = 0;
             mrt_z zr = { 0.0, 0.0 };

@@ -149,7 +149,8 @@ static int round_sig(const char *D, int L, int E, int N, char *R, int *Eo)
 {
     int k, up;
     if (N <= 0) {
-        up = N == 0 && (D[0] > '5' || (D[0] == '5' && L > 1));
+        /* MATLAB rounds halves away from zero */
+        up = N == 0 && D[0] >= '5';
         if (up) {
             R[0] = '1';
             *Eo = E + 1;
@@ -165,7 +166,7 @@ static int round_sig(const char *D, int L, int E, int N, char *R, int *Eo)
     if (L <= N) {
         return N;
     }
-    up = D[N] > '5' || (D[N] == '5' && (L > N + 1 || ((R[N - 1] - '0') & 1)));
+    up = D[N] >= '5';
     if (up) {
         for (k = N - 1; k >= 0; k--) {
             if (R[k] == '9') {
@@ -418,10 +419,12 @@ static void conv_number(mrt__sbuf *b, const fspec *f, double v)
     case 'd':
     case 'i':
     case 'u':
+        /* integers in the 64-bit range of the conversion; others as %e */
         if (!isfinite(v)) {
             g.conv = 'f';
             conv_float(b, &g, v);
-        } else if (is_intval(v)) {
+        } else if (is_intval(v) && (f->conv == 'u' ? v >= 0 && v < 18446744073709551616.0
+                                                     : v >= -9223372036854775808.0 && v < 9223372036854775808.0)) {
             conv_int(b, f, v);
         } else {
             g.conv = 'e';
@@ -562,8 +565,13 @@ static int unescape(mrt_ctx *c, const mrt_val *fmt, mrt_char **out, mrt_int *n)
                     nd++;
                 }
                 t[j++] = (mrt_char)v;
-            } else {
+            } else if (ch == '"' || ch == '\'' || ch == '?') {
                 t[j++] = ch;
+            } else {
+                /* MATLAB drops an unknown escape and warns */
+                mrt_warning(c, "MATLAB:printf:BadEscapeSequenceInFormat",
+                            "Escaped character '\\%c' is not valid. See 'doc sprintf' for supported special characters.",
+                            ch < 128 ? (char)ch : '?');
             }
             break;
         }
@@ -600,7 +608,7 @@ int mrt__sprintf(mrt_ctx *c, const mrt_val *fmt, int na, mrt_val *const *args, m
     astream st;
     int any = 0, j;
     if (fmt->cls != MRT_CHAR) {
-        return mrt_error(c, "MATLAB:printf:invalidFormat", "Format must be a character vector or string scalar.");
+        return mrt_error(c, "MATLAB:badformat_mx", "Invalid format.");
     }
     for (j = 0; j < na; j++) {
         const mrt_val *a = args[j];
@@ -656,8 +664,7 @@ int mrt__sprintf(mrt_ctx *c, const mrt_val *fmt, int na, mrt_val *const *args, m
                 }
                 sp.width = any ? (int)as_num(&st) : -1;
                 if (sp.width < 0 && any) {
-                    sp.minus = 1;
-                    sp.width = -sp.width;
+                    sp.width = -sp.width;     /* MATLAB: still right-justified */
                 }
                 k++;
             } else {
@@ -682,16 +689,16 @@ int mrt__sprintf(mrt_ctx *c, const mrt_val *fmt, int na, mrt_val *const *args, m
                     }
                 }
             }
-            while (k < nf && (f[k] == 'l' || f[k] == 'h')) {
+            if (k < nf && (f[k] == 'l' || f[k] == 'h')) {
                 k++;
-            }
-            if (k >= nf || !strchr("diouxXfFeEgGcs", (int)(f[k] < 128 ? f[k] : 'Q'))) {
-                /* not a conversion: the text is printed as it is */
-                for (; k0 < nf && k0 <= k; k0++) {
-                    mrt__sb_putc(b, f[k0]);
+                if (k < nf && !strchr("diouxX", (int)(f[k] < 128 ? f[k] : 'Q'))) {
+                    goto finish;
                 }
-                k = k0 - 1;
-                continue;
+            }
+            (void)k0;
+            if (k >= nf || !strchr("diouxXfFeEgGcs", (int)(f[k] < 128 ? f[k] : 'Q'))) {
+                /* MATLAB: an invalid conversion ends the output */
+                goto finish;
             }
             sp.conv = (char)f[k];
             if (!any) {
@@ -713,7 +720,7 @@ int mrt__sprintf(mrt_ctx *c, const mrt_val *fmt, int na, mrt_val *const *args, m
                     pad = sp.width > len ? sp.width - (int)len : 0;
                     if (!sp.minus) {
                         for (j = 0; j < pad; j++) {
-                            mrt__sb_putc(b, ' ');
+                            mrt__sb_putc(b, sp.zero ? '0' : ' ');
                         }
                     }
                     for (q = from; q < to; q++) {
@@ -855,6 +862,12 @@ static int num2str_num(mrt_ctx *c, const mrt_val *x, int prec_in, mrt_val **out)
     mrt__sbuf *rows;
     m = x->dim[0];
     ncol = m ? x->n / m : 0;
+    if (cx) {
+        /* no nonzero imaginary part: shown as real */
+        for (i = 0; i < x->n && mrt__geti(x, i) == 0; i++) {
+        }
+        cx = i < x->n;
+    }
     for (i = 0; i < x->n; i++) {
         double r = mrt__getd(x, i), im = cx ? mrt__geti(x, i) : 0.0;
         double p[2];
@@ -904,11 +917,24 @@ static int num2str_num(mrt_ctx *c, const mrt_val *x, int prec_in, mrt_val **out)
         }
         wr = digits + 2;
         wi = digits + 3;
-        sprintf(spec, "%%%dd", wr);
-        sprintf(spec_im, "%%+d");
+        /* beyond 16 digits MATLAB shows the integer in %g style */
+        if (digits > 16) {
+            sprintf(spec, "%%%d.16g", wr);
+            sprintf(spec_im, "%%+.16g");
+        } else {
+            sprintf(spec, "%%%dd", wr);
+            sprintf(spec_im, "%%+d");
+        }
+    } else if (!cx) {
+        /* MATLAB's column width: precision + 7, two more with NaN/Inf */
+        wr = prec + 7 + (nonfin ? 2 : 0);
+        wi = 0;
+        sprintf(spec, "%%%d.%dg", wr, prec);
+        sprintf(spec_im, "%%+.%dg", prec);
     } else {
         wr = prec + 6 + negre;
-        wi = prec + 6 + negim;
+        wi = prec + 7 + negre;
+        (void)negim;
         sprintf(spec, "%%%d.%dg", wr, prec);
         sprintf(spec_im, "%%+.%dg", prec);
     }
@@ -955,6 +981,16 @@ int mrt_bi_num2str(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     }
     if (x->n == 0) {
         return mrt__ret(out, mrt_new2(c, MRT_CHAR, 0, 0, 0));
+    }
+    if (nin == 2 && in[1]->cls == MRT_CHAR) {
+        mrt_int q;
+        for (q = 0; q < in[1]->n && mrt_ch(in[1])[q] != '%'; q++) {
+        }
+        if (q == in[1]->n) {
+            char t[64];
+            mrt_get_string(c, in[1], t, sizeof t);
+            return mrt_error(c, "MATLAB:num2str:fmtInvalid", "'%s' is an invalid format.", t);
+        }
     }
     if (nin == 2 && in[1]->cls == MRT_CHAR) {
         /* format applied to each row */
@@ -1011,9 +1047,6 @@ int mrt_bi_num2str(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
         }
         return mrt__ret(out, y);
     }
-    if (x->nd > 2) {
-        return mrt_error(c, "mrt:notImplemented", "num2str of N-D arrays is not implemented yet.");
-    }
     if (num2str_num(c, x, -1, &y)) {
         return MRT_ERR;
     }
@@ -1029,7 +1062,8 @@ int mrt_bi_int2str(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     MRT_ARGS(1, 1, 1);
     x = in[0];
     if (x->cls == MRT_CELL || x->cls == MRT_STRUCT || x->cls == MRT_FUNC) {
-        return mrt_error(c, "MATLAB:int2str:nonNumericInput", "Input must be numeric.");
+        return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function 'real' for input arguments of type '%s'.",
+                         mrt_class_name(x));
     }
     if (x->n == 0) {
         return mrt__ret(out, mrt_new2(c, MRT_CHAR, 0, 0, 0));
@@ -1037,7 +1071,8 @@ int mrt_bi_int2str(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     if (x->nd > 2) {
         return mrt_error(c, "mrt:notImplemented", "int2str of N-D arrays is not implemented yet.");
     }
-    r = mrt_new(c, MRT_DOUBLE, x->cls == MRT_DOUBLE && x->cplx, x->nd, x->dim);
+    /* MATLAB rounds the real part */
+    r = mrt_new(c, MRT_DOUBLE, 0, x->nd, x->dim);
     if (!r) {
         return MRT_ERR;
     }
@@ -1097,30 +1132,62 @@ int mrt_bi_mat2str(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     sprintf(spec_im, "%%+.%dg", prec);
     if (cls && x->cls == MRT_DOUBLE) {
         mrt__sb_puts(&b, "double(");
+    } else if (cls && x->cls == MRT_LOGICAL) {
+        mrt__sb_puts(&b, "logical(");
     }
     if (x->n == 0 && x->cls != MRT_CHAR) {
         char t[64];
-        sprintf(t, "%s(%ld,%ld)", x->cls == MRT_LOGICAL ? "false" : "zeros", (long)m, (long)n);
+        if (m == 0 && n == 0) {
+            strcpy(t, "[]");
+        } else {
+            sprintf(t, "zeros(%ld,%ld)", (long)m, (long)n);
+        }
         mrt__sb_puts(&b, t);
+    } else if (x->cls == MRT_CHAR && x->n == 0) {
+        mrt__sb_puts(&b, "''");
     } else if (x->cls == MRT_CHAR) {
-        if (m != 1) {
+        /* control characters are written as char(N) between quoted pieces */
+        int br = m != 1;
+        for (k = 0; k < x->n && !br; k++) {
+            br = mrt_ch(x)[k] < 32;
+        }
+        if (br) {
             mrt__sb_putc(&b, '[');
         }
-        for (i = 0; i < (m ? m : 1); i++) {
+        for (i = 0; i < m; i++) {
+            int inq = 0;
             if (i) {
                 mrt__sb_putc(&b, ';');
             }
-            mrt__sb_putc(&b, '\'');
-            for (j = 0; j < n && m; j++) {
+            for (j = 0; j < n; j++) {
                 mrt_char ch = mrt_ch(x)[i + j * m];
+                if (ch < 32) {
+                    char t[24];
+                    if (inq) {
+                        mrt__sb_putc(&b, '\'');
+                        inq = 0;
+                    }
+                    sprintf(t, "%schar(%d)", j ? " " : "", (int)ch);
+                    mrt__sb_puts(&b, t);
+                    continue;
+                }
+                if (!inq) {
+                    if (j) {
+                        mrt__sb_putc(&b, ' ');
+                    }
+                    mrt__sb_putc(&b, '\'');
+                    inq = 1;
+                }
                 mrt__sb_putc(&b, ch);
                 if (ch == '\'') {
                     mrt__sb_putc(&b, '\'');
                 }
             }
-            mrt__sb_putc(&b, '\'');
+            if (inq) {
+                mrt__sb_putc(&b, '\'');
+            }
         }
-        if (m != 1) {
+        if (br) {
             mrt__sb_putc(&b, ']');
         }
     } else {
@@ -1140,7 +1207,7 @@ int mrt_bi_mat2str(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
                 if (x->cls == MRT_LOGICAL) {
                     mrt__sb_puts(&b, mrt_lg(x)[q] ? "true" : "false");
                 } else {
-                    mrt__fmt_double(&b, spec, mrt__getd(x, q));
+                    mrt__fmt_double(&b, spec, mrt__getd(x, q) + 0.0);     /* -0 shown as 0 */
                     if (x->cplx && mrt__geti(x, q) != 0) {
                         mrt__fmt_double(&b, spec_im, mrt__geti(x, q));
                         mrt__sb_putc(&b, 'i');
@@ -1152,7 +1219,7 @@ int mrt_bi_mat2str(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
             mrt__sb_putc(&b, ']');
         }
     }
-    if (cls && x->cls == MRT_DOUBLE) {
+    if (cls && (x->cls == MRT_DOUBLE || x->cls == MRT_LOGICAL)) {
         mrt__sb_putc(&b, ')');
     }
     return mrt__ret(out, mrt__sb_val(c, &b));

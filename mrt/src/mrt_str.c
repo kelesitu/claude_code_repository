@@ -18,7 +18,8 @@ static int ws_trim(mrt_char ch)        /* whitespace strtrim/deblank remove */
 
 static int ws_any(mrt_char ch)         /* isspace */
 {
-    return ws_trim(ch) || ch == 0x85 || ch == 0xA0 || ch == 0x1680 || (ch >= 0x2000 && ch <= 0x200A) ||
+    /* MATLAB: no-break space (A0) and next line (85) are not white space */
+    return ws_trim(ch) || ch == 0x1680 || (ch >= 0x2000 && ch <= 0x200A) ||
            ch == 0x2028 || ch == 0x2029 || ch == 0x202F || ch == 0x205F || ch == 0x3000;
 }
 
@@ -58,6 +59,9 @@ mrt_char mrt__lower(mrt_char ch)
     }
     if (ch == 0x130) {
         return 'i';
+    }
+    if (ch == 0x1E9E) {
+        return 0xDF;    /* capital sharp s */
     }
     if ((ch >= 0x100 && ch <= 0x137 && ch != 0x131) || (ch >= 0x14A && ch <= 0x177)) {
         return (mrt_char)(ch | 1);
@@ -221,6 +225,8 @@ static int trim_any(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
             return MRT_ERR;
         }
     } else if (!lead && in[0]->cls != MRT_CHAR) {
+        mrt_warning(c, "MATLAB:deblank:NonStringInput",
+                    "Input should be a string, character array, or cell array of character arrays.");
         return mrt__ret(out, mrt_ref((mrt_val *)in[0]));
     } else if (trim_char(c, in[0], &y, &lead)) {
         return MRT_ERR;
@@ -454,10 +460,7 @@ static int text_eq(const mrt_val *a, const mrt_val *b, int icase, double n)
         return 0;
     }
     if (n < 0) {
-        if (a->n == 0 && b->n == 0) {
-            return 1;
-        }
-        if (!mrt_same_size(a, b)) {
+        if (!mrt_same_size(a, b)) {     /* '' (0x0) differs from 1x0 */
             return 0;
         }
         m = a->n;
@@ -498,8 +501,12 @@ static int str_compare(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *co
         if (mrt_get_double(c, in[2], &n)) {
             return MRT_ERR;
         }
-        if (n < 0 || n != floor(n)) {
+        if (n < 0 || n != n) {
             return mrt_error(c, "MATLAB:strncmp:InvalidLength", "N must be a nonnegative integer.");
+        }
+        if (n != floor(n)) {
+            mrt_warning(c, "MATLAB:strcmp:SizeMustBeInt", "The number of characters to match must be an integer.");
+            n = floor(n);
         }
     }
     if (a->cls != MRT_CELL && b->cls != MRT_CELL) {
@@ -527,6 +534,23 @@ static int str_compare(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *co
         y = mrt__like(c, cl, MRT_LOGICAL, 0);
         if (!y) {
             return MRT_ERR;
+        }
+        if (t->cls == MRT_CHAR && t->nd == 2 && t->dim[0] > 1 && t->dim[0] == cl->n) {
+            /* char matrix: row k against cell k */
+            mrt_int m = t->dim[0], w = t->dim[1], q;
+            mrt_val *row = mrt_new2(c, MRT_CHAR, 0, 1, w);
+            if (!row) {
+                mrt_free(y);
+                return MRT_ERR;
+            }
+            for (k = 0; k < y->n; k++) {
+                for (q = 0; q < w; q++) {
+                    mrt_ch(row)[q] = mrt_ch(t)[k + q * m];
+                }
+                mrt_lg(y)[k] = (mrt_bool)text_eq(mrt_cells(cl)[k], row, icase, n);
+            }
+            mrt_free(row);
+            return mrt__ret(out, y);
         }
         for (k = 0; k < y->n; k++) {
             mrt_lg(y)[k] = (mrt_bool)text_eq(mrt_cells(cl)[k], t, icase, n);
@@ -785,6 +809,12 @@ int mrt_bi_strrep(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
     }
     r.old = in[1];
     r.rep = in[2];
+    if (in[0]->cls != MRT_CELL && in[0]->cls != MRT_CHAR) {
+        /* MATLAB warns and gives the input back */
+        mrt_warning(c, "MATLAB:strrep:InvalidInputType",
+                    "Inputs must be character vectors, cell arrays of character vectors, or string arrays.");
+        return mrt__ret(out, mrt_ref((mrt_val *)in[0]));
+    }
     if (in[0]->cls == MRT_CELL) {
         if (map_cell(c, in[0], rep_one, &r, &y)) {
             return MRT_ERR;
@@ -839,6 +869,10 @@ int mrt_bi_strfind(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
         return mrt_error(c, "MATLAB:strfind:InvalidInputType",
                          "Inputs must be character vectors or cell arrays of character vectors.");
     }
+    if (in[0]->cls == MRT_DOUBLE || in[0]->cls == MRT_LOGICAL) {
+        /* MATLAB finds nothing in a number */
+        return mrt__ret(out, mrt_new2(c, MRT_DOUBLE, 0, 0, 0));
+    }
     if (in[0]->cls == MRT_CELL) {
         if (map_cell(c, in[0], find_one, in[1], &y)) {
             return MRT_ERR;
@@ -883,12 +917,12 @@ static int pattern_test(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *c
         return mrt_error(c, "MATLAB:minrhs", "Not enough input arguments.");
     }
     if (!is_text(s) && !is_cellstr(s)) {
-        return mrt_error(c, "MATLAB:string:MustBeCharCellOrString",
-                         "First argument must be text.");
+        return mrt_error(c, "MATLAB:string:MustBeCharCellArrayOrString",
+                         "First argument must be a string array, character vector, or cell array of character vectors.");
     }
     if (!is_text(p) && !is_cellstr(p)) {
-        return mrt_error(c, "MATLAB:string:MustBeCharCellOrString",
-                         "Search term must be a text or pattern array.");
+        return mrt_error(c, "MATLAB:string:MustBeCharCellArrayOrString",
+                         "Search term must be a string array, character vector, or cell array of character vectors.");
     }
     y = s->cls == MRT_CELL ? mrt__like(c, s, MRT_LOGICAL, 0) : mrt_bool_scalar(c, 0);
     if (!y) {
@@ -1123,7 +1157,8 @@ int mrt_bi_strsplit(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
         goto done;
     }
     for (i = 0; i < npc; i++) {
-        mrt_val *e = new_text(c, mrt_ch(s) + ps[i], pe[i] - ps[i]);
+        /* empty pieces are '' (0x0) as in MATLAB */
+        mrt_val *e = pe[i] > ps[i] ? new_text(c, mrt_ch(s) + ps[i], pe[i] - ps[i]) : mrt_new2(c, MRT_CHAR, 0, 0, 0);
         if (!e) {
             goto done;
         }
@@ -1171,6 +1206,9 @@ int mrt_bi_strjoin(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     if (!is_cellstr(cs) || (cs->n && !mrt_is_vector(cs))) {
         return mrt_error(c, "MATLAB:strjoin:InvalidCellType",
                          "First input must be a 1xN cell array of character vectors.");
+    }
+    if (cs->n == 0 && nin == 1) {
+        return mrt__ret(out, mrt_new2(c, MRT_CHAR, 0, 0, 0));    /* '' (0x0) */
     }
     if (nin == 2) {
         if (in[1]->cls == MRT_CELL) {
@@ -1236,7 +1274,7 @@ static int parse_real(const mrt_char *s, mrt_int n, mrt_int *i, double *v)
         *i = k;
         return 1;
     }
-    while (k < n && j < 500 && ((s[k] >= '0' && s[k] <= '9') || (s[k] == ',' && digits))) {
+    while (k < n && j < 500 && ((s[k] >= '0' && s[k] <= '9') || s[k] == ',')) {   /* commas anywhere are dropped */
         if (s[k] != ',') {
             buf[j++] = (char)s[k];
             digits++;
@@ -1306,6 +1344,7 @@ static void parse_number(const mrt_char *s, mrt_int n, double *re, double *im)
         if (k < n && (s[k] == '+' || s[k] == '-') && k + 1 < n && is_imag_unit(s[k + 1]) &&
             !(k + 2 < n && (s[k + 2] == 'n' || s[k + 2] == 'N'))) {
             b = neg ? -1 : 1;
+            a = neg ? -0.0 : 0.0;   /* MATLAB: '-j' is -0 - 1i */
             i = k + 2;
             goto tail;
         }
@@ -1319,13 +1358,13 @@ static void parse_number(const mrt_char *s, mrt_int n, double *re, double *im)
         }
         if (i < n && s[i] == '*' && i + 1 < n && is_imag_unit(s[i + 1])) {
             b = a;
-            a = 0;
+            a = neg ? -0.0 : 0.0;
             i += 2;
             goto tail;
         }
         if (i < n && is_imag_unit(s[i])) {
             b = a;
-            a = 0;
+            a = neg ? -0.0 : 0.0;
             i++;
             goto tail;
         }
@@ -1389,7 +1428,8 @@ int mrt_bi_str2double(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *con
         const mrt_val *t = x->cls == MRT_CELL ? mrt_cells(x)[k] : x;
         re[k] = NAN;
         im[k] = 0;
-        if (is_text(t)) {
+        if (t->cls == MRT_CHAR) {
+            /* a char matrix is read as its characters in column order */
             parse_number(mrt_ch(t), t->n, &re[k], &im[k]);
             if (im[k] != 0) {
                 cx = 1;
