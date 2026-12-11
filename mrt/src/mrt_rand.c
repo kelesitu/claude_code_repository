@@ -284,8 +284,10 @@ static double mrg_double(mrt_rng *r)
     return a * MRG_NORM + b * MRG_NORM * 5.9604644775390625e-08;   /* 2^-24 */
 }
 
-/* rng(s, 'combRecursive'): the State is linear in s (measured for
- * s < 2^16 on six seeds); larger seeds are not measured yet */
+/* rng(s, 'combRecursive'): each State word is base + s * step mod its
+ * modulus (measured on 24 seeds up to 2^32-209, including 2^31 +- 1 and
+ * both moduli). s = 2^32-2 does not follow it and is left out, as is
+ * 2^32-1. */
 static const unsigned int mrg_base[6] = { 2637242579u, 1747669293u, 2112977067u, 2633436652u, 3518603782u, 229738972u };
 static const unsigned int mrg_step[6] = { 365802135u, 3556479016u, 796581547u, 783493203u, 2143420242u, 2896987649u };
 
@@ -749,8 +751,8 @@ static int rng_seed(mrt_ctx *c, mrt_rng *r, int type, double seed)
         ds_seed(r, (unsigned int)seed);
         break;
     case GEN_COMBRECURSIVE:
-        if (seed >= 65536.0) {
-            return not_ready(c, "Generator 'combRecursive' with a seed of 2^16 or more");
+        if (seed >= 4294967294.0) {
+            return not_ready(c, "Generator 'combRecursive' with a seed of 2^32-2 or more");
         }
         mrg_seed(r, (unsigned int)seed);
         break;
