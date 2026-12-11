@@ -30,6 +30,17 @@ ip_ref_run('donustur')   % dönüştürücünün deneme fonksiyonları (birkaç 
 
 Yüklenecekler: `matlab/ref/out/ref_rasgele.mat`, `ref_temel2.mat`, `ref_donustur.mat` ve `ref_ozet.txt`.
 
+## Faz1 — dönüştürücü denemesi (sizin makinenizde)
+
+Deneme fonksiyonlarımızı (`tests/m/conv`) C'ye çevirir, Visual C++ 2017 ile MEX olarak derler ve MATLAB ile karşılaştırır. Derleyici seçili olmalı (`mex -setup C`). İlk çalıştırmada kütüphane derlendiği için birkaç dakika sürebilir.
+
+```matlab
+addpath matlab/faz1 matlab/ref
+ipc_mex_test
+```
+
+Yüklenecek: `matlab/faz1/out/ipc_mex_rapor.txt`.
+
 ## Faz1 — kod envanteri (sonra, isteğe bağlı)
 
 Amaç/kısıt kodunuzda kullanılan MATLAB dil yapılarını ve fonksiyonları listeler. Rapor yalnızca dil yapılarını, MATLAB/toolbox fonksiyon adlarını, seçenek sözcüklerini ve satır numaralarını içerir. Ayrıntılar [docs/faz1_plan.md](docs/faz1_plan.md)'de.

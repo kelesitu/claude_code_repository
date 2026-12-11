@@ -67,7 +67,15 @@ int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mr
     }
     h = (const mrt_fhandle *)f->data;
     if (!h->fn) {
-        return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function '%s'.", h->name ? h->name : "");
+        /* a handle to a function of converted code, made by name */
+        mrt_fn fn = (!h->anon && h->name && c->ufind) ? c->ufind(h->name) : NULL;
+        if (!fn) {
+            return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function '%s'.", h->name ? h->name : "");
+        }
+        for (k = 0; k < nout; k++) {
+            out[k] = NULL;
+        }
+        return fn(c, nout, out, nin, in);
     }
     for (k = 0; k < nout; k++) {
         out[k] = NULL;

@@ -1,0 +1,563 @@
+/*
+ * ipc_mex.c - MEX gateway of a function converted by ipc_c (Faz1).
+ *
+ * Built by matlab/faz1/ipc_build.m once per converted main function:
+ *
+ *   mex -R2018a -DIPC_ENTRY=ipc_<name> [-DIPC_RNG] ipc_mex.c <generated>.c
+ *       <mrt objects> -lmwlapack -lmwblas -output <name>_c
+ *
+ * The MEX file takes and returns the same MATLAB values as the original
+ * function: double (real or complex), logical, char, cell and struct
+ * arrays of any size, and function handles to named functions. Other
+ * classes (single, integers, sparse, objects) give an error naming the
+ * class. nargout is passed through, so nargout, varargout and "ans"
+ * behave as in MATLAB.
+ *
+ * MATLAB state:
+ *   - errors of the converted code are MATLAB errors with the same
+ *     identifier and message;
+ *   - warnings go to mexWarnMsgIdAndTxt (MATLAB's warning state and
+ *     lastwarn apply); warning('off', id) inside the converted code lasts
+ *     for the call, as it starts from MATLAB's defaults of the context;
+ *   - fprintf/disp output goes to the command window;
+ *   - with IPC_RNG (the code uses random numbers) the generator state is
+ *     read from MATLAB's global stream before the call and written back
+ *     after it, so rand/randn/... continue MATLAB's own sequence.
+ *
+ * Thread safety: no global state; the context is allocated per call.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "mex.h"
+#include "mrt/mrt.h"
+#include "mrt_gen.h"
+
+#ifndef IPC_ENTRY
+#error "IPC_ENTRY (the converted entry point, ipc_<name>) must be defined"
+#endif
+
+int IPC_ENTRY(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in);
+
+#define STR2(x) #x
+#define STR(x) STR2(x)
+
+/* MATLAB function call that returns nonzero instead of throwing */
+static int callml(int nlhs, mxArray **plhs, int nrhs, mxArray **prhs, const char *fn)
+{
+    mxArray *ex = mexCallMATLABWithTrap(nlhs, plhs, nrhs, prhs, fn);
+    if (ex) {
+        mxDestroyArray(ex);
+        return 1;
+    }
+    return 0;
+}
+
+/* ---- callbacks ------------------------------------------------------------ */
+static void cb_warning(mrt_ctx *c, const char *id, const char *msg)
+{
+    (void)c;
+    if (id && strchr(id, ':')) {
+        mexWarnMsgIdAndTxt(id, "%s", msg);
+    } else {
+        mexWarnMsgTxt(msg);
+    }
+}
+
+static void cb_output(mrt_ctx *c, int fid, const char *s, size_t n)
+{
+    char buf[1024];
+    (void)c;
+    (void)fid;
+    while (n > 0) {
+        size_t k = n < sizeof buf - 1 ? n : sizeof buf - 1;
+        memcpy(buf, s, k);
+        buf[k] = '\0';
+        mexPrintf("%s", buf);
+        s += k;
+        n -= k;
+    }
+}
+
+/* ---- MATLAB -> mrt ---------------------------------------------------------- */
+static int unsupported(mrt_ctx *c, const mxArray *a)
+{
+    return mrt_error(c, "ipc:mex:class", "Values of class '%s'%s are not supported by the converted code.",
+                     mxGetClassName(a), mxIsSparse(a) ? " (sparse)" : "");
+}
+
+static int dims_in(mrt_ctx *c, const mxArray *a, int *nd, mrt_int *d)
+{
+    mwSize k, n = mxGetNumberOfDimensions(a);
+    const mwSize *md = mxGetDimensions(a);
+    if (n > MRT_MAXND) {
+        return mrt_error(c, "ipc:mex:dims", "Arrays with more than %d dimensions are not supported.", MRT_MAXND);
+    }
+    for (k = 0; k < n; k++) {
+        d[k] = (mrt_int)md[k];
+    }
+    *nd = (int)n;
+    return 0;
+}
+
+static int from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out);
+
+static int handle_from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out)
+{
+    mxArray *in[1], *txt = NULL;
+    char name[256];
+    in[0] = (mxArray *)a;
+    if (callml(1, &txt, 1, in, "func2str") || !txt ||
+        mxGetString(txt, name, sizeof name) != 0) {
+        if (txt) {
+            mxDestroyArray(txt);
+        }
+        return mrt_error(c, "ipc:mex:handle", "Could not read a function handle argument.");
+    }
+    mxDestroyArray(txt);
+    if (name[0] == '@') {
+        return mrt_error(c, "ipc:mex:anonymous",
+                         "Anonymous functions made in MATLAB cannot be passed to the converted code; "
+                         "pass a handle to a named function.");
+    }
+    /* looked up by name when it is called: converted functions, then mrt */
+    return mrt_g_fhandle(c, name, NULL, out);
+}
+
+static int from_mx(mrt_ctx *c, const mxArray *a, mrt_val **out)
+{
+    mrt_int d[MRT_MAXND];
+    int nd;
+    mrt_val *v;
+    *out = NULL;
+    if (mxIsSparse(a)) {
+        return unsupported(c, a);
+    }
+    switch (mxGetClassID(a)) {
+    case mxDOUBLE_CLASS:
+        if (dims_in(c, a, &nd, d)) {
+            return MRT_ERR;
+        }
+        v = mrt_new(c, MRT_DOUBLE, mxIsComplex(a) ? 1 : 0, nd, d);
+        if (!v) {
+            return MRT_ERR;
+        }
+        if (v->n > 0) {
+            if (mxIsComplex(a)) {
+                memcpy(mrt_cx(v), mxGetComplexDoubles(a), (size_t)v->n * 2 * sizeof(double));
+            } else {
+                memcpy(mrt_re(v), mxGetDoubles(a), (size_t)v->n * sizeof(double));
+            }
+        }
+        break;
+    case mxLOGICAL_CLASS:
+        if (dims_in(c, a, &nd, d)) {
+            return MRT_ERR;
+        }
+        v = mrt_new(c, MRT_LOGICAL, 0, nd, d);
+        if (!v) {
+            return MRT_ERR;
+        }
+        if (v->n > 0) {
+            const mxLogical *p = mxGetLogicals(a);
+            mrt_int k;
+            for (k = 0; k < v->n; k++) {
+                mrt_lg(v)[k] = p[k] ? 1 : 0;
+            }
+        }
+        break;
+    case mxCHAR_CLASS:
+        if (dims_in(c, a, &nd, d)) {
+            return MRT_ERR;
+        }
+        v = mrt_new(c, MRT_CHAR, 0, nd, d);
+        if (!v) {
+            return MRT_ERR;
+        }
+        if (v->n > 0) {
+            const mxChar *p = mxGetChars(a);
+            mrt_int k;
+            for (k = 0; k < v->n; k++) {
+                mrt_ch(v)[k] = (mrt_char)p[k];
+            }
+        }
+        break;
+    case mxCELL_CLASS: {
+        mrt_int k;
+        if (dims_in(c, a, &nd, d)) {
+            return MRT_ERR;
+        }
+        v = mrt_new(c, MRT_CELL, 0, nd, d);
+        if (!v) {
+            return MRT_ERR;
+        }
+        for (k = 0; k < v->n; k++) {
+            const mxArray *e = mxGetCell(a, (mwIndex)k);
+            mrt_val *ev;
+            if (!e) {
+                continue;   /* new cells hold [] */
+            }
+            if (from_mx(c, e, &ev)) {
+                mrt_free(v);
+                return MRT_ERR;
+            }
+            mrt_free(mrt_cells(v)[k]);
+            mrt_cells(v)[k] = ev;
+        }
+        break;
+    }
+    case mxSTRUCT_CLASS: {
+        int j, nf = mxGetNumberOfFields(a);
+        const char **names;
+        mrt_int k;
+        if (strcmp(mxGetClassName(a), "struct") != 0) {
+            return unsupported(c, a);
+        }
+        if (dims_in(c, a, &nd, d)) {
+            return MRT_ERR;
+        }
+        names = (const char **)malloc((size_t)(nf > 0 ? nf : 1) * sizeof(char *));
+        if (!names) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        for (j = 0; j < nf; j++) {
+            names[j] = mxGetFieldNameByNumber(a, j);
+        }
+        v = mrt_new_struct(c, nd, d, nf, names);
+        free((void *)names);
+        if (!v) {
+            return MRT_ERR;
+        }
+        for (k = 0; k < v->n; k++) {
+            for (j = 0; j < nf; j++) {
+                const mxArray *e = mxGetFieldByNumber(a, (mwIndex)k, j);
+                mrt_val *ev;
+                if (!e) {
+                    continue;
+                }
+                if (from_mx(c, e, &ev)) {
+                    mrt_free(v);
+                    return MRT_ERR;
+                }
+                mrt_free(mrt_cells(v)[k * nf + j]);
+                mrt_cells(v)[k * nf + j] = ev;
+            }
+        }
+        break;
+    }
+    case mxFUNCTION_CLASS:
+        return handle_from_mx(c, a, out);
+    default:
+        return unsupported(c, a);
+    }
+    *out = v;
+    return 0;
+}
+
+/* ---- mrt -> MATLAB ---------------------------------------------------------- */
+static int to_mx(mrt_ctx *c, const mrt_val *v, mxArray **out);
+
+static int dims_out(const mrt_val *v, mwSize *d)
+{
+    int k;
+    for (k = 0; k < v->nd; k++) {
+        d[k] = (mwSize)v->dim[k];
+    }
+    return v->nd;
+}
+
+static int to_mx(mrt_ctx *c, const mrt_val *v, mxArray **out)
+{
+    mwSize d[MRT_MAXND];
+    int nd = dims_out(v, d);
+    mxArray *a = NULL;
+    mrt_int k;
+    *out = NULL;
+    switch (v->cls) {
+    case MRT_DOUBLE:
+        a = mxCreateNumericArray((mwSize)nd, d, mxDOUBLE_CLASS, v->cplx ? mxCOMPLEX : mxREAL);
+        if (a && v->n > 0) {
+            if (v->cplx) {
+                memcpy(mxGetComplexDoubles(a), mrt_cx(v), (size_t)v->n * 2 * sizeof(double));
+            } else {
+                memcpy(mxGetDoubles(a), mrt_re(v), (size_t)v->n * sizeof(double));
+            }
+        }
+        break;
+    case MRT_LOGICAL:
+        a = mxCreateLogicalArray((mwSize)nd, d);
+        if (a) {
+            mxLogical *p = mxGetLogicals(a);
+            for (k = 0; k < v->n; k++) {
+                p[k] = mrt_lg(v)[k] ? 1 : 0;
+            }
+        }
+        break;
+    case MRT_CHAR:
+        a = mxCreateCharArray((mwSize)nd, d);
+        if (a) {
+            mxChar *p = mxGetChars(a);
+            for (k = 0; k < v->n; k++) {
+                p[k] = (mxChar)mrt_ch(v)[k];
+            }
+        }
+        break;
+    case MRT_CELL:
+        a = mxCreateCellArray((mwSize)nd, d);
+        if (a) {
+            for (k = 0; k < v->n; k++) {
+                mxArray *e;
+                if (to_mx(c, mrt_cells(v)[k], &e)) {
+                    mxDestroyArray(a);
+                    return MRT_ERR;
+                }
+                mxSetCell(a, (mwIndex)k, e);
+            }
+        }
+        break;
+    case MRT_STRUCT: {
+        int j;
+        a = mxCreateStructArray((mwSize)nd, d, v->nf, (const char **)v->fn);
+        if (a) {
+            for (k = 0; k < v->n; k++) {
+                for (j = 0; j < v->nf; j++) {
+                    mxArray *e;
+                    if (to_mx(c, mrt_cells(v)[k * v->nf + j], &e)) {
+                        mxDestroyArray(a);
+                        return MRT_ERR;
+                    }
+                    mxSetFieldByNumber(a, (mwIndex)k, j, e);
+                }
+            }
+        }
+        break;
+    }
+    case MRT_FUNC: {
+        const mrt_fhandle *h = (const mrt_fhandle *)v->data;
+        mxArray *in[1], *r = NULL;
+        if (h->anon) {
+            return mrt_error(c, "ipc:mex:anonymousOut",
+                             "An anonymous function made by the converted code cannot be returned to MATLAB.");
+        }
+        in[0] = mxCreateString(h->name);
+        if (!in[0] || callml(1, &r, 1, in, "str2func")) {
+            if (in[0]) {
+                mxDestroyArray(in[0]);
+            }
+            return mrt_error(c, "ipc:mex:handle", "Could not return a function handle.");
+        }
+        mxDestroyArray(in[0]);
+        a = r;
+        break;
+    }
+    default:
+        return mrt_error(c, "ipc:mex:class", "Unknown value class.");
+    }
+    if (!a) {
+        return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+    }
+    *out = a;
+    return 0;
+}
+
+/* ---- random generator state shared with MATLAB ---------------------------- */
+#ifdef IPC_RNG
+/* MATLAB's rng settings (Seed and State uint32) <-> mrt's (double) */
+static mxArray *num_to_double(const mxArray *a)
+{
+    mxArray *in[1], *r = NULL;
+    in[0] = (mxArray *)a;
+    if (callml(1, &r, 1, in, "double")) {
+        return NULL;
+    }
+    return r;
+}
+
+static int rng_from_matlab(mrt_ctx *c)
+{
+    mxArray *s = NULL, *t;
+    mrt_val *v = NULL, *in[1];
+    int rc, j;
+    static const char *const conv[2] = { "Seed", "State" };
+    if (callml(1, &s, 0, NULL, "rng") || !s) {
+        return mrt_error(c, "ipc:mex:rng", "Could not read MATLAB's random number generator settings.");
+    }
+    t = mxDuplicateArray(s);
+    mxDestroyArray(s);
+    for (j = 0; j < 2 && t; j++) {
+        mxArray *f = mxGetField(t, 0, conv[j]);
+        if (f && !mxIsDouble(f)) {
+            mxArray *d = num_to_double(f);
+            if (!d) {
+                mxDestroyArray(t);
+                return mrt_error(c, "ipc:mex:rng", "Could not read MATLAB's random number generator settings.");
+            }
+            mxSetField(t, 0, conv[j], d);
+            mxDestroyArray(f);
+        }
+    }
+    if (!t) {
+        return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+    }
+    rc = from_mx(c, t, &v);
+    mxDestroyArray(t);
+    if (rc) {
+        return MRT_ERR;
+    }
+    in[0] = v;
+    rc = mrt_call(c, "rng", 0, NULL, 1, in);
+    mrt_free(v);
+    return rc;
+}
+
+static int rng_to_matlab(mrt_ctx *c)
+{
+    mrt_val *s = NULL;
+    mxArray *a = NULL, *in[1];
+    int j;
+    static const char *const conv[2] = { "Seed", "State" };
+    if (mrt_call(c, "rng", 1, &s, 0, NULL)) {
+        return MRT_ERR;
+    }
+    if (to_mx(c, s, &a)) {
+        mrt_free(s);
+        return MRT_ERR;
+    }
+    mrt_free(s);
+    for (j = 0; j < 2; j++) {
+        mxArray *f = mxGetField(a, 0, conv[j]), *u = NULL, *x[1];
+        if (!f) {
+            continue;
+        }
+        x[0] = f;
+        if (callml(1, &u, 1, x, "uint32") || !u) {
+            mxDestroyArray(a);
+            return mrt_error(c, "ipc:mex:rng", "Could not set MATLAB's random number generator settings.");
+        }
+        mxSetField(a, 0, conv[j], u);
+        mxDestroyArray(f);
+    }
+    in[0] = a;
+    if (callml(0, NULL, 1, in, "rng")) {
+        mxDestroyArray(a);
+        return mrt_error(c, "ipc:mex:rng", "Could not set MATLAB's random number generator settings.");
+    }
+    mxDestroyArray(a);
+    return 0;
+}
+#endif
+
+/* ---- gateway ---------------------------------------------------------------- */
+typedef struct {
+    mrt_ctx *c;
+    mrt_val **in, **out;
+    int nin, nout;
+} call_t;
+
+static void call_free(call_t *k)
+{
+    int i;
+    if (k->in) {
+        for (i = 0; i < k->nin; i++) {
+            mrt_free(k->in[i]);
+        }
+        free(k->in);
+    }
+    if (k->out) {
+        for (i = 0; i < k->nout; i++) {
+            mrt_free(k->out[i]);
+        }
+        free(k->out);
+    }
+    free(k->c);
+}
+
+/* MATLAB error with the context's identifier and message (frees first) */
+static void fail(call_t *k)
+{
+    char id[128], msg[1024];
+    strcpy(id, k->c ? k->c->errid : "MATLAB:nomem");
+    strcpy(msg, k->c ? k->c->errmsg : "Out of memory.");
+    call_free(k);
+    if (id[0] && strchr(id, ':')) {
+        mexErrMsgIdAndTxt(id, "%s", msg);
+    }
+    mexErrMsgTxt(msg);
+}
+
+void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
+{
+    call_t k;
+    int i, rc, nslot;
+    memset(&k, 0, sizeof k);
+    k.c = (mrt_ctx *)malloc(sizeof(mrt_ctx));
+    if (!k.c) {
+        fail(&k);
+    }
+    mrt_ctx_init(k.c);
+    k.c->warn_display = 1;
+    k.c->warn_cb = cb_warning;
+    k.c->out_cb = cb_output;
+    k.nin = nrhs;
+    nslot = nlhs > 1 ? nlhs : 1;
+    k.in = (mrt_val **)calloc((size_t)(nrhs > 0 ? nrhs : 1), sizeof(mrt_val *));
+    k.out = (mrt_val **)calloc((size_t)nslot, sizeof(mrt_val *));
+    k.nout = nslot;
+    if (!k.in || !k.out) {
+        mrt_error(k.c, "MATLAB:nomem", "Out of memory.");
+        fail(&k);
+    }
+    for (i = 0; i < nrhs; i++) {
+        if (from_mx(k.c, prhs[i], &k.in[i])) {
+            fail(&k);
+        }
+    }
+#ifdef IPC_RNG
+    if (rng_from_matlab(k.c)) {
+        fail(&k);
+    }
+#endif
+    rc = IPC_ENTRY(k.c, nlhs, k.out, nrhs, k.in);
+#ifdef IPC_RNG
+    {
+        /* the stream advances even when the call fails */
+        char id[128], msg[1024];
+        strcpy(id, k.c->errid);
+        strcpy(msg, k.c->errmsg);
+        mrt_clear_error(k.c);
+        if (rng_to_matlab(k.c)) {
+            fail(&k);
+        }
+        strcpy(k.c->errid, id);
+        strcpy(k.c->errmsg, msg);
+    }
+#endif
+    if (rc) {
+        fail(&k);
+    }
+    for (i = 0; i < nslot; i++) {
+        if (!k.out[i]) {
+            if (i < nlhs) {
+                mrt_error(k.c, "MATLAB:unassignedOutputs", "One or more output arguments not assigned during call to '%s'.",
+                          STR(IPC_ENTRY) + 4);
+                break;
+            }
+            continue;
+        }
+        if (to_mx(k.c, k.out[i], &plhs[i])) {
+            break;
+        }
+    }
+    if (i < nslot) {
+        int j;
+        for (j = 0; j < i; j++) {
+            if (plhs[j]) {
+                mxDestroyArray(plhs[j]);
+                plhs[j] = NULL;
+            }
+        }
+        fail(&k);
+    }
+    call_free(&k);
+}

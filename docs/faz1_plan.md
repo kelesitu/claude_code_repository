@@ -20,7 +20,7 @@ Amaç: amaç ve kısıt fonksiyonlarınızı (MATLAB kodu) C'ye çevirip MEX ola
 | 1 | MATLAB ayrıştırıcısı (dönüştürücünün ön ucu) ve kod envanteri aracı `ip_envanter` | Yazıldı. Envanter, kodunuz hazır olduğunda son denetim olarak kullanılacak (isteğe bağlı) |
 | 2 | Temel fonksiyon ve dil kapsamı listesi ([faz1_temel_liste.md](faz1_temel_liste.md)) ve MATLAB ölçümü `ip_ref_run('temel')` | Referans alındı: `matlab/ref/out/ref_temel.mat` (5388 vaka) |
 | 3 | C çalışma kütüphanesi: MATLAB değer türü (sınıf, boyut, karmaşıklık) ve listedeki fonksiyonlar; Linux'ta referansa karşı, sonra N4 | Rastgele sayılar dışında tamam. Linux'ta 5374 vaka MATLAB ile aynı, 11 bilinen fark (aşağıda), 3 vaka anonim fonksiyon içerdiği için dönüştürücüyü bekliyor |
-| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | `ipc_c` yazıldı; Octave'a karşı 103 vakanın 84'ü aynı, kalanlar MATLAB verisini (`ip_ref_run('donustur')`) bekliyor. Sırada MEX geçidi ve Control nesneleri |
+| 4 | Dönüştürücü: dil yapılarını kapsayan deneme fonksiyonları C'ye çevrilip MATLAB ile karşılaştırılır | `ipc_c` ve MEX derleyicisi `ipc_build` yazıldı. Octave'a karşı 103 vakanın 84'ü aynı; kalanlar MATLAB verisini bekliyor (`ip_ref_run('donustur')`, `ipc_mex_test`). Sırada Control nesneleri |
 | 5 | Örnek amaç ve kısıt fonksiyonları (benim yazdığım): MATLAB ile C'nin değerleri, sayısal türev tutarlılığı, süre, parfor | |
 | 6 | Faz2: interior-point çözücü | |
 
@@ -177,6 +177,26 @@ R = ipc_c({'dosya1.m', 'dosya2.m'}, 'Out', 'uretilen.c');
 - **Desteklenmeyenler** (dönüştürme sırasında satır numarasıyla hata verir): betik dosyaları, iç içe fonksiyonlar, `global`/`persistent`, `"..."` metinleri, tam sayı sabitleri (`0x..`, `..u8`), `eval` ve benzerleri.
 - **Kütüphanede olmayan bir fonksiyon** dönüştürmeyi durdurmaz: bir uyarıyla listelenir (`R.missing`). Çağrı çalıştığında adla aranır; bulunamazsa MATLAB gibi `MATLAB:UndefinedFunction` hatası verir.
 - **Bellek:** her deyimin ara değerleri deyim sonunda bırakılır. ASan/UBSan altında üretilen kodda ve kütüphanede bellek hatası ya da sızıntı yok.
+
+**MEX olarak derleme:** `ipc_build` dosyaları dönüştürür ve her dosya için bir MEX dosyası derler (`amac.m` → `amac_c.mexw64`). MEX dosyası özgün fonksiyonla aynı biçimde çağrılır:
+
+```matlab
+addpath matlab/faz1
+R = ipc_build({'amac.m', 'kisit.m'});   % amac_c, kisit_c
+f = amac_c(x);                           % amac(x) ile aynı
+```
+
+- **Değer türleri:** girdiler ve çıktılar MATLAB'daki türleriyle geçer: double (gerçel/karmaşık), logical, char, hücre ve yapı dizileri (her boyutta) ve adlı fonksiyon tutamaçları. Desteklenmeyen bir tür (single, tam sayı, seyrek, nesne) türün adıyla hata verir; sessizce dönüştürülmez.
+- **nargout:** olduğu gibi geçer; `varargout` ve `ans` MATLAB'daki gibi davranır.
+- **Hatalar, uyarılar ve çıktı:**
+  - hatalar aynı kimlik ve iletiyle MATLAB hatası olur;
+  - uyarılar MATLAB'ın uyarı durumuna ve `lastwarn`'a gider;
+  - `fprintf`/`disp` komut penceresine yazar.
+- **Rastgele sayılar:** kod rastgele sayı kullanıyorsa MEX dosyası MATLAB'ın genel akışını (`rng`) çağrıdan önce okur, sonra geri yazar. Böylece `rand`/`randn`/… MATLAB'ın kendi dizisini sürdürür. Octave'da MATLAB biçimli bir `rng` ile denendi: değerler MATLAB'ın twister dizisiyle aynı ve çağrılar arasında süreklilik var.
+- **Derleme:** mrt kütüphanesi bir kez `build_mex/mrt_<mexext>` altına derlenir; yalnız kaynağı değişirse yeniden derlenir.
+- **İş parçacığı güvenliği:** genel durum yok; her çağrı kendi bağlamını kurar.
+
+`ipc_mex_test` deneme fonksiyonlarını bu yolla derler ve her vakayı MATLAB'da ve MEX üzerinden çalıştırıp karşılaştırır: çıktıların türü, boyutu ve bitleri, hata kimlikleri ve iletileri, uyarılar. Süreleri de ölçer. Rapor `matlab/faz1/out/ipc_mex_rapor.txt` dosyasına yazılır. Octave'da (mkoctfile) aynı geçitle 103 vakadan farkların hepsi yukarıdaki Octave farkları ve hata kimlikleriydi. Listenin tamamı Octave'ın yorumlayıcısında 230 ms, MEX ile 9 ms sürdü.
 
 **Denetim:** `tests/m/conv/cv_*.m` dil yapılarını kapsayan deneme fonksiyonlarıdır. `ip_ref_run('donustur')` bunları MATLAB'da çalıştırıp kaydeder. Aynı çağrılar dönüştürülmüş C üzerinde yapılır ve sonuçlar `tests/py/ref_temel_check.py --gen` ile karşılaştırılır.
 
