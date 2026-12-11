@@ -26,3 +26,6 @@ probe7     toplam   33 | basarili   33 | MATLAB hatasi   0 | betik hatasi   0
 robust     toplam  186 | basarili  181 | MATLAB hatasi   5 | betik hatasi   0
 delay      toplam 1177 | basarili 1060 | MATLAB hatasi 117 | betik hatasi   0
 temel      toplam 5388 | basarili 5094 | MATLAB hatasi 294 | betik hatasi   0
+rasgele    toplam 1232 | basarili 1162 | MATLAB hatasi  70 | betik hatasi   0
+temel2     toplam  380 | basarili  290 | MATLAB hatasi  90 | betik hatasi   0
+donustur   toplam  103 | basarili   77 | MATLAB hatasi  26 | betik hatasi   0
