@@ -1,0 +1,131 @@
+function kg_uret(cikti)
+%KG_URET  Language Fundamentals code-generation tests in one step.
+%   kg_uret  (or kg_uret(folder)) does three things:
+%     1. runs kg_matris, kg_veri, kg_islec and kg_dongu on the input sets in
+%        kg_girdiler and saves the MATLAB results to kg_temel_ref.mat;
+%     2. generates C code (MATLAB Coder, 'lib', C only) for each function in
+%        its own folder: <folder>/kg_matris, ... ;
+%     3. packs the .c/.h files, the .mat file and any error log into
+%        <folder>/kg_temel_paket.zip.
+%   The default folder is 'out' next to this file. Upload the zip file to
+%   matlab/code_generation/temel/out/ in the repository.
+%   A function that fails code generation is reported in kg_hatalar.txt
+%   (message text and line only) and the other functions still run.
+%   Needs MATLAB Coder; works on R2019b and later.
+
+burada = fileparts(mfilename('fullpath'));
+if nargin < 1
+    cikti = fullfile(burada, 'out');
+end
+addpath(burada);
+if ~exist(cikti, 'dir')
+    mkdir(cikti);
+end
+
+% ---- 1. MATLAB reference results ---------------------------------------
+G = kg_girdiler();
+adlar = fieldnames(G);
+ref = struct();
+for i = 1:numel(adlar)
+    ad = adlar{i};
+    fn = str2func(['kg_' ad]);
+    vakalar = G.(ad);
+    for k = 1:numel(vakalar)
+        ref.(ad)(k).girdi = vakalar{k};
+        ref.(ad)(k).cikti = fn(vakalar{k}{:});
+    end
+end
+ref.surum = version;
+refDosya = fullfile(cikti, 'kg_temel_ref.mat');
+save(refDosya, '-struct', 'ref', '-v7');
+fprintf('Reference results: %s\n', refDosya);
+
+% ---- 2. C code -----------------------------------------------------------
+cfg = coder.config('lib');
+cfg = ayarla(cfg, 'TargetLang', 'C');
+cfg = ayarla(cfg, 'GenCodeOnly', true);
+cfg = ayarla(cfg, 'GenerateReport', true);
+cfg = ayarla(cfg, 'SupportNonFinite', true);
+cfg = ayarla(cfg, 'SaturateOnIntegerOverflow', true);
+cfg = ayarla(cfg, 'DynamicMemoryAllocation', 'AllVariableSizeArrays');
+cfg = ayarla(cfg, 'FilePartitionMethod', 'MapMFileToCFile');
+cfg = ayarla(cfg, 'GenerateComments', true);
+cfg = ayarla(cfg, 'MATLABSourceComments', true);
+cfg = ayarla(cfg, 'GenerateExampleMain', 'DoNotGenerate');
+cfg = ayarla(cfg, 'EnableOpenMP', false);
+
+dmat  = coder.typeof(0, [Inf Inf], [1 1]);
+drow  = coder.typeof(0, [1 Inf], [0 1]);
+crow  = coder.typeof('a', [1 Inf], [0 1]);
+i32r  = coder.typeof(int32(0), [1 Inf], [0 1]);
+u8r   = coder.typeof(uint8(0), [1 Inf], [0 1]);
+giris = struct( ...
+    'matris', {{dmat, drow, 0}}, ...
+    'veri',   {{drow, i32r, u8r, crow}}, ...
+    'islec',  {{dmat, dmat, drow, drow}}, ...
+    'dongu',  {{0, drow, crow}});
+
+logDosya = fullfile(cikti, 'kg_hatalar.txt');
+if exist(logDosya, 'file')
+    delete(logDosya);
+end
+paket = {refDosya};
+for i = 1:numel(adlar)
+    ad = ['kg_' adlar{i}];
+    hedef = fullfile(cikti, ad);
+    fprintf('codegen %s ... ', ad);
+    try
+        evalin('base', 'clear kgInfo');
+        codegen('-config', cfg, ad, '-args', giris.(adlar{i}), '-d', hedef, '-o', ad, ...
+                '-reportinfo', 'kgInfo');
+        fprintf('ok\n');
+        d = [dir(fullfile(hedef, '*.c')); dir(fullfile(hedef, '*.h'))];
+        for j = 1:numel(d)
+            paket{end + 1} = fullfile(hedef, d(j).name); %#ok<AGROW>
+        end
+    catch err
+        fprintf('FAILED (see kg_hatalar.txt)\n');
+        hataYaz(logDosya, ad, err);
+    end
+end
+if exist(logDosya, 'file')
+    paket{end + 1} = logDosya;
+end
+
+% ---- 3. package ----------------------------------------------------------
+zipDosya = fullfile(cikti, 'kg_temel_paket.zip');
+zip(zipDosya, paket, cikti);
+fprintf('Package: %s\n', zipDosya);
+end
+
+function cfg = ayarla(cfg, ad, deger)
+% set a configuration property only if this MATLAB release has it
+if isprop(cfg, ad)
+    cfg.(ad) = deger;
+end
+end
+
+function hataYaz(logDosya, ad, err)
+% codegen messages: type, text and line in our own .m files
+fid = fopen(logDosya, 'a');
+fprintf(fid, '== %s ==\n%s\n', ad, err.message);
+try
+    info = evalin('base', 'kgInfo');
+    for k = 1:numel(info.Messages)
+        m = info.Messages(k);
+        satir = 0;
+        try
+            metin = m.File.Text;
+            satir = 1 + sum(metin(1:max(m.StartIndex, 1)) == newline);
+            [~, dosya] = fileparts(m.File.Path);
+        catch
+            dosya = '?';
+        end
+        fprintf(fid, '  [%s] %s.m:%d  %s\n', m.Type, dosya, satir, m.Text);
+    end
+catch
+    fprintf(fid, '  (no message list in this release; open the codegen report)\n');
+end
+fprintf(fid, '\n');
+fclose(fid);
+end
