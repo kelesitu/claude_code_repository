@@ -5,6 +5,8 @@
  */
 #include "mrt_internal.h"
 
+#include <string.h>
+
 mrt_z mrt_z_make(double re, double im)
 {
     mrt_z z;
@@ -38,9 +40,94 @@ mrt_z mrt_z_div(mrt_z a, mrt_z b)
     return mrt_z_make((a.re * r + a.im) / d, (a.im * r - a.re) / d);
 }
 
+/* a with the low 32 bits of its significand cleared (exact split) */
+static double hi_part(double a)
+{
+    uint64_t u;
+    memcpy(&u, &a, sizeof u);
+    u &= (uint64_t)0xFFFFFFFF00000000u;
+    memcpy(&a, &u, sizeof a);
+    return a;
+}
+
+/* sqrt(x^2 + y^2) the way MATLAB's abs rounds: the classic fdlibm
+   arrangement, which splits the larger operand so that x^2 + y^2 is
+   formed almost exactly before the square root */
+double mrt__hypot(double x, double y)
+{
+    double a = fabs(x), b = fabs(y), w, t1, t2, r;
+    int ea, eb, k = 0;
+    if (isinf(a) || isinf(b)) {
+        return INFINITY;
+    }
+    if (isnan(a) || isnan(b)) {
+        return NAN;
+    }
+    if (b > a) {
+        w = a;
+        a = b;
+        b = w;
+    }
+    if (b == 0.0) {
+        return a;
+    }
+    frexp(a, &ea);
+    frexp(b, &eb);
+    if (ea - eb > 60) {
+        return a + b;                       /* b is below half an ulp of a */
+    }
+    if (ea > 500) {                         /* squares would overflow */
+        a = ldexp(a, -600);
+        b = ldexp(b, -600);
+        k = 600;
+    } else if (eb < -500) {                 /* squares would underflow */
+        a = ldexp(a, 600);
+        b = ldexp(b, 600);
+        k = -600;
+    }
+    w = a - b;
+    if (w > b) {
+        t1 = hi_part(a);
+        t2 = a - t1;
+        r = sqrt(t1 * t1 - (b * (-b) - t2 * (a + t1)));
+    } else {
+        double y1 = hi_part(b), y2 = b - y1, a2 = a + a;
+        t1 = hi_part(a2);
+        t2 = a2 - t1;
+        r = sqrt(t1 * y1 - (w * (-w) - (t1 * y2 + t2 * b)));
+    }
+    return k ? ldexp(r, k) : r;
+}
+
+/* atan2 in the classic fdlibm arrangement (atan(|y/x|), then the
+   quadrant from pi with its low part), which is how MATLAB's angle and
+   atan2 round */
+double mrt__atan2(double y, double x)
+{
+    static const double pi_lo = 1.2246467991473531772e-16;
+    double z;
+    int ex, ey;
+    if (isnan(x) || isnan(y) || y == 0.0 || x == 0.0 || isinf(x) || isinf(y)) {
+        return atan2(y, x);
+    }
+    frexp(x, &ex);
+    frexp(y, &ey);
+    if (ey - ex > 60) {
+        z = 0.5 * M_PI + 0.5 * pi_lo;
+    } else if (x < 0.0 && ey - ex < -60) {
+        z = 0.0;
+    } else {
+        z = atan(fabs(y / x));
+    }
+    if (x > 0.0) {
+        return y < 0.0 ? -z : z;
+    }
+    return y < 0.0 ? (z - pi_lo) - M_PI : M_PI - (z - pi_lo);
+}
+
 double mrt_z_abs(mrt_z a)
 {
-    return hypot(a.re, a.im);
+    return mrt__hypot(a.re, a.im);
 }
 
 mrt_z mrt_z_exp(mrt_z a)

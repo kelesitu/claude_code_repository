@@ -223,6 +223,12 @@ Octave'a karşı 103 vakanın 84'ü aynı. Kalan 19 vaka Octave'ın MATLAB'dan a
   Tam sayı kabul etmeyen bir fonksiyon MATLAB'daki gibi tür hatası verir; single girdiler double'da hesaplanıp single'a döner.
 - **MATLAB Coder çıktısı:** `tests/py/kg_coder_check.py` kullanıcının ürettiği C paketini derleyip MATLAB referansıyla karşılaştırır: 1212 alan aynı, 9 alan 4 ulp içinde, 26 alan bilinen Coder farkı (dizi sınırı dışına yazarak büyütme; küme fonksiyonlarının sıralı girdi varsayması), 0 FAIL.
 - **ipc_c + mrt:** `tests/py/kg_mrt_check.py` aynı .m dosyalarını `ipc_c` ile çevirip MATLAB referansıyla karşılaştırır: kg_matris 456, kg_veri 417, kg_islec 270, kg_dongu 108 alan; 1251/1251 aynı. ASan altında da temiz. Tüm yerleşik fonksiyonlar single, single karmaşık ve tam sayı girdilerle ASan/UBSan altında tarandı (15350 çağrı, bellek hatası yok).
+- **MATLAB'da MEX (`kg_mex_test`, R2019b, VS2017):** ilk koşuda 1251 alanın 1244'ü bit bit aynıydı; 7 fark 1 ulp idi. Bunlar giderildi:
+  - `linspace`: MATLAB `d1 + (k*(d2-d1))/n1` hesaplıyor, `d1 == -d2` ise `d2*(2k-n1)/n1`;
+  - karmaşık `abs` ve `hypot`: fdlibm düzeninde (büyük terimi bölüp kareler toplamını neredeyse tam kuran) kendi `mrt__hypot`'umuz; platform kütüphanesinden bağımsız;
+  - `angle`/`atan2`: fdlibm düzeninde `atan(|y/x|)` ve π'nin düşük kısmıyla düzeltme (`mrt__atan2`);
+  - negatif gerçel tabanın kesirli üssü: `exp(y*log(x))` (y = 0.5 için `sqrt`).
+  Linux'ta kg denetimi artık 1251 alanın 1249'unda bit bit aynı. Kalan 2 alan (`logspace` ve dizi `.^`) ile ref_temel'deki bazı 1 ulp farklar MATLAB'ın dizi işlemlerinde kullandığı vektör matematik kütüphanesinden geliyor: MATLAB'ın sonucu doğru yuvarlanmış değerden 0.5 ulp'ten fazla uzak, bizimki doğru yuvarlanmış. Bunlar o kütüphanenin iç algoritması bilinmeden aynen üretilemez.
 
 ## Control/Robust modelleri C'de
 

@@ -377,7 +377,9 @@ static int npoints(mrt_ctx *c, int nin, mrt_val *const *in, double def, mrt_int 
 
 static double lin_pt(double a, double b, mrt_int k, mrt_int n1)
 {
-    double v = (a * (double)(n1 - k) + b * (double)k) / (double)n1;
+    /* MATLAB: d1 + (k*(d2-d1))/n1; a symmetric range (d1 == -d2) is
+       computed as d2*(2k-n1)/n1 so that the points are symmetric */
+    double v = a == -b ? b * (double)(2 * k - n1) / (double)n1 : a + ((double)k * (b - a)) / (double)n1;
     if (!isfinite(v) && isfinite(a) && isfinite(b)) {
         v = a + (double)k * (b / (double)n1 - a / (double)n1);
     }

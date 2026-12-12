@@ -362,7 +362,7 @@ static mrt_z ucplx(int op, mrt_z z, int *isr)
     mrt_z w;
     *isr = 0;
     switch (op) {
-    case U_ABS: *isr = 1; return mrt_z_make(hypot(z.re, z.im), 0.0);
+    case U_ABS: *isr = 1; return mrt_z_make(mrt__hypot(z.re, z.im), 0.0);
     case U_SIGN: {
         double a = hypot(z.re, z.im);
         if (a == 0.0) {
@@ -444,7 +444,7 @@ static mrt_z ucplx(int op, mrt_z z, int *isr)
     case U_CONJ: return mrt_z_make(z.re, -z.im);
     case U_ANGLE:
         *isr = 1;
-        return mrt_z_make((z.re == 0.0 && z.im == 0.0) ? 0.0 : atan2(z.im, z.re), 0.0);
+        return mrt_z_make((z.re == 0.0 && z.im == 0.0) ? 0.0 : mrt__atan2(z.im, z.re), 0.0);
     case U_ROUND: return mrt_z_make(round(z.re), round(z.im));
     case U_FIX: return mrt_z_make(trunc(z.re), trunc(z.im));
     case U_FLOOR: return mrt_z_make(floor(z.re), floor(z.im));
@@ -878,25 +878,6 @@ static double sinpi_r(double t)
     }
 }
 
-static double cospi_r(double t)
-{
-    double n, r;
-    int m;
-    if (!isfinite(t)) {
-        return NAN;
-    }
-    t = fmod(t, 2.0);
-    n = floor(2.0 * t + 0.5);
-    r = (t - 0.5 * n) * M_PI;
-    m = (int)fmod(fmod(n, 4.0) + 4.0, 4.0);
-    switch (m) {
-    case 0: return cos(r);
-    case 1: return r == 0.0 ? 0.0 : -sin(r);
-    case 2: return -cos(r);
-    default: return r == 0.0 ? 0.0 : sin(r);
-    }
-}
-
 /* real x.^y; *cx set (and *zr filled) for a negative base with a
    non-integer exponent: |x|^y * (cos(pi y) + i sin(pi y)) */
 static double pow_r(double x, double y, int *cx, mrt_z *zr)
@@ -906,9 +887,9 @@ static double pow_r(double x, double y, int *cx, mrt_z *zr)
         return NAN;              /* MATLAB: 1^NaN is NaN */
     }
     if (x < 0.0 && isfinite(y) && y != floor(y)) {
-        double r = pow(-x, y);
+        /* MATLAB: exp(y*log(x)) on the complex plane (sqrt for y = 0.5) */
         *cx = 1;
-        *zr = mrt_z_make(r * cospi_r(y), r * sinpi_r(y));
+        *zr = y == 0.5 ? mrt_z_sqrt(mrt_z_make(x, 0.0)) : mrt_z_pow(mrt_z_make(x, 0.0), mrt_z_make(y, 0.0));
         return 0.0;
     }
     return pow(x, y);
@@ -919,7 +900,7 @@ static double atan2_r(double y, double x)
     if (y == 0.0 && x == 0.0) {
         return 0.0;              /* MATLAB: atan2(+-0, +-0) = +0 */
     }
-    return atan2(y, x);
+    return mrt__atan2(y, x);
 }
 
 static double hypot_r(double x, double y)
@@ -927,7 +908,7 @@ static double hypot_r(double x, double y)
     if (isnan(x) || isnan(y)) {
         return NAN;              /* MATLAB: hypot(Inf, NaN) is NaN */
     }
-    return hypot(x, y);
+    return mrt__hypot(x, y);
 }
 
 static double breal(int op, double x, double y)
