@@ -1,0 +1,12 @@
+kg_mex_test  2026-12-13 02:22:38  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
+compiler: Microsoft Visual C++ 2017 (C) 15.0
+build: 38.2 s, 4 MEX files, missing: 
+fields: 1244 same of 1251; differences: 7
+one pass over all cases: MATLAB 25.28 ms, MEX 9.32 ms
+FARK kg_matris case 1: lin: 1 of 6 elements differ, first at 3: 0.19999999999999996 vs 0.20000000000000001
+FARK kg_matris case 1: logsp: 1 of 4 elements differ, first at 3: 21.544346900318835 vs 21.544346900318832
+FARK kg_veri case 3: cx_angle: 1 of 6 elements differ, first at 1: 0.0078429764378257338 vs 0.0078429764378257355
+FARK kg_islec case 1: pow_AB: 1 of 9 elements differ, first at 3: 1.4142135623730949 vs 1.4142135623730951
+FARK kg_islec case 1: pow_neg: 1 of 1 elements differ, first at 1: 1+1.732050807568877i vs 1+1.7320508075688772i
+FARK kg_islec case 2: pow_neg: 1 of 1 elements differ, first at 1: 1+1.732050807568877i vs 1+1.7320508075688772i
+FARK kg_islec case 3: pow_neg: 1 of 1 elements differ, first at 1: 1+1.732050807568877i vs 1+1.7320508075688772i
