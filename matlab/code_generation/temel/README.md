@@ -32,3 +32,17 @@ every output field with `kg_temel_ref.mat`. Fields where Coder R2019b
 output differs from MATLAB by design (growth through an out-of-range index,
 set functions assuming sorted input) are reported as known Coder
 differences.
+
+## Our converter as MEX (ipc_build)
+
+In MATLAB, from this folder:
+
+```matlab
+kg_mex_test
+```
+
+Builds `kg_matris`, `kg_veri`, `kg_islec` and `kg_dongu` with `ipc_build`
+(MEX files in `build_mex/kg_test`), runs the `kg_girdiler` cases in MATLAB
+and through the MEX files, and compares every output field (class, size,
+complexity, values bit for bit), errors and warnings, plus the run time.
+Send back `out/kg_mex_rapor.txt`.
