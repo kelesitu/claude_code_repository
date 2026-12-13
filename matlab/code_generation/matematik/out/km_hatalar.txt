@@ -1,0 +1,154 @@
+== km_aritmetik ==
+
+  [Error] km_aritmetik.m:36  Error calling 'round'. This call-site passes more inputs to this function than it can accept.
+  [Error] km_aritmetik.m:37  Error calling 'round'. This call-site passes more inputs to this function than it can accept.
+  [Error] km_aritmetik.m:58  Function 'perms' not supported for code generation.
+  [Error] km_aritmetik.m:59  Function 'perms' not supported for code generation.
+  [Error] km_aritmetik.m:75  Argument must be a constant. MAGIC does not support variable-size output.
+  [Error] km_aritmetik.m:75  Function call failed.
+
+== km_ozel ==
+
+  [Error] km_ozel.m:39  Function 'legendre' not supported for code generation.
+  [Error] km_ozel.m:40  Function 'legendre' not supported for code generation.
+  [Error] km_ozel.m:41  Function 'legendre' not supported for code generation.
+  [Error] km_ozel.m:44  Function 'ellipj' not supported for code generation.
+  [Error] km_ozel.m:44  Undefined function or variable 'sn'. The first assignment to a local variable determines its class.
+  [Error] km_ozel.m:44  Undefined function or variable 'cn'. The first assignment to a local variable determines its class.
+  [Error] km_ozel.m:44  Undefined function or variable 'dn'. The first assignment to a local variable determines its class.
+  [Error] km_ozel.m:45  Undefined function or variable 'sn'. The first assignment to a local variable determines its class.
+
+== km_bessel ==
+
+  [Error] km_bessel.m:12  Function 'bessely' not supported for code generation.
+  [Error] km_bessel.m:14  Function 'besselk' not supported for code generation.
+  [Error] km_bessel.m:17  Function 'besselk' not supported for code generation.
+  [Error] km_bessel.m:18  Function 'besselh' not supported for code generation.
+  [Error] km_bessel.m:19  Function 'besselh' not supported for code generation.
+  [Error] km_bessel.m:21  Function 'besselk' not supported for code generation.
+
+== km_polinom ==
+
+  [Error] km_polinom.m:30  Function 'residue' not supported for code generation.
+  [Error] km_polinom.m:30  Undefined function or variable 'r'. The first assignment to a local variable determines its class.
+  [Error] km_polinom.m:30  Undefined function or variable 'pp'. The first assignment to a local variable determines its class.
+  [Error] km_polinom.m:30  Undefined function or variable 'k'. The first assignment to a local variable determines its class.
+  [Error] km_polinom.m:31  Undefined function or variable 'r'. The first assignment to a local variable determines its class.
+  [Error] km_polinom.m:32  Undefined function or variable 'pp'. The first assignment to a local variable determines its class.
+  [Error] km_polinom.m:33  Undefined function or variable 'k'. The first assignment to a local variable determines its class.
+
+== km_lineer ==
+
+  [Error] km_lineer.m:42  At least one argument must be complex when raising a matrix to a non-integer, scalar power.
+  [Error] km_lineer.m:42  Function call failed.
+  [Error] km_lineer.m:44  Function 'logm' not supported for code generation.
+  [Error] km_lineer.m:68  Option must be 'skew' or 'nonskew'.
+  [Error] km_lineer.m:68  Function call failed.
+
+== km_ayristir ==
+
+  [Error] km_ayristir.m:94  Function 'hess' not supported for code generation.
+  [Error] km_ayristir.m:94  Undefined function or variable 'P7'. The first assignment to a local variable determines its class.
+  [Error] km_ayristir.m:94  Undefined function or variable 'H7'. The first assignment to a local variable determines its class.
+  [Error] km_ayristir.m:95  Undefined function or variable 'P7'. The first assignment to a local variable determines its class.
+  [Error] km_ayristir.m:96  Undefined function or variable 'H7'. The first assignment to a local variable determines its class.
+
+== km_ozdeger ==
+
+  [Error] km_ozdeger.m:18  The 'chol' option is not supported for code generation.
+  [Error] km_ozdeger.m:18  Function call failed.
+  [Error] km_ozdeger.m:20  Left eigenvectors are not supported for code generation.
+  [Error] km_ozdeger.m:20  Function call failed.
+  [Error] km_ozdeger.m:20  Undefined function or variable 'V3'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:20  Undefined function or variable 'D3'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:20  Undefined function or variable 'W3'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:21  Undefined function or variable 'V3'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:22  Undefined function or variable 'D3'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:23  Undefined function or variable 'W3'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:24  The 'nobalance' option is not supported for code generation.
+  [Error] km_ozdeger.m:24  Function call failed.
+  [Error] km_ozdeger.m:25  Function 'balance' not supported for code generation.
+  [Error] km_ozdeger.m:25  Undefined function or variable 'T4'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:25  Undefined function or variable 'B4'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:26  Undefined function or variable 'T4'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:27  Undefined function or variable 'B4'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:28  Function 'balance' not supported for code generation.
+  [Error] km_ozdeger.m:28  Undefined function or variable 's5'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:28  Undefined function or variable 'p5'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:28  Undefined function or variable 'B5'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:29  Undefined function or variable 's5'. The first assignment to a local variable determines its class.
+  [Error] km_ozdeger.m:30  Undefined function or variable 'p5'. The first assignment to a local variable determines its class.
+  [Fatal] km_ozdeger.m:31  Error limit reached. Suppressing further error messages.
+
+== km_rasgele ==
+
+  [Error] km_rasgele.m:34  The generator must be 'twister', 'v5normal', or 'v4'.
+  [Error] km_rasgele.m:34  Function call failed.
+
+== km_ara1 ==
+
+  [Error] km_ara1.m:17  Unsupported method. Supported methods are 'linear', 'nearest', 'next', 'pchip', 'previous', 'spline', and 'v5cubic'.
+  [Error] km_ara1.m:17  Function call failed.
+  [Error] km_ara1.m:20  Unsupported method. Supported methods are 'linear', 'nearest', 'next', 'pchip', 'previous', 'spline', and 'v5cubic'.
+  [Error] km_ara1.m:20  Function call failed.
+  [Error] km_ara1.m:42  This structure does not have a field 'pieces'.
+  [Error] km_ara1.m:47  Function 'makima' not supported for code generation.
+
+== km_ara2 ==
+
+  [Error] km_ara2.m:20  Interpolation method must be one of the following: 'cubic', 'linear', 'nearest', or 'spline'.
+  [Error] km_ara2.m:20  Function call failed.
+  [Error] km_ara2.m:28  For code generation, INTERPN supports only the 'linear' and 'nearest' methods.
+  [Error] km_ara2.m:28  Function call failed.
+  [Error] km_ara2.m:29  For code generation, INTERPN supports only the 'linear' and 'nearest' methods.
+  [Error] km_ara2.m:29  Function call failed.
+
+== km_integral ==
+
+  [Error] km_integral.m:10  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:11  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:12  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:13  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:14  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:15  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:16  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:17  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:18  Function 'integral' not supported for code generation.
+  [Error] km_integral.m:21  Function 'integral2' not supported for code generation.
+  [Error] km_integral.m:22  Function 'integral2' not supported for code generation.
+  [Error] km_integral.m:23  Function 'integral2' not supported for code generation.
+  [Error] km_integral.m:24  Function 'integral2' not supported for code generation.
+  [Error] km_integral.m:25  Function 'integral3' not supported for code generation.
+  [Error] km_integral.m:26  Function 'integral3' not supported for code generation.
+
+== km_ode ==
+
+  [Error] km_ode.m:35  All inputs must be constant.
+  [Error] km_ode.m:35  Function call failed.
+  [Error] km_ode.m:36  Undefined function or variable 'opts2'. The first assignment to a local variable determines its class.
+  [Error] km_ode.m:36  Undefined function or variable 't7'. The first assignment to a local variable determines its class.
+  [Error] km_ode.m:36  Undefined function or variable 'y7'. The first assignment to a local variable determines its class.
+  [Error] km_ode.m:37  Undefined function or variable 't7'. The first assignment to a local variable determines its class.
+  [Error] km_ode.m:38  Undefined function or variable 'y7'. The first assignment to a local variable determines its class.
+
+== km_fourier ==
+
+  [Error] km_fourier.m:23  Only the 'nonsymmetric' option is supported in MATLAB Code Generation.
+  [Error] km_fourier.m:23  Function call failed.
+
+== km_seyrek ==
+
+  [Error] km_seyrek.m:44  The function mrdivide does not support sparse inputs for code generation.
+  [Error] km_seyrek.m:44  Function call failed.
+  [Error] km_seyrek.m:51  The function power does not support sparse inputs for code generation.
+  [Error] km_seyrek.m:51  Function call failed.
+  [Error] km_seyrek.m:75  The function norm does not support sparse inputs for code generation.
+  [Error] km_seyrek.m:75  Function call failed.
+  [Error] km_seyrek.m:76  The function norm does not support sparse inputs for code generation.
+  [Error] km_seyrek.m:76  Function call failed.
+
+== km_seyrek_coz ==
+
+  [Error] km_seyrek_coz.m:16  The function mrdivide does not support sparse inputs for code generation.
+  [Error] km_seyrek_coz.m:16  Function call failed.
+
