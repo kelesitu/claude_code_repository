@@ -58,9 +58,9 @@ The first codegen round rejected these, so they were taken out of the
 `km_*.m` files: `round(x,n)`, `perms`, `magic(n)` with a variable `n`,
 `legendre`, `ellipj`, `bessely`, `besselk`, `besselh`, `residue`, `logm`,
 a real matrix to a non-integer power, `issymmetric(A,tol)`, `hess`,
-`eig(...,'chol')`, `eig(...,'nobalance')`, `[V,D,W] = eig(A)`, `balance`,
+`qz`, `eig(...,'chol')`, `eig(...,'nobalance')`, `[V,D,W] = eig(A)`, `balance`,
 `rng(...,'v5uniform')`, `interp1` 'cubic'/'makima', `makima`, the
-`pp.pieces` field, `interp2` 'makima', `interpn` 'cubic'/'spline',
+`pp.pieces` and `pp.order` fields, `interp2` 'makima', `interpn` 'cubic'/'spline',
 `integral`, `integral2`, `integral3`, `odeset` with non-constant values,
 `ifft(...,'symmetric')`, and sparse `/`, `.^` and `norm`.
 
