@@ -51,3 +51,19 @@ km_uret('', {'ode', 'seyrek_coz'})
 
 The other functions' results and generated files are kept, and the zip again
 holds everything generated so far.
+
+## Calls MATLAB Coder R2019b does not accept
+
+The first codegen round rejected these, so they were taken out of the
+`km_*.m` files: `round(x,n)`, `perms`, `magic(n)` with a variable `n`,
+`legendre`, `ellipj`, `bessely`, `besselk`, `besselh`, `residue`, `logm`,
+a real matrix to a non-integer power, `issymmetric(A,tol)`, `hess`,
+`eig(...,'chol')`, `eig(...,'nobalance')`, `[V,D,W] = eig(A)`, `balance`,
+`rng(...,'v5uniform')`, `interp1` 'cubic'/'makima', `makima`, the
+`pp.pieces` field, `interp2` 'makima', `interpn` 'cubic'/'spline',
+`integral`, `integral2`, `integral3`, `odeset` with non-constant values,
+`ifft(...,'symmetric')`, and sparse `/`, `.^` and `norm`.
+
+The MATLAB results of these calls (from the first round, before they were
+removed) are kept in `ref/km_matematik_ref_tam.mat`. They are used only to
+check the C runtime, not Coder output.

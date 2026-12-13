@@ -34,13 +34,8 @@ o.erfinv_u   = erfinv(2 * u - 1);
 o.erfcinv_u  = erfcinv(2 * u);
 o.erf_edge   = [erf(0), erf(Inf), erf(-Inf), erfinv(1), erfinv(-1), erfcinv(0)];
 
-% --- exponential integral, Legendre, elliptic -----------------------------
+% --- exponential integral, complete elliptic integrals -------------------------
 o.expint_a   = expint(a);
-o.legendre_2 = legendre(2, 2 * u - 1);
-o.legendre_3 = legendre(3, 2 * u - 1, 'sch');
-o.legendre_n = legendre(2, 2 * u - 1, 'norm');
 [k, e]       = ellipke(u);
 o.ellipke    = [k; e];
-[sn, cn, dn] = ellipj(x, u);
-o.ellipj     = [sn; cn; dn];
 end

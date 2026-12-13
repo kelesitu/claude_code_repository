@@ -31,9 +31,6 @@ o.tw_randi32 = randi(100, 1, 4, 'int32');
 o.tw_randiu8 = randi([0 255], 1, 4, 'uint8');
 
 % --- legacy generators -----------------------------------------------------
-rng(seed, 'v5uniform');
-o.v5u_rand   = rand(1, 5);
-o.v5u_randi  = randi(10, 1, 4);
 rng(seed, 'v5normal');
 o.v5n_randn  = randn(1, 5);
 rng(seed, 'v4');

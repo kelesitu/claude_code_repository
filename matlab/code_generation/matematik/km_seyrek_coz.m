@@ -13,6 +13,6 @@ T  = tril(S) + n * speye(n);        % lower triangular, nonsingular
 o.mldiv_K    = K \ b;
 o.mldiv_T    = T \ b;
 o.mldiv_full = full(K \ [b, 2 * b]);
-o.mrdiv_K    = b' / K;
+o.mrdiv_K    = (K.' \ b).';
 o.mldiv_SD   = full(K) \ b;
 end

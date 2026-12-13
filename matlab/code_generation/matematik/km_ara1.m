@@ -14,10 +14,8 @@ o.nearest    = interp1(x, y, xi, 'nearest');
 o.next       = interp1(x, y, xi, 'next');
 o.previous   = interp1(x, y, xi, 'previous');
 o.pchip      = interp1(x, y, xi, 'pchip');
-o.cubic      = interp1(x, y, xi, 'cubic');
 o.v5cubic    = interp1(x, y, xi, 'v5cubic');
 o.spline     = interp1(x, y, xi, 'spline');
-o.makima     = interp1(x, y, xi, 'makima');
 
 % --- extrapolation -------------------------------------------------------------
 o.lin_extrap = interp1(x, y, xi, 'linear', 'extrap');
@@ -39,12 +37,11 @@ o.spline_end = spline(x, [0 y 1], xi);
 pp           = spline(x, y);
 o.pp_breaks  = pp.breaks;
 o.pp_coefs   = pp.coefs;
-o.pp_order   = [pp.pieces, pp.order, pp.dim];
+o.pp_order   = [numel(pp.breaks) - 1, pp.order, pp.dim];
 o.ppval      = ppval(pp, xi);
 o.pchip_xi   = pchip(x, y, xi);
 pq           = pchip(x, y);
 o.pchip_coef = pq.coefs;
-o.makima_xi  = makima(x, y, xi);
 pm           = mkpp([0 1 3], [1 -2 1; 2 0 -1]);
 o.mkpp_val   = ppval(pm, [-1 0 0.5 1 2 3 4]);
 [br, cf, l, k, d] = unmkpp(pp);

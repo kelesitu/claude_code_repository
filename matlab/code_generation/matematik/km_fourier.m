@@ -20,7 +20,6 @@ o.fft_A      = fft(A);
 o.fft_A2     = fft(A, [], 2);
 o.fft_An     = fft(A, 5, 1);
 o.ifft_X     = ifft(X);
-o.ifft_sym   = ifft(X, 'symmetric');
 o.ifft_n     = ifft(X, 6);
 o.fft_cplx   = fft(x + 1i * fliplr(x));
 o.fft2_A     = fft2(A);

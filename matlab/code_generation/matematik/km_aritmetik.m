@@ -33,8 +33,6 @@ o.ceil_x     = ceil(x);
 o.floor_x    = floor(x);
 o.fix_x      = fix(x);
 o.round_x    = round(x);
-o.round_x2   = round(x, 2);
-o.round_neg  = round(x * 1000, -2);
 o.mod_x3     = mod(x, 3);
 o.mod_xn3    = mod(x, -3);
 o.mod_x0     = mod(x, 0);
@@ -55,8 +53,6 @@ o.isprime_v  = isprime(0:n + 10);
 o.primes_n   = primes(n * 5);
 o.nchoosek_s = nchoosek(n + 3, 2);
 o.nchoosek_v = nchoosek(1:4, 2);
-o.perms_3    = perms(1:3);
-o.perms_v    = perms([2 7 5]);
 
 % --- Cartesian coordinate conversion -------------------------------------
 [th, r]      = cart2pol(x, fliplr(x));
@@ -72,7 +68,6 @@ o.sph2cart   = [sx; sy; sz];
 
 % --- constants and test matrices -----------------------------------------
 o.consts     = [pi, eps, eps(1000), realmax, realmin, flintmax, Inf, -Inf];
-o.magic_n    = magic(n);
 o.magic_4    = magic(4);
 o.hilb_n     = hilb(n);
 o.invhilb_4  = invhilb(4);

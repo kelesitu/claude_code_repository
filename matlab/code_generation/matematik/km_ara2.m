@@ -17,7 +17,6 @@ o.i2_lin     = interp2(xg, yg, Z, xi, yq);
 o.i2_near    = interp2(xg, yg, Z, xi, yq, 'nearest');
 o.i2_cubic   = interp2(xg, yg, Z, xi, yq, 'cubic');
 o.i2_spline  = interp2(xg, yg, Z, xi, yq, 'spline');
-o.i2_makima  = interp2(xg, yg, Z, xi, yq, 'makima');
 o.i2_extrap  = interp2(xg, yg, Z, xi, yq, 'linear', -5);
 o.i2_grid    = interp2(xg, yg, Z, Xq, Yq);
 o.i2_gridcub = interp2(xg, yg, Z, Xq, Yq, 'cubic');
@@ -25,8 +24,6 @@ o.i2_gridcub = interp2(xg, yg, Z, Xq, Yq, 'cubic');
 % --- interpn (ndgrid order: first coordinate runs over the rows) -----------
 o.in_lin     = interpn(yg, xg, Z, yq, xi);
 o.in_near    = interpn(yg, xg, Z, yq, xi, 'nearest');
-o.in_cubic   = interpn(yg, xg, Z, yq, xi, 'cubic');
-o.in_spline  = interpn(yg, xg, Z, yq, xi, 'spline');
 o.in_extrap  = interpn(yg, xg, Z, yq, xi, 'linear', 0);
 
 % --- interp3 -------------------------------------------------------------------

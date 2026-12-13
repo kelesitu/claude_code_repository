@@ -91,7 +91,4 @@ o.schur_T    = T5;
 o.schurc_U   = U6;
 o.schurc_T   = T6;
 o.schur_T1   = schur(S);
-[P7, H7]     = hess(A);
-o.hess_P     = P7;
-o.hess_H     = H7;
 end

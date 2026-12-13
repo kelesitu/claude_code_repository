@@ -39,9 +39,8 @@ o.orth_B     = orth(B);
 o.kron_A     = kron(A(1:2, 1:2), [1 2; 0 1]);
 o.mpow_A2    = A ^ 2;
 o.mpow_Am1   = A ^ -1;
-o.mpow_Sh    = S ^ 0.5;
+o.mpow_Sh    = complex(S) ^ 0.5;
 o.expm_A     = expm(A / (1 + norm(A, 1)));
-o.logm_S     = logm(S);
 o.sqrtm_S    = sqrtm(S);
 o.transp     = A.';
 o.ctransp    = (A + 1i * L)';
@@ -65,7 +64,7 @@ o.rcond_A    = rcond(A);
 o.rcond_S    = rcond(S);
 
 % --- structure tests --------------------------------------------------------
-o.issym      = [issymmetric(S), issymmetric(A), issymmetric(A, 1e10)];
+o.issym      = [issymmetric(S), issymmetric(A), issymmetric(A - A.', 'skew')];
 o.isherm     = [ishermitian(S), ishermitian(A + 1i * A')];
 o.isdiag     = [isdiag(eye(3)), isdiag(A)];
 o.istri      = [istriu(triu(A)), istril(L), istriu(A)];

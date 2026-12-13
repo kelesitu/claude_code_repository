@@ -27,8 +27,4 @@ o.polyint_p  = polyint(p);
 o.polyint_k  = polyint(p, 3);
 o.polyfit_1  = polyfit(xd, yd, 1);
 o.polyfit_3  = polyfit(xd, yd, 3);
-[r, pp, k]   = residue(q, conv(p, [1 0.5]));
-o.residue_r  = r;
-o.residue_p  = pp;
-o.residue_k  = k;
 end
