@@ -103,6 +103,7 @@ for i = 1:numel(adlar)
         evalin('base', 'clear kmInfo');
         codegen('-config', cfg, ad, '-args', T.(adlar{i}), '-d', hedef, '-o', ad, ...
                 '-reportinfo', 'kmInfo');
+        disKaynakEkle(hedef);
         fprintf('ok\n');
     catch err
         fprintf('FAILED (see km_hatalar.txt)\n');
@@ -190,4 +191,34 @@ catch
 end
 fprintf(fid, '\n');
 fclose(fid);
+end
+
+function disKaynakEkle(hedef)
+% Sparse solvers call CXSparse, whose sources are not written into the
+% codegen folder. packNGo collects every file the build needs; the ones
+% missing from the folder are copied in so the folder builds on its own.
+h = dir(fullfile(hedef, '*.h'));
+gerek = false;
+for k = 1:numel(h)
+    if ~isempty(strfind(fileread(fullfile(hedef, h(k).name)), '"cs.h"')) %#ok<STREMP>
+        gerek = true;
+        break;
+    end
+end
+if ~gerek
+    return;
+end
+b = load(fullfile(hedef, 'buildInfo.mat'));
+pz = [tempname '.zip'];
+packNGo(b.buildInfo, 'packType', 'flat', 'fileName', pz);
+gec = tempname;
+unzip(pz, gec);
+d = [dir(fullfile(gec, '*.c')); dir(fullfile(gec, '*.h'))];
+for k = 1:numel(d)
+    if ~exist(fullfile(hedef, d(k).name), 'file')
+        copyfile(fullfile(gec, d(k).name), hedef);
+    end
+end
+delete(pz);
+rmdir(gec, 's');
 end

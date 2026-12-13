@@ -44,7 +44,7 @@ SCALAR = {
     'long long': ('%lld', '(long long)', 'int64'),
     'unsigned long long': ('%llu', '(unsigned long long)', 'uint64'),
 }
-EMX_IN = {'double': 'real_T', 'int': 'int32_T', 'unsigned char': 'uint8_T', 'char': 'char_T'}
+EMX_IN = {'creal_T': 'creal_T', 'double': 'real_T', 'int': 'int32_T', 'unsigned char': 'uint8_T', 'char': 'char_T'}
 
 
 def parse_types(path):
@@ -124,8 +124,8 @@ def parse_entry(hdr, fname):
     params = []
     for p in m.group(1).split(','):
         p = p.strip().replace('const ', '')
-        pm = re.match(r'(.+?)\s*(\*?)\s*(\w+)$', p)
-        params.append((pm.group(1).strip(), bool(pm.group(2)), pm.group(3)))
+        pm = re.match(r'(.+?)\s*(\*?)\s*(\w+)(\[\d+\])?$', p)
+        params.append((pm.group(1).strip(), bool(pm.group(2) or pm.group(4)), pm.group(3)))
     return params
 
 
@@ -151,15 +151,27 @@ def build_inputs(params, args, case):
         tag = '%s_%d' % (name, case)
         if ctype.startswith('emxArray_'):
             et = {'emxArray_real_T': 'double', 'emxArray_int32_T': 'int',
-                  'emxArray_uint8_T': 'unsigned char', 'emxArray_char_T': 'char'}[ctype]
+                  'emxArray_uint8_T': 'unsigned char', 'emxArray_char_T': 'char',
+                  'emxArray_creal_T': 'creal_T'}[ctype]
             flat = a.ravel(order='F')
-            if et == 'double':
+            if et == 'creal_T':
+                lit = ', '.join('{%s, %s}' % (c_num(complex(v).real), c_num(complex(v).imag)) for v in flat)
+            elif et == 'double':
                 lit = ', '.join(c_num(v) for v in flat)
             else:
                 lit = ', '.join(str(int(v)) for v in flat)
             rows, cols = (a.shape + (1, 1))[:2] if a.ndim else (1, 1)
             decl.append('  static %s d_%s[%d] = {%s};' % (et, tag, max(len(flat), 1), lit or '0'))
             decl.append('  %s *%s = emxCreateWrapper_%s(d_%s, %d, %d);' % (ctype, tag, EMX_IN[et], tag, rows, cols))
+            call.append(tag)
+        elif ctype == 'creal_T':
+            v = complex(a.ravel()[0])
+            decl.append('  creal_T %s = {%s, %s};' % (tag, c_num(v.real), c_num(v.imag)))
+            call.append(tag)
+        elif ptr:
+            # fixed-size array argument (e.g. double y0[2])
+            flat = a.ravel(order='F')
+            decl.append('  double %s[%d] = {%s};' % (tag, max(len(flat), 1), ', '.join(c_num(v) for v in flat) or '0'))
             call.append(tag)
         else:
             call.append(c_num(a.ravel()[0]))
@@ -172,20 +184,23 @@ def run_function(name, folder, cases, work, cc):
     out_t = params[-1][0]
     printers = []
     gen_printer(structs, emx, out_t, printers, set())
+    has_emx = os.path.exists(os.path.join(folder, name + '_emxAPI.h'))
     main = ['int main(void)', '{', '  %s o;' % out_t, '  %s_initialize();' % name]
     for k, args in enumerate(cases):
         decl, call = build_inputs(params, args, k)
         main.append('  {')
         main += decl
-        main.append('    emxInit_%s(&o);' % out_t)
+        if has_emx:
+            main.append('    emxInit_%s(&o);' % out_t)
         main.append('    %s(%s, &o);' % (name, ', '.join(call)))
         main.append('    printf("@case %d\\n");' % k)
         main.append('    print_%s(&o, "");' % out_t)
-        main.append('    emxDestroy_%s(o);' % out_t)
+        if has_emx:
+            main.append('    emxDestroy_%s(o);' % out_t)
         main.append('  }')
     main += ['  %s_terminate();' % name, '  return 0;', '}']
     src = ['#include <stdio.h>', '#include <math.h>', '#include "%s.h"' % name,
-           '#include "%s_emxAPI.h"' % name, '#include "%s_initialize.h"' % name,
+           ('#include "%s_emxAPI.h"' % name) if has_emx else '', '#include "%s_initialize.h"' % name,
            '#include "%s_terminate.h"' % name, ''] + printers + ['\n'.join(main)]
     hp = os.path.join(work, name + '_harness.c')
     open(hp, 'w').write('\n'.join(src) + '\n')
@@ -318,6 +333,9 @@ def main():
     ap.add_argument('--work', default=None)
     ap.add_argument('--show', type=int, default=60)
     ap.add_argument('--cc', default='gcc')
+    ap.add_argument('--ref', default='kg_temel_ref.mat', help='reference .mat inside the zip')
+    ap.add_argument('--prefix', default='kg_', help='function name prefix')
+    ap.add_argument('--only', nargs='*', default=None, help='function keys to run')
     a = ap.parse_args()
     work = a.work or tempfile.mkdtemp(prefix='kg_coder_')
     if os.path.isdir(os.path.join(work, 'pkg')):
@@ -329,21 +347,25 @@ def main():
     # no squeeze: the MATLAB sizes are part of the comparison.
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', np.exceptions.ComplexWarning)
-        ref = sio.loadmat(os.path.join(pkg, 'kg_temel_ref.mat'), squeeze_me=False, mat_dtype=True,
+        ref = sio.loadmat(os.path.join(pkg, a.ref), squeeze_me=False, mat_dtype=True,
                           struct_as_record=False, chars_as_strings=False)
-    plain = sio.loadmat(os.path.join(pkg, 'kg_temel_ref.mat'), squeeze_me=False,
+    plain = sio.loadmat(os.path.join(pkg, a.ref), squeeze_me=False,
                         struct_as_record=False, chars_as_strings=False)
     total = {'ok': 0, 'ulp': 0, 'coder': 0, 'FAIL': 0}
     fails = []
-    for key in ('matris', 'veri', 'islec', 'dongu'):
-        name = 'kg_' + key
+    keys = [k for k in ref if not k.startswith('__') and k != 'surum']
+    for key in (a.only or keys):
+        name = a.prefix + key
         folder = os.path.join(pkg, name)
         if not os.path.isdir(folder):
             print('%s: no generated code' % name)
             continue
         recs = list(ref[key].ravel(order='F'))
         precs = list(plain[key].ravel(order='F'))
-        cases = [list(r.girdi.ravel(order='F')) for r in recs]
+        # complex inputs come from the plain load (mat_dtype drops imaginary parts)
+        cases = [[pv if np.iscomplexobj(pv) else rv
+                  for rv, pv in zip(r.girdi.ravel(order='F'), p.girdi.ravel(order='F'))]
+                 for r, p in zip(recs, precs)]
         try:
             res = run_function(name, folder, cases, work, a.cc)
         except Exception as e:  # noqa: BLE001

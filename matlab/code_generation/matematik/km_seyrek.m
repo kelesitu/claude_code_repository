@@ -33,7 +33,7 @@ o.speye_3    = full(I3);
 o.speye_mn   = full(speye(m, n));
 o.spones_S   = full(spones(S));
 o.sparse_mn  = full(sparse(m, n));
-o.sparse_lg  = full(sparse(i, j, v > 0, m, n));
+o.sparse_lg  = full(sparse(1:numel(v), 1:numel(v), v > 0));  % repeated indices error for logical
 o.spalloc    = full(spalloc(2, 3, 4));
 
 % --- arithmetic -------------------------------------------------------------

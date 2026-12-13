@@ -52,6 +52,16 @@ km_uret('', {'ode', 'seyrek_coz'})
 The other functions' results and generated files are kept, and the zip again
 holds everything generated so far.
 
+Sparse solvers (`km_seyrek_coz`) call CXSparse, whose sources MATLAB Coder
+does not write into the codegen folder; `km_uret` copies them in with
+`packNGo` so each folder builds on its own.
+
+Check the generated C against the MATLAB results (Linux, gcc):
+
+```
+python3 tests/py/kg_coder_check.py --zip matlab/code_generation/matematik/out/km_matematik_paket.zip --ref km_matematik_ref.mat --prefix km_
+```
+
 ## Calls MATLAB Coder R2019b does not accept
 
 The first codegen round rejected these, so they were taken out of the
