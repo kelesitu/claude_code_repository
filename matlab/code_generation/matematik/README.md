@@ -1,0 +1,53 @@
+# Mathematics – code generation tests
+
+Test functions for MATLAB Coder, one or more per topic of MATLAB's
+*Mathematics* section. Functions whose code-generation support in R2019b is
+uncertain sit in files of their own, so that a failure there does not stop
+the other tests.
+
+| File | Topic |
+|---|---|
+| `km_aritmetik.m` | Elementary Math: arithmetic (sum/prod/cumsum/diff/movsum, dot/cross), rounding and remainders, discrete math (factor, gcd/lcm, primes, nchoosek, perms), Cartesian coordinate conversion, constants and test matrices |
+| `km_trig.m` | Elementary Math: trigonometry (radians, degrees, hyperbolic), exponents and logarithms, complex numbers (with branch cuts) |
+| `km_ozel.m` | Elementary Math: special functions (gamma, beta, incomplete and inverse forms, error functions, expint, legendre, ellipke/ellipj) |
+| `km_bessel.m` | Elementary Math: Bessel and Airy functions |
+| `km_polinom.m` | Elementary Math: polynomials (polyval/polyvalm, roots, poly, conv/deconv, polyder/polyint, polyfit, residue) |
+| `km_lineer.m` | Linear Algebra: linear equations (square, least squares, underdetermined, triangular), inverse/pseudoinverse, matrix functions (expm, logm, sqrtm, mpower), rank/null/orth, norms, condition, structure tests |
+| `km_ayristir.m` | Linear Algebra: LU, QR (with and without pivoting, economy), Cholesky, symmetric/nonsymmetric/Hermitian eigenvalues, SVD, Schur, Hessenberg |
+| `km_ozdeger.m` | Linear Algebra: generalized eigenvalues, left eigenvectors, `'nobalance'`, balance, QZ |
+| `km_rasgele.m` | Random Number Generation: rng with twister, v5uniform, v5normal, v4 and default; rand, randn, randi, randperm, class arguments |
+| `km_ara1.m` | Interpolation 1-D: interp1 (all methods, extrapolation, matrix data), spline, pchip, makima, ppval, mkpp/unmkpp |
+| `km_ara2.m` | Interpolation of gridded data: interp2, interpn, interp3 |
+| `km_optim.m` | Optimization: fzero, fminbnd, fminsearch, lsqnonneg, optimset |
+| `km_integral.m` | Numerical Integration: integral (infinite limits, tolerances, waypoints, array-valued, complex), integral2, integral3, quadgk, trapz, cumtrapz |
+| `km_ode.m` | Differential Equations: ode45, ode23, odeset (output at given times, solver steps, backwards in time) |
+| `km_fourier.m` | Fourier Analysis and Filtering: fft/ifft/fft2/fftn, fftshift, nextpow2, filter (initial and final conditions), filter2, conv/conv2/convn, deconv |
+| `km_seyrek.m` | Sparse Matrices: creation, queries, arithmetic, indexing, reductions (outputs returned as full matrices) |
+| `km_seyrek_coz.m` | Sparse Matrices: linear equations with sparse matrices |
+
+`km_girdiler.m` holds the input sets (including NaN/Inf and edge values);
+the input types used for code generation are in `km_uret.m`. Inputs are
+variable size, so the generated C code covers the general (dynamic memory,
+emxArray) paths.
+
+## Run (MATLAB + MATLAB Coder, R2019b or later)
+
+```matlab
+cd matlab/code_generation/matematik
+km_uret
+```
+
+Produces `out/km_matematik_paket.zip`. It contains the `.c/.h` files of each
+function, `km_matematik_ref.mat` (MATLAB results; a case that errors in
+MATLAB is recorded with its error) and, if a function fails code
+generation, `km_hatalar.txt`. Upload the zip to
+`matlab/code_generation/matematik/out/`.
+
+To regenerate only some functions after a change, e.g.
+
+```matlab
+km_uret('', {'ode', 'seyrek_coz'})
+```
+
+The other functions' results and generated files are kept, and the zip again
+holds everything generated so far.

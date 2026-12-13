@@ -1,0 +1,193 @@
+function km_uret(cikti, secim)
+%KM_URET  Mathematics code-generation tests in one step.
+%   km_uret                 all functions, output folder 'out' next to this file
+%   km_uret(folder)         all functions, given output folder
+%   km_uret(folder, names)  only the listed functions, e.g.
+%                           km_uret('', {'ode', 'seyrek_coz'})
+%   ('' means the default folder.) It does three things:
+%     1. runs every km_<name> function on its input sets in km_girdiler and
+%        saves the MATLAB results to km_matematik_ref.mat (a case that
+%        errors in MATLAB is recorded with its error identifier/message);
+%     2. generates C code (MATLAB Coder, 'lib', C only) for each function in
+%        its own folder: <folder>/km_aritmetik, ... ;
+%     3. packs the .c/.h files, the .mat file and any error log into
+%        <folder>/km_matematik_paket.zip.
+%   Upload the zip file to matlab/code_generation/matematik/out/ in the
+%   repository. A function that fails code generation is reported in
+%   km_hatalar.txt (message text and line in our .m files only) and the
+%   other functions still run. When only some functions are selected, the
+%   results of the others already in the .mat file and in their folders
+%   are kept, so the package always holds everything generated so far.
+%   Needs MATLAB Coder; works on R2019b and later.
+
+burada = fileparts(mfilename('fullpath'));
+if nargin < 1 || isempty(cikti)
+    cikti = fullfile(burada, 'out');
+end
+addpath(burada);
+if ~exist(cikti, 'dir')
+    mkdir(cikti);
+end
+G = km_girdiler();
+T = km_tipler();
+adlar = fieldnames(G);
+if nargin >= 2 && ~isempty(secim)
+    if ischar(secim)
+        secim = {secim};
+    end
+    bilinmeyen = setdiff(secim, adlar);
+    if ~isempty(bilinmeyen)
+        error('km_uret:name', 'Unknown test name: %s', strjoin(bilinmeyen, ', '));
+    end
+    adlar = secim(:);
+end
+
+% ---- 1. MATLAB reference results ---------------------------------------
+refDosya = fullfile(cikti, 'km_matematik_ref.mat');
+if exist(refDosya, 'file') && nargin >= 2 && ~isempty(secim)
+    ref = load(refDosya);
+else
+    ref = struct();
+end
+for i = 1:numel(adlar)
+    ad = adlar{i};
+    fn = str2func(['km_' ad]);
+    vakalar = G.(ad);
+    kayit = struct('girdi', {}, 'cikti', {}, 'hata', {}, 'uyari', {});
+    for k = 1:numel(vakalar)
+        kayit(k).girdi = vakalar{k};
+        kayit(k).hata = '';
+        lastwarn('', '');
+        try
+            kayit(k).cikti = fn(vakalar{k}{:});
+        catch err
+            kayit(k).cikti = [];
+            kayit(k).hata = sprintf('%s | %s', err.identifier, err.message);
+            fprintf('  km_%s case %d: MATLAB error %s\n', ad, k, err.identifier);
+        end
+        [~, wid] = lastwarn();
+        kayit(k).uyari = wid;
+    end
+    ref.(ad) = kayit;
+end
+ref.surum = version;
+save(refDosya, '-struct', 'ref', '-v7');
+fprintf('Reference results: %s\n', refDosya);
+
+% ---- 2. C code -----------------------------------------------------------
+cfg = coder.config('lib');
+cfg = ayarla(cfg, 'TargetLang', 'C');
+cfg = ayarla(cfg, 'GenCodeOnly', true);
+cfg = ayarla(cfg, 'GenerateReport', true);
+cfg = ayarla(cfg, 'SupportNonFinite', true);
+cfg = ayarla(cfg, 'SaturateOnIntegerOverflow', true);
+cfg = ayarla(cfg, 'DynamicMemoryAllocation', 'AllVariableSizeArrays');
+cfg = ayarla(cfg, 'FilePartitionMethod', 'MapMFileToCFile');
+cfg = ayarla(cfg, 'GenerateComments', true);
+cfg = ayarla(cfg, 'MATLABSourceComments', true);
+cfg = ayarla(cfg, 'GenerateExampleMain', 'DoNotGenerate');
+cfg = ayarla(cfg, 'EnableOpenMP', false);
+
+logDosya = fullfile(cikti, 'km_hatalar.txt');
+if exist(logDosya, 'file')
+    delete(logDosya);
+end
+for i = 1:numel(adlar)
+    ad = ['km_' adlar{i}];
+    hedef = fullfile(cikti, ad);
+    if exist(hedef, 'dir')
+        rmdir(hedef, 's');
+    end
+    fprintf('codegen %s ... ', ad);
+    try
+        evalin('base', 'clear kmInfo');
+        codegen('-config', cfg, ad, '-args', T.(adlar{i}), '-d', hedef, '-o', ad, ...
+                '-reportinfo', 'kmInfo');
+        fprintf('ok\n');
+    catch err
+        fprintf('FAILED (see km_hatalar.txt)\n');
+        hataYaz(logDosya, ad, err);
+        if exist(hedef, 'dir')
+            rmdir(hedef, 's');
+        end
+    end
+end
+
+% ---- 3. package ----------------------------------------------------------
+% paths relative to the output folder, one folder per function (the
+% functions share file names such as sum.c); every function folder present
+% goes in, so a partial rerun still gives the whole package
+paket = {'km_matematik_ref.mat'};
+tum = fieldnames(G);
+for i = 1:numel(tum)
+    ad = ['km_' tum{i}];
+    d = [dir(fullfile(cikti, ad, '*.c')); dir(fullfile(cikti, ad, '*.h'))];
+    for j = 1:numel(d)
+        paket{end + 1} = [ad '/' d(j).name]; %#ok<AGROW>
+    end
+end
+if exist(logDosya, 'file')
+    paket{end + 1} = 'km_hatalar.txt';
+end
+zipDosya = fullfile(cikti, 'km_matematik_paket.zip');
+zip(zipDosya, paket, cikti);
+fprintf('Package: %s\n', zipDosya);
+end
+
+function T = km_tipler()
+% input types for code generation (variable size where the tests vary it)
+dmat = coder.typeof(0, [Inf Inf], [1 1]);
+drow = coder.typeof(0, [1 Inf], [0 1]);
+dcol = coder.typeof(0, [Inf 1], [1 0]);
+zrow = coder.typeof(complex(0), [1 Inf], [0 1]);
+T = struct( ...
+    'aritmetik',  {{dmat, drow, 0}}, ...
+    'trig',       {{drow, zrow}}, ...
+    'ozel',       {{drow, drow}}, ...
+    'bessel',     {{drow, 0}}, ...
+    'polinom',    {{drow, drow, drow, drow}}, ...
+    'lineer',     {{dmat, dcol, dmat}}, ...
+    'ayristir',   {{dmat, dmat}}, ...
+    'ozdeger',    {{dmat}}, ...
+    'rasgele',    {{0, 0}}, ...
+    'ara1',       {{drow, drow, drow}}, ...
+    'ara2',       {{dmat, drow, drow}}, ...
+    'optim',      {{0, 0, 0}}, ...
+    'integral',   {{0, 0, drow, drow}}, ...
+    'ode',        {{0, 0, zeros(2, 1)}}, ...
+    'fourier',    {{drow, dmat, drow, drow}}, ...
+    'seyrek',     {{drow, drow, drow, 0, 0, dcol}}, ...
+    'seyrek_coz', {{drow, drow, drow, 0, dcol}});
+end
+
+function cfg = ayarla(cfg, ad, deger)
+% set a configuration property only if this MATLAB release has it
+if isprop(cfg, ad)
+    cfg.(ad) = deger;
+end
+end
+
+function hataYaz(logDosya, ad, err)
+% codegen messages: type, text and line in our own .m files
+fid = fopen(logDosya, 'a');
+fprintf(fid, '== %s ==\n%s\n', ad, err.message);
+try
+    info = evalin('base', 'kmInfo');
+    for k = 1:numel(info.Messages)
+        m = info.Messages(k);
+        satir = 0;
+        try
+            metin = m.File.Text;
+            satir = 1 + sum(metin(1:max(m.StartIndex, 1)) == newline);
+            [~, dosya] = fileparts(m.File.Path);
+        catch
+            dosya = '?';
+        end
+        fprintf(fid, '  [%s] %s.m:%d  %s\n', m.Type, dosya, satir, m.Text);
+    end
+catch
+    fprintf(fid, '  (no message list in this release; open the codegen report)\n');
+end
+fprintf(fid, '\n');
+fclose(fid);
+end
