@@ -54,7 +54,7 @@ if o.Derle
     if ~isempty(R.missing)
         fprintf('Not in the C library (error if reached): %s\n', strjoin(R.missing, ', '));
     end
-    clear(fC); %#ok<CLFUNC>   % load the new MEX
+    clear([ad '_c']);   % load the new MEX
 end
 nout = o.Nout;
 if isempty(nout)
