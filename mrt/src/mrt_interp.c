@@ -609,6 +609,33 @@ static mrt_int segment(const double *x, mrt_int n, double v)
     return lo;
 }
 
+static double keys(double s);
+
+/* equally spaced breaks (v5cubic uses cubic convolution there, spline otherwise) */
+static int uniform(const double *x, mrt_int n)
+{
+    mrt_int k;
+    double h = x[1] - x[0], tol = 4.0 * 2.220446049250313e-16 * fmax(fabs(x[0]), fabs(x[n - 1]));
+    for (k = 1; k + 1 < n; k++) {
+        if (fabs((x[k + 1] - x[k]) - h) > tol) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* y at node j with Keys' boundary extension one node beyond each end */
+static double yext(const double *y, mrt_int n, mrt_int j)
+{
+    if (j < 0) {
+        return 3 * y[0] - 3 * y[1] + y[2];
+    }
+    if (j >= n) {
+        return 3 * y[n - 1] - 3 * y[n - 2] + y[n - 3];
+    }
+    return y[j];
+}
+
 /* one real column: y (n) at the queries q (nq) into r */
 static int interp_col(mrt_ctx *c, int method, int extrap, double xval, const double *x, const double *y, mrt_int n,
                       const double *q, mrt_int nq, double *r)
@@ -616,6 +643,9 @@ static int interp_col(mrt_ctx *c, int method, int extrap, double xval, const dou
     pp1 p;
     mrt_int k;
     p.br = p.co = NULL;
+    if (method == M_V5CUBIC && (n < 3 || !uniform(x, n))) {
+        method = M_SPLINE;
+    }
     if (method == M_PCHIP || method == M_CUBIC || method == M_SPLINE || method == M_MAKIMA) {
         if (make_pp(c, method == M_CUBIC ? M_PCHIP : method, x, y, n, 0, 0, 0, &p)) {
             return MRT_ERR;
@@ -671,6 +701,17 @@ static int interp_col(mrt_ctx *c, int method, int extrap, double xval, const dou
                 res = v == x[s + 1] ? y[s + 1] : y[s];
             }
             break;
+        case M_V5CUBIC: {
+            double t, acc = 0.0;
+            mrt_int j;
+            s = segment(x, n, v);
+            t = (v - x[s]) / (x[s + 1] - x[s]);
+            for (j = -1; j <= 2; j++) {
+                acc += keys(t - j) * yext(y, n, s + j);
+            }
+            res = acc;
+            break;
+        }
         default:
             res = pp_eval(&p, v);
             break;
@@ -716,9 +757,6 @@ int mrt_bi_interp1(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
             }
             extrap = 0;
         }
-    }
-    if (method == M_V5CUBIC) {
-        return mrt_error(c, "mrt:notImplemented", "interp1 'v5cubic' is not implemented yet.");
     }
     if (extrap < 0) {
         extrap = (method == M_PCHIP || method == M_CUBIC || method == M_SPLINE || method == M_MAKIMA) ? 1 : 0;

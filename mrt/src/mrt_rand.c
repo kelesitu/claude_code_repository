@@ -1305,9 +1305,6 @@ static int size_or_class(mrt_ctx *c, const char *fn, int nin, mrt_val *const *in
         return mrt_error(c, "mrt:notImplemented",
                          "%s with legacy generator options is not implemented yet.", fn);
     }
-    if (nin >= 1 && in[nin - 1]->cls == MRT_CHAR && mrt_is_string(in[nin - 1], "single")) {
-        return mrt_error(c, "mrt:notImplemented", "%s(..., 'single') is not implemented.", fn);
-    }
     sprintf(id, "MATLAB:%s:invalidLike", fn);
     if (mrt__size_args(c, nin, in, MRT_DOUBLE, RAND_LIKE, id,
                        "Input following 'like' must be a numeric floating point array.", nd, dim, &cls, cplx)) {
@@ -1316,12 +1313,68 @@ static int size_or_class(mrt_ctx *c, const char *fn, int nin, mrt_val *const *in
     return 0;
 }
 
+/* rand/randn(..., 'single') and (..., 'like', single): MATLAB draws the
+   doubles from the stream and rounds them to single (measured on twister) */
+static int single_class(int nin, mrt_val *const *in)
+{
+    if (nin >= 1 && in[nin - 1]->cls == MRT_CHAR && mrt_is_string(in[nin - 1], "single")) {
+        return 1;
+    }
+    if (nin >= 2 && in[nin - 2]->cls == MRT_CHAR && mrt_is_string(in[nin - 2], "like")
+        && in[nin - 1]->cls == MRT_SINGLE) {
+        return 2;
+    }
+    return 0;
+}
+
+static mrt_val *call1(mrt_ctx *c, const char *fn, mrt_val *x)
+{
+    mrt_val *y = NULL;
+    return mrt_call(c, fn, 1, &y, 1, &x) ? NULL : y;
+}
+
+static int as_single(mrt_ctx *c, mrt_fn f, int nout, mrt_val **out, int nin, mrt_val *const *in, int drop)
+{
+    mrt_val *d = NULL, *s = NULL;
+    int rc;
+    if (drop == 2) {
+        /* keep the prototype's complexity rule: like a double of the same kind */
+        mrt_val *a[MRT_MAXND + 4];
+        int k;
+        mrt_val *proto = call1(c, "double", in[nin - 1]);
+        if (!proto) {
+            return MRT_ERR;
+        }
+        for (k = 0; k < nin - 1 && k < MRT_MAXND + 3; k++) {
+            a[k] = in[k];
+        }
+        a[nin - 1] = proto;
+        rc = f(c, 1, &d, nin, a);
+        mrt_free(proto);
+    } else {
+        rc = f(c, 1, &d, nin - 1, in);
+    }
+    if (rc) {
+        return rc;
+    }
+    s = call1(c, "single", d);
+    mrt_free(d);
+    if (!s) {
+        return MRT_ERR;
+    }
+    (void)nout;
+    return mrt__ret(out, s);
+}
+
 int mrt_bi_rand(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     int nd, cplx;
     mrt_int dim[MRT_MAXND], k;
     mrt_val *y;
     MRT_ARGS(0, -1, 1);
+    if (single_class(nin, in)) {
+        return as_single(c, mrt_bi_rand, nout, out, nin, in, single_class(nin, in));
+    }
     if (size_or_class(c, "rand", nin, in, &nd, dim, &cplx)) {
         return MRT_ERR;
     }
@@ -1354,6 +1407,9 @@ int mrt_bi_randn(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
     mrt_int dim[MRT_MAXND], k;
     mrt_val *y;
     MRT_ARGS(0, -1, 1);
+    if (single_class(nin, in)) {
+        return as_single(c, mrt_bi_randn, nout, out, nin, in, single_class(nin, in));
+    }
     if (size_or_class(c, "randn", nin, in, &nd, dim, &cplx)) {
         return MRT_ERR;
     }
@@ -1392,6 +1448,24 @@ int mrt_bi_randi(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
     mrt_int dim[MRT_MAXND], k;
     mrt_val *y;
     MRT_ARGS(1, -1, 1);
+    if (nin >= 2 && in[nin - 1]->cls == MRT_CHAR) {
+        /* randi(..., classname): the doubles drawn as for 'double', then
+           converted (integer limits are checked against the class) */
+        static const char *const CL[] = { "single", "int8", "uint8", "int16", "uint16",
+                                          "int32", "uint32", "int64", "uint64" };
+        int j;
+        for (j = 0; j < 9; j++) {
+            if (mrt_is_string(in[nin - 1], CL[j])) {
+                mrt_val *d = NULL, *r;
+                if (mrt_bi_randi(c, 1, &d, nin - 1, in)) {
+                    return MRT_ERR;
+                }
+                r = call1(c, CL[j], d);
+                mrt_free(d);
+                return r ? mrt__ret(out, r) : MRT_ERR;
+            }
+        }
+    }
     lim = in[0];
     if ((lim->cls != MRT_DOUBLE && lim->cls != MRT_LOGICAL && lim->cls != MRT_CHAR) || lim->cplx
         || (lim->n != 1 && lim->n != 2)) {
