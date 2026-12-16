@@ -58,6 +58,9 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 
 def load_lib(path):
     lib = C.CDLL(path)
+    bad = lib.mrt__table_check()
+    if bad:
+        raise SystemExit('mrt builtin table out of strcmp order at entry %d (mrt_builtins.h / mrt_ctrlfns.h)' % bad)
     lib.mrt_ctx_init.argtypes = [C.c_void_p]
     lib.mrt_new.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.POINTER(C.c_ssize_t)]
     lib.mrt_new.restype = VP

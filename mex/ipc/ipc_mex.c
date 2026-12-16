@@ -32,8 +32,10 @@
  *     for the call, as it starts from MATLAB's defaults of the context;
  *   - fprintf/disp output goes to the command window;
  *   - with IPC_RNG (the code uses random numbers) the generator state is
- *     read from MATLAB's global stream before the call and written back
- *     after it, so rand/randn/... continue MATLAB's own sequence.
+ *     read from MATLAB's global stream when the call first reaches a
+ *     random number function and written back after the call, so
+ *     rand/randn/... continue MATLAB's own sequence; calls that use no
+ *     random numbers do not touch MATLAB's generator (no cost).
  *
  * Thread safety: no global state; the context is allocated per call.
  */
@@ -807,13 +809,14 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         }
     }
 #ifdef IPC_RNG
-    if (rng_from_matlab(k.c)) {
-        fail(&k);
-    }
+    /* MATLAB's generator state is read only when the code reaches a
+       random number function (rand, randn, randi, randperm, rng), and
+       written back only then */
+    k.c->rng_pull = rng_from_matlab;
 #endif
     rc = IPC_ENTRY(k.c, nlhs, k.out, nrhs, k.in);
 #ifdef IPC_RNG
-    {
+    if (k.c->rng_used) {
         /* the stream advances even when the call fails */
         char id[128], msg[1024];
         strcpy(id, k.c->errid);

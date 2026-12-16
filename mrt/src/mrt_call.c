@@ -11,22 +11,49 @@ typedef struct {
     mrt_fn fn;
 } mrt_entry;
 
-static const mrt_entry TABLE[] = {
+/* two runs, each sorted by name in strcmp order (binary search) */
+static const mrt_entry BI[] = {
 #define MRT_BUILTIN(name, cfn) { #name, cfn },
 #include "mrt_builtins.h"
 #undef MRT_BUILTIN
+};
+static const mrt_entry CF[] = {
 #define MRT_CTRLFN(name) { #name, mrt_bi_c_##name },
 #include "mrt_ctrlfns.h"
 #undef MRT_CTRLFN
-    { NULL, NULL }
 };
+#define NBI ((int)(sizeof BI / sizeof BI[0]))
+#define NCF ((int)(sizeof CF / sizeof CF[0]))
 
 const char *mrt__builtin_of(mrt_fn fn)
 {
     int k;
-    for (k = 0; TABLE[k].name; k++) {
-        if (TABLE[k].fn == fn) {
-            return TABLE[k].name;
+    for (k = 0; k < NBI; k++) {
+        if (BI[k].fn == fn) {
+            return BI[k].name;
+        }
+    }
+    for (k = 0; k < NCF; k++) {
+        if (CF[k].fn == fn) {
+            return CF[k].name;
+        }
+    }
+    return NULL;
+}
+
+static mrt_fn search(const mrt_entry *t, int n, const char *name)
+{
+    int lo = 0, hi = n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int r = strcmp(name, t[mid].name);
+        if (r == 0) {
+            return t[mid].fn;
+        }
+        if (r < 0) {
+            hi = mid - 1;
+        } else {
+            lo = mid + 1;
         }
     }
     return NULL;
@@ -34,19 +61,35 @@ const char *mrt__builtin_of(mrt_fn fn)
 
 mrt_fn mrt_lookup(const char *name)
 {
+    mrt_fn f = search(BI, NBI, name);
+    return f ? f : search(CF, NCF, name);
+}
+
+/* 0 when both tables are in strcmp order (a self test of the build);
+   otherwise the index (1-based) of the first entry out of order */
+int mrt__table_check(void)
+{
     int k;
-    for (k = 0; TABLE[k].name; k++) {
-        if (strcmp(TABLE[k].name, name) == 0) {
-            return TABLE[k].fn;
+    for (k = 1; k < NBI; k++) {
+        if (strcmp(BI[k - 1].name, BI[k].name) >= 0) {
+            return k + 1;
         }
     }
-    return NULL;
+    for (k = 1; k < NCF; k++) {
+        if (strcmp(CF[k - 1].name, CF[k].name) >= 0) {
+            return NBI + k + 1;
+        }
+    }
+    return 0;
 }
 
 const char *mrt_builtin_name(int i)
 {
-    int n = (int)(sizeof(TABLE) / sizeof(TABLE[0])) - 1;
-    return (i >= 0 && i < n) ? TABLE[i].name : NULL;
+    if (i >= 0 && i < NBI) {
+        return BI[i].name;
+    }
+    i -= NBI;
+    return (i >= 0 && i < NCF) ? CF[i].name : NULL;
 }
 
 int mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in)

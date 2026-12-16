@@ -177,5 +177,6 @@ int mrt__obj_index(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_
 int mrt__obj_end(mrt_ctx *c, const mrt_val *a, int k, int n, mrt_val **out);
 /* name of a builtin by its function (NULL: not a builtin) */
 const char *mrt__builtin_of(mrt_fn fn);
+int mrt__table_check(void);   /* 0: builtin tables sorted (self test) */
 
 #endif

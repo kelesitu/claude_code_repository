@@ -1233,11 +1233,27 @@ static int rng_restore(mrt_ctx *c, const mrt_val *s)
     return 0;
 }
 
+/* first use of the generator in this context: the host's state first */
+static int rng_touch(mrt_ctx *c)
+{
+    if (!c->rng_used) {
+        c->rng_used = 1;
+        if (c->rng_pull && c->rng_pull(c)) {
+            c->rng_used = 0;     /* nothing to write back */
+            return MRT_ERR;
+        }
+    }
+    return 0;
+}
+
 int mrt_bi_rng(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     mrt_val *prev = NULL;
     mrt_rng tmp;
     MRT_ARGS(0, 2, 1);
+    if (rng_touch(c)) {
+        return MRT_ERR;
+    }
     if (nout >= 1 || nin == 0) {
         prev = rng_settings(c, &c->rng);
         if (!prev) {
@@ -1372,6 +1388,9 @@ int mrt_bi_rand(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
     mrt_int dim[MRT_MAXND], k;
     mrt_val *y;
     MRT_ARGS(0, -1, 1);
+    if (rng_touch(c)) {
+        return MRT_ERR;
+    }
     if (single_class(nin, in)) {
         return as_single(c, mrt_bi_rand, nout, out, nin, in, single_class(nin, in));
     }
@@ -1407,6 +1426,9 @@ int mrt_bi_randn(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
     mrt_int dim[MRT_MAXND], k;
     mrt_val *y;
     MRT_ARGS(0, -1, 1);
+    if (rng_touch(c)) {
+        return MRT_ERR;
+    }
     if (single_class(nin, in)) {
         return as_single(c, mrt_bi_randn, nout, out, nin, in, single_class(nin, in));
     }
@@ -1448,6 +1470,9 @@ int mrt_bi_randi(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
     mrt_int dim[MRT_MAXND], k;
     mrt_val *y;
     MRT_ARGS(1, -1, 1);
+    if (rng_touch(c)) {
+        return MRT_ERR;
+    }
     if (nin >= 2 && in[nin - 1]->cls == MRT_CHAR) {
         /* randi(..., classname): the doubles drawn as for 'double', then
            converted (integer limits are checked against the class) */
@@ -1621,6 +1646,9 @@ int mrt_bi_randperm(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
 {
     double n, k;
     MRT_ARGS(1, 2, 1);
+    if (rng_touch(c)) {
+        return MRT_ERR;
+    }
     if (mrt_get_double(c, in[0], &n)) {
         return MRT_ERR;
     }

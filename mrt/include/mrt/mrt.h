@@ -139,6 +139,12 @@ struct mrt_ctx {
        1 = MATLAB's procedure where the two differ (stepinfo on MATLAB's
        time grid) */
     int ctrl_mode;
+    /* random numbers shared with a host (the MEX gateway): rng_pull is
+       called once, before the first use of the generator in the context
+       (rand, randn, randi, randperm, rng); rng_used tells the host whether
+       the state must be written back */
+    int (*rng_pull)(mrt_ctx *c);
+    int rng_used;
 };
 
 /* ---- context ----------------------------------------------------------- */
