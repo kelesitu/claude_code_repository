@@ -322,6 +322,21 @@ int mrt_bi_ctrl_mlrelease(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val 
     return mrt__ret(out, mrt_scalar(c, c->release >= 2019.5 ? c->release : 2019.5));
 }
 
+/* m = ctrl_mluyum()  /  ctrl_mluyum(m): 0 = the Control layer's own
+   results, 1 = MATLAB's procedure (ctrl_uyum) */
+int mrt_bi_ctrl_mluyum(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    MRT_ARGS(0, 1, 1);
+    if (nin == 1) {
+        double m = 0.0;
+        if (in[0]->n > 0 && mrt_get_double(c, in[0], &m)) {
+            return MRT_ERR;
+        }
+        c->ctrl_mode = m != 0.0;
+    }
+    return mrt__ret(out, mrt_scalar(c, (double)c->ctrl_mode));
+}
+
 /* ---- core functions --------------------------------------------------------------- */
 int mrt_bi_isobject(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {

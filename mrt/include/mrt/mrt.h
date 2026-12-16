@@ -135,6 +135,10 @@ struct mrt_ctx {
        Control calls in progress */
     double release;
     int ctrl_depth;
+    /* ctrl_uyum: 0 = the Control layer's own results (exact stepinfo),
+       1 = MATLAB's procedure where the two differ (stepinfo on MATLAB's
+       time grid) */
+    int ctrl_mode;
 };
 
 /* ---- context ----------------------------------------------------------- */

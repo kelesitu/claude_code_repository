@@ -732,10 +732,14 @@ def main():
     ap.add_argument('--lib', default=os.path.join(ROOT, 'build', 'libmrt.so'))
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--only', default='')
+    ap.add_argument('--uyum', action='store_true',
+                    help="ctrl_uyum('matlab'): MATLAB's procedure (stepinfo grid)")
     ap.add_argument('files', nargs='*')
     a = ap.parse_args()
     files = a.files or ['ref_names.mat']
     R = Rt(a.lib)
+    if a.uyum:
+        R.call('ctrl_mluyum', [R.num(np.array([[1.0]]))], 1)
     tot = Counter()
     for f in files:
         path = f if os.path.exists(f) else os.path.join(ROOT, 'matlab', 'ref', 'out', f)

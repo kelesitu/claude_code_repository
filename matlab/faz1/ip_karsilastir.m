@@ -17,6 +17,11 @@ function S = ip_karsilastir(dosya, girdiler, varargin)
 %     'Tekrar'  calls per case for timing (default 1)
 %     'Tol'     relative tolerance for "close" (default 1e-12)
 %     'Derle'   false: use the MEX built before (default true)
+%     'Uyum'    Control results of the MEX during the comparison (see
+%               ctrl_uyum): 'matlab' (default) follows MATLAB's procedure
+%               where the ctrl library is more accurate (stepinfo on
+%               MATLAB's time grid), so differences show the conversion;
+%               'kesin' compares the production results
 %     other name/value pairs go to ipc_build (e.g. 'Ctrl', false)
 %
 %   S.ozet   one line per case and output: ESIT (bit-exact), YAKIN (within
@@ -31,7 +36,8 @@ function S = ip_karsilastir(dosya, girdiler, varargin)
 %
 %   See also ipc_build.
 
-o = struct('Ekler', {{}}, 'Nout', [], 'Tekrar', 1, 'Tol', 1e-12, 'Derle', true);
+o = struct('Ekler', {{}}, 'Nout', [], 'Tekrar', 1, 'Tol', 1e-12, 'Derle', true, ...
+           'Uyum', 'matlab');
 bo = {};
 for i = 1:2:numel(varargin)
     if isfield(o, varargin{i})
@@ -61,7 +67,17 @@ if isempty(nout)
     nout = max(1, abs(nargout(fM)));
 end
 
-satir = {};
+eskiUyum = '';
+if exist('ctrl_uyum', 'file')
+    eskiUyum = ctrl_uyum();
+    ctrl_uyum(o.Uyum);
+end
+geriAl = onCleanup(@() uyumGeri(eskiUyum)); %#ok<NASGU>
+satir = {sprintf('ctrl_uyum: %s', o.Uyum)};
+if o.Derle && ~isempty(R.calls)
+    % names of the MATLAB / toolbox functions the converted code calls
+    satir{end + 1} = ['calls: ' strjoin(sort(R.calls(:)'), ', ')];
+end
 sonuc = struct('vaka', {}, 'cikti', {}, 'durum', {}, 'maxAbs', {}, 'maxRel', {}, ...
                'maxUlp', {}, 'tMatlab', {}, 'tMex', {});
 for v = 1:numel(girdiler)
@@ -112,6 +128,12 @@ fprintf(fid, '%s\n', satir{:});
 fclose(fid);
 S.ozet = satir(:);
 S.sonuc = sonuc;
+end
+
+function uyumGeri(m)
+if ~isempty(m)
+    ctrl_uyum(m);
+end
 end
 
 function [y, e, t] = cagir(f, arg, nout, tekrar, durum)

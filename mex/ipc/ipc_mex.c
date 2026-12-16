@@ -21,7 +21,8 @@
  * path): ipc_obj('in', x) gives the ctrl data and properties of the mrt
  * object, ipc_obj('out', S) builds the MATLAB model of an mrt object
  * (matlab/ctrl: ctrl_pack / ctrl_unpack). With IPC_CTRL (the code uses
- * the Control layer) the MATLAB release is passed to it (ctrl_release).
+ * the Control layer) the MATLAB release (ctrl_release) and the mode
+ * ctrl_uyum ('kesin' / 'matlab') are passed to it on every call.
  *
  * MATLAB state:
  *   - errors of the converted code are MATLAB errors with the same
@@ -719,6 +720,21 @@ static void set_release(mrt_ctx *c)
     }
     mxDestroyArray(in[0]);
 }
+
+/* ctrl_uyum of the MATLAB session ('kesin' or 'matlab'; matlab/ctrl):
+   'matlab' makes the Control layer follow MATLAB's procedure where it
+   would otherwise give a more accurate result (stepinfo grid) */
+static void set_mode(mrt_ctx *c)
+{
+    mxArray *r = NULL;
+    char buf[16];
+    if (!callml(1, &r, 0, NULL, "ctrl_uyum") && r && mxGetString(r, buf, sizeof buf) == 0) {
+        c->ctrl_mode = strcmp(buf, "matlab") == 0;
+    }
+    if (r) {
+        mxDestroyArray(r);
+    }
+}
 #endif
 
 /* ---- gateway ---------------------------------------------------------------- */
@@ -774,6 +790,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     k.c->out_cb = cb_output;
 #ifdef IPC_CTRL
     set_release(k.c);
+    set_mode(k.c);
 #endif
     k.nin = nrhs;
     nslot = nlhs > 1 ? nlhs : 1;

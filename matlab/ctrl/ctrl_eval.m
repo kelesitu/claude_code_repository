@@ -2650,14 +2650,15 @@ function S = stepinfo_eval(a, reg)
 % TransientTime, SettlingTime of the band ST |yfinal - yinit|, rise and
 % peak from yinit (stepinfo(y, t, yfinal, yinit) is R2021b syntax).
 % stepinfo(sys) gives the characteristics of the exact response (ctrl
-% extension 'Method', 'grid': on MATLAB's time grid, as MATLAB)
+% extension 'Method', 'grid': on MATLAB's time grid, as MATLAB; also the
+% default under ctrl_uyum('matlab'))
 k = find(cellfun(@(x) ischar(x) || isobject(x) && ~ctrl_ismodel(x), a), 1);
 if isempty(k)
     k = numel(a) + 1;
 end
 pos = a(1:k-1);
 o = ctrl_opts('stepinfo', a(k:end), {'st', {'SettlingTimeThreshold'}, 0.02; ...
-    'rt', {'RiseTimeLimits', 'RiseTimeThreshold'}, [0.1 0.9]; 'method', {'Method'}, 'exact'});
+    'rt', {'RiseTimeLimits', 'RiseTimeThreshold'}, [0.1 0.9]; 'method', {'Method'}, ''});
 st = double(o.st);
 rt = double(o.rt(:)');
 if ~(isscalar(st) && st > 0 && st < 1)
@@ -2665,6 +2666,14 @@ if ~(isscalar(st) && st > 0 && st < 1)
 end
 if numel(rt) ~= 2 || any(rt < 0 | rt > 1) || rt(2) < rt(1)
     error('ctrl:arg', 'stepinfo: RiseTimeLimits must be [lo hi] with 0 <= lo <= hi <= 1');
+end
+if ischar(o.method) && isempty(o.method)
+    % no 'Method': ctrl_uyum('matlab') follows MATLAB's grid
+    if strcmp(ctrl_uyum(), 'matlab')
+        o.method = 'grid';
+    else
+        o.method = 'exact';
+    end
 end
 if ~ischar(o.method) || ~any(strcmpi(o.method, {'exact', 'grid'}))
     error('ctrl:arg', 'stepinfo: Method must be ''exact'' or ''grid'' (ctrl extension)');
