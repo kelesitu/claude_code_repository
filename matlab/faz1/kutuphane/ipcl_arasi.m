@@ -21,9 +21,11 @@ if ~isempty(args)
 end
 n = numel(s);
 if sayi
-    if ~isscalar(bas) || ~isscalar(son) || bas ~= fix(bas) || son ~= fix(son) || ...
-            bas < 1 || son > n || son < bas - 1
-        error(['MATLAB:' ad ':OutOfRange'], 'Positions are out of range.');
+    ipcl_konum(bas, 1, n + 1);
+    ipcl_konum(son, 0, n);
+    if son < bas - 1
+        error('MATLAB:string:InvalidPositionLocation', ...
+            'Numeric start position must come before numeric end position.');
     end
     if dahil
         a = bas;

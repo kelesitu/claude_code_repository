@@ -25,12 +25,16 @@ while i <= len && ~any(str(i) == delimiters)
     i = i + 1;
 end
 finish = i - 1;
+% an empty piece is '' (0x0), as in R2019b
 if start > len
-    token = str([]);
-    token = reshape(token, 1, 0);
-    remainder = token;
+    token = '';
+    remainder = '';
 else
     token = str(start:finish);
-    remainder = str(finish + 1:len);
+    if finish < len
+        remainder = str(finish + 1:len);
+    else
+        remainder = '';
+    end
 end
 end

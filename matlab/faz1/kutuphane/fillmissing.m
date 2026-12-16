@@ -7,13 +7,13 @@ function [F, TF] = fillmissing(A, method, varargin)
 %   'none' or a constant. Vectors are filled along their length,
 %   matrices along dim (1 by default). TF marks the filled entries.
 if ~ischar(method)
-    error('MATLAB:fillmissing:MethodInvalid', 'Fill method must be a character vector.');
+    error('MATLAB:fillmissing:MethodInvalid', 'Fill method must be ''constant'', ''previous'', ''next'', ''nearest'', ''linear'', ''spline'', ''pchip'', ''makima'', ''movmean'', or ''movmedian''.');
 end
 method = lower(method);
 known = {'constant', 'previous', 'next', 'nearest', 'linear', 'spline', 'pchip', ...
     'makima', 'movmean', 'movmedian'};
 if ~any(strcmp(method, known))
-    error('MATLAB:fillmissing:MethodInvalid', 'Invalid fill method.');
+    error('MATLAB:fillmissing:MethodInvalid', 'Fill method must be ''constant'', ''previous'', ''next'', ''nearest'', ''linear'', ''spline'', ''pchip'', ''makima'', ''movmean'', or ''movmedian''.');
 end
 k = 1;
 val = [];

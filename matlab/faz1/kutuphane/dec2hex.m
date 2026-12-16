@@ -5,7 +5,7 @@ if iscell(d)
 end
 d = double(d(:));
 if any(d < 0) || any(d ~= floor(d)) || any(~isfinite(d))
-    error('MATLAB:dec2hex:FirstArgIsInvalid', 'D must be a nonnegative integer.');
+    error('MATLAB:dec2hex:FirstArgIsInvalid', 'First argument must contain finite non-negative integers.');
 end
 if nargin < 2
     n = 1;

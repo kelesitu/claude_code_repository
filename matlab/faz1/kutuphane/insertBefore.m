@@ -8,9 +8,7 @@ end
 function t = ekle(s, pat, nt)
 nt = nt(:).';
 if isnumeric(pat)
-    if ~isscalar(pat) || pat ~= fix(pat) || pat < 1 || pat > numel(s) + 1
-        error('MATLAB:insertBefore:OutOfRange', 'Position must be an integer between 1 and the text length plus 1.');
-    end
+    ipcl_konum(pat, 1, numel(s) + 1);
     t = [s(1:pat - 1), nt, s(pat:end)];
     return;
 end

@@ -10,6 +10,21 @@
 
 #include <math.h>
 
+/* MATLAB's NaN has the sign bit set (0xFFF8000000000000, the x86 default
+   NaN; MSVC's NAN macro gives the same). glibc's NAN has it clear, so
+   num2hex/typecast of a NaN constant differed on Linux. Use MATLAB's. */
+static inline double mrt_nan_matlab(void)
+{
+    union {
+        uint64_t u;
+        double d;
+    } v;
+    v.u = 0xFFF8000000000000ULL;
+    return v.d;
+}
+#undef NAN
+#define NAN (mrt_nan_matlab())
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif

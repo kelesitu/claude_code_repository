@@ -66,14 +66,25 @@ end
 if ~isempty(classes)
     ok = false;
     for k = 1:numel(classes)
-        % 'numeric' and 'float' are groups; 'integer' is not (MATLAB)
-        if ~strcmp(classes{k}, 'integer') && isa(A, classes{k})
+        % in R2019b only 'numeric' is a group; 'float' and 'integer' are
+        % plain names that no class has
+        if ~any(strcmp(classes{k}, {'integer', 'float'})) && isa(A, classes{k})
             ok = true;
         end
     end
     if ~ok
+        lst = classes(:).';
+        num = strcmp(lst, 'numeric');
+        if any(num)
+            % MATLAB lists the numeric classes and leaves out the actual one
+            lst = [lst(1:find(num, 1) - 1), {'double', 'single', 'uint8', 'uint16', ...
+                'uint32', 'uint64', 'int8', 'int16', 'int32', 'int64'}, lst(find(num, 1) + 1:end)];
+            lst = lst(~strcmp(lst, 'numeric'));
+            error([pre 'invalidType'], 'Expected %s to be one of these types:\n\n%s', ...
+                desc, strjoin(lst, ', '));
+        end
         error([pre 'invalidType'], 'Expected %s to be one of these types:\n\n%s\n\nInstead its type was %s.', ...
-            desc, strjoin(classes(:).', ', '), class(A));
+            desc, strjoin(lst, ', '), class(A));
     end
 end
 
@@ -218,8 +229,10 @@ while k <= na
             if bad || any(isnan(A(:)))
                 if strcmp(at, 'increasing') || strcmp(at, 'decreasing')
                     msg = ['to be strictly ' at];
+                elseif strcmp(at, 'nondecreasing')
+                    msg = 'to be monotonically increasing';
                 else
-                    msg = ['to be ' at];
+                    msg = 'to be monotonically decreasing';
                 end
             else
                 id = '';
@@ -282,7 +295,10 @@ while k <= na
             end
             id = '';
         otherwise
-            error('MATLAB:validateattributes:badAttributeName', 'Unknown attribute: %s.', at);
+            % R2019b warns and goes on
+            warning('MATLAB:validateattributes:attributeNotFound', ...
+                'Attribute ''%s'' is not a valid attribute.', at);
+            id = '';
     end
     if ~isempty(id)
         error([pre id], 'Expected %s %s.', desc, msg);

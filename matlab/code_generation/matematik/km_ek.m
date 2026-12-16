@@ -90,4 +90,9 @@ o.match_cost = sum(C(sub2ind(size(C), M(:, 1), M(:, 2))));
 o.match_wide = M;
 [M, ~, ~] = matchpairs(C, 0, 'max');
 o.match_max = M;
+o.odeget = odeget(odeset('RelTol', 1e-4), 'RelTol');
+o.odeget_def = odeget(odeset(), 'AbsTol', 1e-6);
+o.optimget = optimget(optimset('TolX', 1e-3), 'TolX');
+o.optimget_def = optimget(optimset(), 'MaxIter', 7);
+o.fftw = fftw('planner');
 end

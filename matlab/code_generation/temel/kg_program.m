@@ -37,11 +37,12 @@ validateattributes(eye(3), {'double'}, {'square', 'diag', 'binary', 'nonnegative
 validateattributes(2 * (1:3), {'numeric'}, {'even'});
 validateattributes(2 * (1:3) + 1, {'numeric'}, {'odd'});
 validateattributes(int8(3), {'int8', 'int16'}, {'scalar', 'positive', 'integer'});
-validateattributes(single(2.5), {'float'}, {'scalar', 'positive'});
+validateattributes(single(2.5), {'single', 'double'}, {'scalar', 'positive'});
 validateattributes(true, {'logical'}, {'scalar'});
 validateattributes({}, {'cell'}, {});
 validateattributes(x, {}, {'vector'});
 o.validated = true;
+o.isobj = [isobject(x), isobject(s)];
 
 % --- pause, tic, toc ---------------------------------------------------------
 pause(0);

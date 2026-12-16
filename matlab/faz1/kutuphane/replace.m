@@ -9,7 +9,7 @@ if ischar(new)
     new = {new};
 end
 if numel(new) ~= 1 && numel(new) ~= numel(old)
-    error('MATLAB:string:SizeMismatch', 'Replacement must be a single text or match the number of patterns.');
+    error('MATLAB:string:ReplaceMustBeSameSizeOrScalar', 'Replacement text must be either scalar or the same size as the match text.');
 end
 if ischar(str)
     s = degis(str, old, new);

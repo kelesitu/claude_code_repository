@@ -9,7 +9,9 @@ if ~ischar(s)
 end
 [m, n] = size(s);
 if n > 16
-    error('MATLAB:hex2num:OutOfRange', 'Input character vector must have no more than 16 characters.');
+    % R2019b ignores the characters after the 16th
+    s = s(:, 1:16);
+    n = 16;
 end
 r = lower(s);
 r(r == ' ' | r == char(0)) = '0';

@@ -73,4 +73,13 @@ o.num2hex    = num2hex([v, -0.5, pi, -Inf, NaN]);
 o.num2hex_s  = num2hex(single(v));
 o.hex2num    = hex2num(num2hex([v, pi]));
 o.hex2num_sh = hex2num('400');
+o.endsw      = endsWith(s, {'a', ' '});
+o.endsw_ic   = endsWith(upper(s), 'A', 'IgnoreCase', true);
+o.startsw    = startsWith({s, 'abc'}, {'ab', '  '});
+o.prop_alpha = isstrprop(s, 'alpha');
+o.prop_digit = isstrprop(s, 'digit');
+o.prop_ws    = isstrprop(s, 'wspace');
+o.prop_upper = isstrprop(s, 'upper');
+o.prop_cell  = isstrprop({s, 'A1 '}, 'alphanum');
+o.isstr      = [isstring(s), isstring({s})];
 end

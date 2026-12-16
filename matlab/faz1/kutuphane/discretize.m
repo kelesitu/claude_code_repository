@@ -30,7 +30,7 @@ end
 edges = edges(:).';
 ne = numel(edges);
 if ne < 2 || any(diff(edges) <= 0)
-    error('MATLAB:discretize:InvalidSecondInput', 'Edges must be a vector of monotonically increasing values.');
+    error('MATLAB:discretize:InvalidSecondInput', 'Bin edges must be a vector that is real, numeric or logical, and monotonically increasing.');
 end
 if ~isempty(values) && numel(values) ~= ne - 1
     error('MATLAB:discretize:ValuesSizeMismatch', 'Values must have one element fewer than the number of edges.');

@@ -6,7 +6,15 @@ if ischar(str)
 else
     s = str;
     for k = 1:numel(str)
-        s{k} = f(str{k}, varargin{:});
+        try
+            s{k} = f(str{k}, varargin{:});
+        catch err
+            if strcmp(err.identifier, 'MATLAB:string:PositionOutOfRange')
+                error(err.identifier, ...
+                    'Numeric value exceeds the number of characters in element %d.', k);
+            end
+            rethrow(err);
+        end
     end
 end
 end

@@ -7,15 +7,17 @@ if nargin < 2
     side = 'both';
     padch = '';
 elseif nargin < 3
-    if any(strcmpi(side, {'both', 'left', 'right'}))
+    if ischar(side) && any(strcmpi(side, {'both', 'left', 'right'}))
         padch = '';
-    else
+    elseif ischar(side) && numel(side) == 1
         padch = side;
         side = 'both';
+    else
+        yanHata();
     end
 end
-if ~any(strcmpi(side, {'both', 'left', 'right'}))
-    error('MATLAB:strip:InvalidSide', 'Side must be ''both'', ''left'', or ''right''.');
+if ~(ischar(side) && any(strcmpi(side, {'both', 'left', 'right'})))
+    yanHata();
 end
 if ~isempty(padch) && ~(ischar(padch) && numel(padch) == 1)
     error('MATLAB:strip:InvalidPadCharacter', 'Pad character must be a single character.');
@@ -53,4 +55,9 @@ t = s(i:j);
 if isempty(t)
     t = reshape(t, 1, 0);
 end
+end
+
+function yanHata()
+error('MATLAB:string:OptionMustBeOneOf', ...
+    'Option must be ''left'', ''right'', or ''both'', or it must be exactly one character.');
 end

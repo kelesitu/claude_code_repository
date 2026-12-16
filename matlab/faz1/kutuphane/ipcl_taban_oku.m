@@ -1,4 +1,4 @@
-function d = ipcl_taban_oku(s, taban, ad, hataid)
+function d = ipcl_taban_oku(s, taban, ad, hataid, mesaj)
 %IPCL_TABAN_OKU  (mrt library helper) bin2dec/hex2dec: each row of a char
 %   array (or each cell) read as a number in base 2 or 16. Blanks and
 %   nulls are removed and the row is right-justified (leading positions
@@ -39,7 +39,7 @@ if any(blank(:))
     V = W;
 end
 if any(V(:) >= taban)
-    error(['MATLAB:' ad ':' hataid], 'Input contains characters that are not valid digits.');
+    error(['MATLAB:' ad ':' hataid], '%s', mesaj);
 end
 p = taban .^ (n - 1:-1:0);
 d = sum(V .* p, 2);

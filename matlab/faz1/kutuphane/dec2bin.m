@@ -4,9 +4,10 @@ if iscell(d)
     d = cell2mat(d);
 end
 d = double(d(:));
-if any(d < 0) || any(d ~= floor(d)) || any(~isfinite(d))
-    error('MATLAB:dec2bin:InputMustBeNonNegativeInteger', 'D must be a nonnegative integer.');
+if any(d < 0) || any(~isfinite(d)) || any(d > flintmax)
+    error('MATLAB:dec2bin:MustBeNonNegativeFinite', 'D must be a non-negative integer smaller than flintmax.');
 end
+d = floor(d);   % R2019b drops the fraction
 if nargin < 2
     n = 1;
 elseif ~isscalar(n) || n < 0

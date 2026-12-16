@@ -6,8 +6,8 @@ if iscell(d)
     d = cell2mat(d);
 end
 d = double(d(:));
-if any(d < 0) || any(d ~= floor(d)) || any(~isfinite(d))
-    error('MATLAB:dec2base:FirstArg', 'D must be a nonnegative integer.');
+if any(d < 0) || any(d ~= floor(d)) || any(~isfinite(d)) || any(d > flintmax)
+    error('MATLAB:dec2base:FirstArg', 'First argument must be an array of integers, 0 <= D <= flintmax.');
 end
 symbols = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 % R2019b takes only a numeric base (no symbol set)
