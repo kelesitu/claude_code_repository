@@ -1,6 +1,6 @@
 function [R, p] = cholupdate(R, x, op)
 %CHOLUPDATE  Rank-1 update of a Cholesky factor (mrt library; LINPACK
-%   dchud / dchdd as MATLAB): R1'*R1 = R'*R + x*x' ('+', default) or
+%   dchud with dlartg rotations / dchdd, as MATLAB): R1'*R1 = R'*R + x*x' ('+', default) or
 %   - x*x' ('-'). [R1, p]: p = 1 when the downdate fails, 2 when R is
 %   singular (R1 is then R).
 if nargin < 3
@@ -68,22 +68,21 @@ end
 end
 
 function [c, s, r] = rotg(a, b)
-% BLAS drotg
-roe = b;
-if abs(a) > abs(b)
-    roe = a;
-end
-scale = abs(a) + abs(b);
-if scale == 0
+% plane rotation as LAPACK dlartg: r keeps the sign of a, so the diagonal
+% of R stays positive (MATLAB's result; BLAS drotg would take the sign of
+% the larger entry)
+if b == 0
     c = 1;
     s = 0;
-    r = 0;
-    return;
+    r = a;
+elseif a == 0
+    c = 0;
+    s = sign(b);
+    r = abs(b);
+else
+    d = hypot(a, b);
+    c = abs(a) / d;
+    r = sign(a) * d;
+    s = b / r;
 end
-r = scale * sqrt((a / scale) ^ 2 + (b / scale) ^ 2);
-if roe < 0
-    r = -r;
-end
-c = a / r;
-s = b / r;
 end

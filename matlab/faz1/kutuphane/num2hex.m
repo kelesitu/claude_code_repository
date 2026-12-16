@@ -15,13 +15,14 @@ else
     nb = 8;
 end
 symbols = '0123456789abcdef';
-s = repmat(' ', numel(x), 2 * nb);
-for i = 1:numel(x)
-    by = double(typecast(x(i), 'uint8'));
-    for k = 1:nb
-        v = by(nb + 1 - k);
-        s(i, 2 * k - 1) = symbols(floor(v / 16) + 1);
-        s(i, 2 * k) = symbols(rem(v, 16) + 1);
-    end
+nx = numel(x);
+B = double(typecast(x, 'uint8'));
+B = flipud(reshape(B, nb, nx));      % bytes of each element, most significant first
+H = symbols(floor(B / 16) + 1);
+L = symbols(rem(B, 16) + 1);
+T = [reshape(H, 1, []); reshape(L, 1, [])];
+s = reshape(T, 2 * nb, nx).';
+if nx == 0
+    s = repmat(' ', 0, 2 * nb);
 end
 end

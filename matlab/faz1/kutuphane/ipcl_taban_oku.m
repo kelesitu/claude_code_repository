@@ -17,32 +17,32 @@ if isempty(s)
     d = [];
     return;
 end
-s = upper(s);
 [m, n] = size(s);
-d = zeros(m, 1);
-for i = 1:m
-    r = s(i, :);
-    r = r(r ~= ' ' & r ~= char(0));
-    v = zeros(1, numel(r));
-    for k = 1:numel(r)
-        ch = r(k);
-        if ch >= '0' && ch <= '9'
-            v(k) = double(ch) - 48;
-        elseif ch >= 'A' && ch <= 'Z'
-            v(k) = double(ch) - 55;
-        else
-            v(k) = 99;
-        end
+% digit values through a table of the character codes (99: not a digit)
+tbl = 99 * ones(1, 128);
+tbl(double('0') + 1:double('9') + 1) = 0:9;
+tbl(double('A') + 1:double('Z') + 1) = 10:35;
+tbl(double('a') + 1:double('z') + 1) = 10:35;
+code = double(s);
+V = 99 * ones(m, n);
+ok = code < 128;
+V(ok) = tbl(code(ok) + 1);
+blank = (s == ' ' | s == char(0));
+if any(blank(:))
+    % blanks are removed and the row is right-justified: the digits move
+    % to the end of the row, the free positions count as zeros
+    W = zeros(m, n);
+    for i = 1:m
+        r = V(i, ~blank(i, :));
+        W(i, n - numel(r) + 1:n) = r;
     end
-    if any(v >= taban)
-        error(['MATLAB:' ad ':' hataid], 'Input contains characters that are not valid digits.');
-    end
-    t = 0;
-    for k = 1:numel(v)
-        t = t * taban + v(k);
-    end
-    d(i) = t;
+    V = W;
 end
+if any(V(:) >= taban)
+    error(['MATLAB:' ad ':' hataid], 'Input contains characters that are not valid digits.');
+end
+p = taban .^ (n - 1:-1:0);
+d = sum(V .* p, 2);
 if n == 0
     d = zeros(m, 1);
 end

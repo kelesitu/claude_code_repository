@@ -9,29 +9,35 @@ if ischar(desen)
 end
 if nargin > 2 && ic
     s = lower(s);
-    for k = 1:numel(desen)
-        desen{k} = lower(desen{k});
-    end
 end
-n = numel(s);
+cb = zeros(1, 0);
+cl = zeros(1, 0);
+for k = 1:numel(desen)
+    p = desen{k};
+    if nargin > 2 && ic
+        p = lower(p);
+    end
+    L = numel(p);
+    if L == 0 || L > numel(s)
+        continue;
+    end
+    idx = strfind(s, reshape(p, 1, L));
+    cb = [cb, idx]; %#ok<AGROW>
+    cl = [cl, L * ones(1, numel(idx))]; %#ok<AGROW>
+end
 bas = zeros(1, 0);
 uz = zeros(1, 0);
-i = 1;
-while i <= n
-    best = 0;
-    for k = 1:numel(desen)
-        p = desen{k};
-        L = numel(p);
-        if L > best && L > 0 && i + L - 1 <= n && isequal(s(i:i + L - 1), p(:).')
-            best = L;
-        end
-    end
-    if best > 0
-        bas(end + 1) = i; %#ok<AGROW>
-        uz(end + 1) = best; %#ok<AGROW>
-        i = i + best;
-    else
-        i = i + 1;
+if isempty(cb)
+    return;
+end
+% by position, the longest first at each position
+o = sortrows([cb(:), -cl(:)]);
+next = 1;
+for q = 1:size(o, 1)
+    if o(q, 1) >= next
+        bas(end + 1) = o(q, 1); %#ok<AGROW>
+        uz(end + 1) = -o(q, 2); %#ok<AGROW>
+        next = o(q, 1) - o(q, 2);
     end
 end
 end

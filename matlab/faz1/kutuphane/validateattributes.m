@@ -66,7 +66,8 @@ end
 if ~isempty(classes)
     ok = false;
     for k = 1:numel(classes)
-        if isa(A, classes{k})
+        % 'numeric' and 'float' are groups; 'integer' is not (MATLAB)
+        if ~strcmp(classes{k}, 'integer') && isa(A, classes{k})
             ok = true;
         end
     end
@@ -215,14 +216,18 @@ while k <= na
                     id = 'expectedNonincreasing';
             end
             if bad || any(isnan(A(:)))
-                msg = ['to be ' at ' valued'];
+                if strcmp(at, 'increasing') || strcmp(at, 'decreasing')
+                    msg = ['to be strictly ' at];
+                else
+                    msg = ['to be ' at];
+                end
             else
                 id = '';
             end
         case 'diag'
             if ~(ismatrix(A) && isdiag(A))
                 id = 'expectedDiag';
-                msg = 'to be diagonal';
+                msg = 'to be a diagonal matrix';
             end
         case 'size'
             sA = size(A);
@@ -233,7 +238,7 @@ while k <= na
                 bad = any(~isnan(sz) & sz ~= sA);
             end
             if bad
-                error([pre 'incorrectSize'], 'Expected %s to be of size %s when it is actually size %s.', ...
+                error([pre 'incorrectSize'], 'Expected %s to be of size %s, but it is of size %s.', ...
                     desc, boyut(val), boyut(size(A)));
             end
         case 'numel'
@@ -273,7 +278,7 @@ while k <= na
             end
             if bad
                 error([pre id], 'Expected %s to be an array with all of the values %s %s.', ...
-                    desc, at, num2str(val));
+                    desc, at, sprintf('%g', val));
             end
             id = '';
         otherwise
@@ -286,11 +291,14 @@ end
 end
 
 function s = boyut(sz)
-% 2x3, with N for NaN (any size)
+% 2x3, with M, N, P, ... for the NaN (any size) entries (MATLAB: 2xM)
 s = '';
+harf = 'MNPQRSTUVW';
+nh = 0;
 for k = 1:numel(sz)
     if isnan(sz(k))
-        t = 'N';
+        nh = nh + 1;
+        t = harf(min(nh, numel(harf)));
     else
         t = sprintf('%d', sz(k));
     end
