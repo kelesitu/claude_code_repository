@@ -18,6 +18,11 @@ function S = ip_hiz_dogruluk(varargin)
 %     YAKIN   relative difference at most 1e-10
 %     FARKLI  anything else (other class / size / NaN or Inf pattern,
 %             larger difference, different error or warning)
+%   One more field per case, 'rng': the global random stream must be in
+%   the same state after the MEX call as after MATLAB's (both start from
+%   the same non-default state).
+%   For the full random-number check (all generators, RandStream, legacy
+%   seeds) see ip_ref_run('rasgele').
 %   Speed: the cases of a function are called in a loop until each side
 %   has run for at least 'Sure' seconds; the time per call (microseconds,
 %   including the MEX boundary) and MATLAB time / MEX time are reported.
@@ -141,12 +146,29 @@ for i = 1:numel(L)
     end
     for k = 1:numel(L(i).vakalar)
         args = L(i).vakalar{k};
+        % both start from the same global stream state (a seed that is not
+        % the default) and must leave it in the same state: the MEX files
+        % continue MATLAB's global stream (rng)
+        rng(1000 + k, 'twister');
+        s0 = rng;
         [om, em, wm] = run1(f, args);
+        sM = rng;
+        rng(s0);
         [oc, ec, wc] = run1([f '_c'], args);
+        sC = rng;
         [r.say, r.maxRel, r.maxUlp, r.fark, n] = kiyasla(om, em, wm, oc, ec, wc, ...
             r.say, r.maxRel, r.maxUlp, r.fark, sprintf('case %d', k));
+        r.nalan = r.nalan + 1;
+        if isequal(sM.Type, sC.Type) && isequal(sM.Seed, sC.Seed) && isequal(sM.State, sC.State)
+            r.say(1) = r.say(1) + 1;
+        else
+            r.say(4) = r.say(4) + 1;
+            r.fark{end + 1} = sprintf('case %d rng: FARKLI global stream after the call (%s vs %s)', ...
+                k, sM.Type, sC.Type);
+        end
         r.nalan = r.nalan + n;
         if hasCg
+            rng(s0);
             [og, eg, wg] = run1([f '_cg'], args);
             % Coder does not raise MATLAB's errors and warnings: values only
             if isempty(em.identifier) && isempty(em.message)
