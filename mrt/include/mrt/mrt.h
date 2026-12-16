@@ -100,6 +100,7 @@ struct mrt_val {
                           element-major: element i field j at i*nf + j) /
                           mrt_fhandle (func) / mrt_object (object) */
     int nf;            /* struct: number of fields */
+    int pool;          /* 1: the block comes from the small-value pool */
     char **fn;         /* struct: field names (owned) */
 };
 
@@ -139,6 +140,9 @@ struct mrt_ctx {
        1 = MATLAB's procedure where the two differ (stepinfo on MATLAB's
        time grid) */
     int ctrl_mode;
+    /* the host's release and ctrl_uyum (the MEX gateway): ctrl_pull is
+       called once, when the Control layer first reads them */
+    void (*ctrl_pull)(mrt_ctx *c);
     /* random numbers shared with a host (the MEX gateway): rng_pull is
        called once, before the first use of the generator in the context
        (rand, randn, randi, randperm, rng); rng_used tells the host whether
@@ -146,6 +150,12 @@ struct mrt_ctx {
     int (*rng_pull)(mrt_ctx *c);
     int rng_used;
 };
+
+/* ---- small-value pool ---------------------------------------------------
+   Values whose header and data fit in a small block are recycled through a
+   per-thread list instead of malloc/free; mrt_pool_trim frees the list (the
+   MEX gateway calls it at unload). */
+void mrt_pool_trim(void);
 
 /* ---- context ----------------------------------------------------------- */
 void mrt_ctx_init(mrt_ctx *c);

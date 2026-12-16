@@ -200,7 +200,10 @@ end
 
 function names = ctrl_functions(hfile)
 % the Control functions of the C library (MRT_CTRLFN(name) in mrt_ctrlfns.h)
+% that mrt has no numeric builtin of (bandwidth(A) is the matrix function)
 txt = fileread(hfile);
 names = regexp(txt, 'MRT_CTRLFN\((\w+)\)', 'tokens');
 names = cellfun(@(t) t{1}, names, 'UniformOutput', false);
+bi = regexp(fileread(fullfile(fileparts(hfile), 'mrt_builtins.h')), 'MRT_BUILTIN\((\w+),', 'tokens');
+names = setdiff(names, cellfun(@(t) t{1}, bi, 'UniformOutput', false));
 end

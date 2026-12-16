@@ -21,8 +21,9 @@
  * path): ipc_obj('in', x) gives the ctrl data and properties of the mrt
  * object, ipc_obj('out', S) builds the MATLAB model of an mrt object
  * (matlab/ctrl: ctrl_pack / ctrl_unpack). With IPC_CTRL (the code uses
- * the Control layer) the MATLAB release (ctrl_release) and the mode
- * ctrl_uyum ('kesin' / 'matlab') are passed to it on every call.
+ * the Control layer) the MATLAB release (ctrl_release, read once per
+ * session) and the mode ctrl_uyum ('kesin' / 'matlab') are passed to it
+ * when a call first reaches the Control layer.
  *
  * MATLAB state:
  *   - errors of the converted code are MATLAB errors with the same
@@ -805,10 +806,15 @@ static int rng_to_matlab(mrt_ctx *c)
    Control layer, whose definitions follow it (ctrl_release) */
 static void set_release(mrt_ctx *c)
 {
+    static double cached = 0.0;      /* the release does not change in a session */
     mxArray *in[1], *r = NULL;
     char buf[16];
     int year = 0;
     char half = 'a';
+    if (cached > 0.0) {
+        c->release = cached;
+        return;
+    }
     in[0] = mxCreateString("-release");
     if (!in[0]) {
         return;
@@ -816,6 +822,7 @@ static void set_release(mrt_ctx *c)
     if (!callml(1, &r, 1, in, "version") && r && mxGetString(r, buf, sizeof buf) == 0 &&
         sscanf(buf, "%d%c", &year, &half) >= 1 && year >= 2000) {
         c->release = year + (half == 'b' ? 0.5 : 0.0);
+        cached = c->release;
     }
     if (r) {
         mxDestroyArray(r);
@@ -836,6 +843,13 @@ static void set_mode(mrt_ctx *c)
     if (r) {
         mxDestroyArray(r);
     }
+}
+
+/* both, when the Control layer first reads them */
+static void ctrl_from_matlab(mrt_ctx *c)
+{
+    set_release(c);
+    set_mode(c);
 }
 #endif
 
@@ -887,6 +901,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     if (nrhs == 1 && mxIsChar(prhs[0]) && prof_request(nlhs, plhs, nrhs, prhs)) {
         return;
     }
+    mexAtExit(mrt_pool_trim);       /* free the small-value pool at unload */
     t0 = now_us();
     g_prof[0] += 1.0;
     memset(&k, 0, sizeof k);
@@ -899,8 +914,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     k.c->warn_cb = cb_warning;
     k.c->out_cb = cb_output;
 #ifdef IPC_CTRL
-    set_release(k.c);
-    set_mode(k.c);
+    k.c->ctrl_pull = ctrl_from_matlab;
 #endif
     k.nin = nrhs;
     nslot = nlhs > 1 ? nlhs : 1;

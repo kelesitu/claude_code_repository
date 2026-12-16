@@ -307,11 +307,22 @@ int mrt_bi_ctrl_odata(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *con
     return 0;
 }
 
+/* the host's settings, read the first time the Control layer needs them */
+static void ctrl_settings(mrt_ctx *c)
+{
+    if (c->ctrl_pull) {
+        void (*f)(mrt_ctx *) = c->ctrl_pull;
+        c->ctrl_pull = NULL;
+        f(c);
+    }
+}
+
 /* r = ctrl_mlrelease()  /  ctrl_mlrelease(r): the release the Control layer
    follows (ctrl_release; 0 or [] = the default, R2019b) */
 int mrt_bi_ctrl_mlrelease(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     MRT_ARGS(0, 1, 1);
+    ctrl_settings(c);
     if (nin == 1) {
         double r = 0.0;
         if (in[0]->n > 0 && mrt_get_double(c, in[0], &r)) {
@@ -327,6 +338,7 @@ int mrt_bi_ctrl_mlrelease(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val 
 int mrt_bi_ctrl_mluyum(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     MRT_ARGS(0, 1, 1);
+    ctrl_settings(c);
     if (nin == 1) {
         double m = 0.0;
         if (in[0]->n > 0 && mrt_get_double(c, in[0], &m)) {

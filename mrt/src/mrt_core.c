@@ -84,7 +84,7 @@ void mrt_clear_error(mrt_ctx *c)
 
 /* the shared [] (0x0 double): immortal, never written; new cells and
    struct fields start out holding it */
-static mrt_val g_empty = { -1, MRT_DOUBLE, 0, 2, 0, { 0, 0, 1, 1, 1, 1, 1, 1 }, NULL, 0, NULL };
+static mrt_val g_empty = { -1, MRT_DOUBLE, 0, 2, 0, { 0, 0, 1, 1, 1, 1, 1, 1 }, NULL, 0, 0, NULL };
 
 mrt_val *mrt_empty(void)
 {
@@ -169,6 +169,57 @@ int mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *di
    multiple of 16, so the data is aligned for any element type) */
 #define HDR ((sizeof(mrt_val) + 15u) & ~(size_t)15u)
 
+/* small-value pool: blocks of POOL_SZ bytes (a header and up to 64 bytes
+   of data: 8 doubles, 4 complex, 8 cell elements, 64 chars), kept in a
+   per-thread list of at most POOL_MAX blocks. Without it every scalar is a
+   malloc/free pair, which costs 3-10 times more on Windows' heap. */
+#define POOL_SZ (HDR + 64u)
+#define POOL_MAX 4096
+#if defined(__SANITIZE_ADDRESS__) || defined(MRT_NO_POOL)
+#define USE_POOL 0
+#else
+#define USE_POOL 1
+#endif
+#if defined(_MSC_VER)
+#define MRT_TLS __declspec(thread)
+#else
+#define MRT_TLS __thread
+#endif
+static MRT_TLS void *g_pool = NULL;
+static MRT_TLS int g_npool = 0;
+
+static mrt_val *pool_get(void)
+{
+    void *b = g_pool;
+    if (b) {
+        g_pool = *(void **)b;
+        g_npool--;
+        return (mrt_val *)b;
+    }
+    return (mrt_val *)malloc(POOL_SZ);
+}
+
+static void pool_put(mrt_val *v)
+{
+    if (g_npool >= POOL_MAX) {
+        free(v);
+        return;
+    }
+    *(void **)v = g_pool;
+    g_pool = v;
+    g_npool++;
+}
+
+void mrt_pool_trim(void)
+{
+    while (g_pool) {
+        void *b = g_pool;
+        g_pool = *(void **)b;
+        free(b);
+    }
+    g_npool = 0;
+}
+
 /* number of values created (statistics of the MEX gateway) */
 long long mrt__nnew = 0;
 
@@ -191,7 +242,15 @@ mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
             mrt_error(c, "MATLAB:nomem", "Out of memory.");
             return NULL;
         }
-        v = (mrt_val *)calloc(1, HDR + nb);
+        if (USE_POOL && HDR + nb <= POOL_SZ) {
+            v = pool_get();
+            if (v) {
+                memset(v, 0, HDR + nb);
+                v->pool = 1;
+            }
+        } else {
+            v = (mrt_val *)calloc(1, HDR + nb);
+        }
         if (!v) {
             mrt_error(c, "MATLAB:nomem", "Out of memory.");
             return NULL;
@@ -451,7 +510,11 @@ void mrt_free(mrt_val *v)
         return;
     }
     free_contents(v);
-    free(v);
+    if (v->pool) {
+        pool_put(v);
+    } else {
+        free(v);
+    }
 }
 
 mrt_val *mrt_copy(mrt_ctx *c, const mrt_val *v)
