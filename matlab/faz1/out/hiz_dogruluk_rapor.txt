@@ -1,60 +1,77 @@
-ip_hiz_dogruluk  2026-12-16 16:55:48  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
+ip_hiz_dogruluk  2026-12-16 21:03:04  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
 compiler: Microsoft Visual C++ 2017 (C) 15.0
 cores: 2, maxNumCompThreads 2
-build: ipc 86.6 s, Coder NaN s; Coder failed: 
+build: ipc 149.9 s, Coder NaN s; Coder failed: 
 time per call in microseconds (MEX boundary included); hiz = MATLAB / MEX
 
 function       fields   ESIT  ULP4 YAKIN FARKLI    maxRel    maxUlp   t MATLAB        t C     hiz    t Coder     hiz | Coder ESIT/ULP4/YAKIN/FARK
-kg_matris         460    459     1     0      0   1.6e-16         1      995.0     1806.8    0.55      222.5    4.47 | 443/1/0/12              
-kg_veri           420    420     0     0      0         0         0     1085.1     1514.1    0.72      139.7    7.77 | 414/3/0/0               
-kg_islec          273    272     1     0      0   1.6e-16         1     2106.2     1102.6    1.91      156.8   13.43 | 256/0/0/14              
-kg_dongu          112    112     0     0      0         0         0      214.6      810.0    0.26       55.2    3.89 | 108/0/0/0               
-km_aritmetik      183    181     2     0      0   1.5e-16         1      686.0     1568.4    0.44      132.5    5.18 | 180/0/0/0               
-km_trig           252    175    74     3      0   4.9e-14       340      848.0     1309.7    0.65      167.0    5.08 | 195/53/1/0              
-km_ozel            69     63     4     2      0   3.4e-14       256      400.5     1012.4    0.40       99.5    4.03 | 56/8/2/0                
-km_polinom         60     53     5     2      0   2.8e-15        16     1500.2      840.5    1.78      119.3   12.57 | 46/3/7/1                
-km_lineer         159    142    14     3      0   1.1e-14        86     1153.5      930.2    1.24      235.5    4.90 | 121/23/9/3              
-km_ayristir       159    151     4     4      0    0.0087  7.04e+13      535.8      633.0    0.85      225.4    2.38 | 127/4/11/14             
-km_ozdeger         28     17    10     1      0   7.5e-15        37      115.8      337.8    0.34      108.2    1.07 | 1/1/0/22                
-km_rasgele         72     72     0     0      0         0         0     1751.3     1753.3    1.00       61.5   28.48 | 64/2/0/3                
-km_ara1            93     79    11     3      0   3.1e-15        16     6276.8      929.9    6.75      106.8   58.79 | 70/15/5/0               
-km_ara2            45     39     2     4      0   2.1e-14       166     5889.9     9600.0    0.61       74.0   79.59 | 33/8/1/0                
-km_optim           54     52     1     1      0   1.8e-11  1.31e+05    12040.0    13490.7    0.89      128.2   93.93 | 49/2/0/0                
-km_integral        33     30     0     3      0   4.6e-12  2.62e+04     3019.3     1117.0    2.70       76.7   39.38 | 17/10/3/0               
-km_ode             51     31     2    17      1   1.2e-10  9.24e+05     8276.2    29884.4    0.28      215.4   38.42 | 13/4/28/3               
-km_fourier        135    110     9    15      1         1  7.21e+15      720.2     2413.1    0.30      180.8    3.98 | 125/5/2/0               
+kg_matris         460    459     1     0      0   1.6e-16         1     2693.4     1121.0    2.40      253.9   10.61 | 443/1/0/12              
+kg_veri           420    420     0     0      0         0         0     2300.1     2015.7    1.14      191.6   12.00 | 414/3/0/0               
+kg_islec          273    272     1     0      0   1.6e-16         1     2342.3      738.1    3.17      159.5   14.69 | 256/0/0/14              
+kg_dongu          112    112     0     0      0         0         0      221.1      305.3    0.72       59.1    3.74 | 108/0/0/0               
+kg_metin            8      4     0     0      4         0         0     2034.4     3997.2    0.51        NaN     NaN | -                       
+kg_eksik          123    121     0     2      0   8.9e-15        64     5692.5      794.7    7.16        NaN     NaN | -                       
+kg_program          6      3     0     0      3         0         0      853.2      443.7    1.92        NaN     NaN | -                       
+km_aritmetik      183    181     2     0      0   1.5e-16         1      614.1      487.5    1.26       84.3    7.28 | 180/0/0/0               
+km_trig           252    175    74     3      0   4.9e-14       340      534.4      412.1    1.30      138.0    3.87 | 195/53/1/0              
+km_ozel            69     63     4     2      0   3.4e-14       256      281.3      744.3    0.38      189.4    1.48 | 56/8/2/0                
+km_polinom         60     53     5     2      0   2.8e-15        16     2083.4      246.9    8.44      101.7   20.48 | 46/3/7/1                
+km_lineer         159    142    14     3      0   1.1e-14        86     1366.3      922.6    1.48      405.4    3.37 | 121/23/9/3              
+km_ayristir       159    151     4     4      0    0.0087  7.04e+13      489.7      308.1    1.59      247.1    1.98 | 127/4/11/14             
+km_ozdeger         28     17    10     1      0   7.5e-15        37      123.9       91.3    1.36      163.3    0.76 | 1/1/0/22                
+km_rasgele         72     72     0     0      0         0         0     1857.8     1452.2    1.28       65.6   28.30 | 64/2/0/3                
+km_ara1            93     79    11     3      0   3.1e-15        16     6340.8      269.7   23.51       83.9   75.57 | 70/15/5/0               
+km_ara2            45     39     2     4      0   2.1e-14       166     5436.7     6857.6    0.79       67.6   80.39 | 33/8/1/0                
+km_optim           54     52     1     1      0   1.8e-11  1.31e+05    11396.2     5568.8    2.05      126.8   89.88 | 49/2/0/0                
+km_integral        33     30     0     3      0   4.6e-12  2.62e+04     2137.5      872.3    2.45       88.6   24.14 | 17/10/3/0               
+km_ode             51     31     2    17      1   1.2e-10  9.24e+05     7182.2    30053.2    0.24      216.2   33.23 | 13/4/28/3               
+km_fourier        135    110     9    15      1         1  7.21e+15      688.6      910.5    0.76      118.7    5.80 | 125/5/2/0               
+km_ek             123     94    23     3      3         2  9.81e+15     2770.4     3314.4    0.84        NaN     NaN | -                       
 
-total fields: ESIT 2458, ULP4 140, YAKIN 58, FARKLI 2 (of 2658)
-sum of times per call: MATLAB 47614.4 us, C 71054.0 us (hiz 0.67)
-Coder fields: ESIT 2318, ULP4 142, YAKIN 69, FARKLI 72; on the functions Coder built: MATLAB 47614.4 us, C 71054.0 us, Coder 2505.0 us
+total fields: ESIT 2680, ULP4 163, YAKIN 63, FARKLI 12 (of 2918)
+sum of times per call: MATLAB 59440.3 us, C 61927.3 us (hiz 0.96)
+Coder fields: ESIT 2318, ULP4 142, YAKIN 69, FARKLI 72; on the functions Coder built: MATLAB 48089.8 us, C 53377.3 us, Coder 2760.8 us
 
 Our C per call in microseconds, by part (in: MATLAB -> C values, code: the converted code,
 rng: MATLAB's random stream, out: C -> MATLAB values, mex: the rest of the call as MATLAB times it),
 values: C values created per call, err: calls ending in an error per call
 function             t C        in      code       rng       out       mex    values    err
-kg_matris         1806.8     607.9     939.4       0.4     134.3     124.7       467   0.00
-kg_veri           1514.1     362.5     994.7       0.4      94.4      62.2       791   0.00
-kg_islec          1102.6     410.0     540.9       0.4      76.6      74.8       476   0.00
-kg_dongu           810.0     429.6     291.9       0.4      22.2      65.9       961   0.00
-km_aritmetik      1568.4     582.6     813.6       0.4      61.7     110.1      1609   0.00
-km_trig           1309.7     553.7     567.8       0.4      93.6      94.2       285   0.00
-km_ozel           1012.4     499.8     411.9       0.4      25.1      75.2      1081   0.00
-km_polinom         840.5     522.7     207.8       0.4      26.4      83.2       157   0.00
-km_lineer          930.2     349.4     488.4       0.4      34.9      57.2       397   0.00
-km_ayristir        633.0     278.5     282.1       0.3      26.0      46.1       132   0.00
-km_ozdeger         337.8     238.1      59.9       0.3       5.4      34.1        25   0.00
-km_rasgele        1753.3     361.4     690.1     640.7      19.8      41.3       137   0.00
-km_ara1            929.9     499.5     323.3       0.4      31.4      75.3       191   0.00
-km_ara2           9600.0     482.1    9317.3       0.4      24.4    -224.2     46178   0.00
-km_optim         13490.7     685.7   12368.6       0.5      35.0     400.9     35373   0.00
-km_integral       1117.0     381.9     668.9       0.4      11.2      54.6      1326   0.00
-km_ode           29884.4     700.2   28114.8       0.4      36.2    1032.7     81374   0.00
-km_fourier        2413.1     623.7    1638.9       0.4      59.0      91.1      3886   0.00
-machine: malloc+free 72.2 ns, mrt scalar 168.8 ns, mrt 10x10 548.9 ns, clock 334.1 ns
+kg_matris         1121.0       7.3     859.3       0.5     126.3     127.5       467   0.00
+kg_veri           2015.7       9.7    1627.7       0.5     193.7     184.0       791   0.00
+kg_islec           738.1       6.7     562.5       0.4      78.4      90.0       476   0.00
+kg_dongu           305.3       6.4     231.5       0.4      17.4      49.7       961   0.00
+kg_metin          3997.2       6.7    3967.3       0.5      60.2     -37.5     18751   0.00
+kg_eksik           794.7       5.6     712.2       0.4      22.0      54.5      3275   0.00
+kg_program         443.7       4.9     385.9       0.3       9.6      43.0      3072   0.00
+km_aritmetik       487.5       4.8     423.7       0.3      21.6      37.1      1609   0.00
+km_trig            412.1       4.7     330.9       0.3      36.7      39.4       285   0.00
+km_ozel            744.3       7.5     576.5       0.5      44.8     115.0      1081   0.00
+km_polinom         246.9       6.4     166.5       0.4      16.3      57.4       157   0.00
+km_lineer          922.6       7.4     746.1       0.5      56.2     112.4       397   0.00
+km_ayristir        308.1       4.7     248.0       0.3      19.0      36.1       132   0.00
+km_ozdeger          91.3       4.4      51.5       0.3       5.0      30.1        25   0.00
+km_rasgele        1452.2       5.3     691.4     687.1      18.0      50.4       137   0.00
+km_ara1            269.7       5.2     208.0       0.4      16.1      40.0       191   0.00
+km_ara2           6857.6       7.1    6929.5       0.4      24.4    -103.8     46178   0.00
+km_optim          5568.8       4.9    5549.6       0.4      14.3      -0.5     35373   0.00
+km_integral        872.3       6.7     752.9       0.4      15.1      97.2      1326   0.00
+km_ode           30053.2       7.8   31212.7       0.6      46.2   -1214.2     81374   0.00
+km_fourier         910.5       5.7     815.0       0.3      26.8      62.6      3886   0.00
+km_ek             3314.4       6.1    3255.5       0.4      41.7      10.8     16283   0.00
+machine: malloc+free 36.5 ns, mrt scalar 42.0 ns, mrt 10x10 120.7 ns, clock 279.5 ns
 
 Differences of our C (field: kind, details):
 kg_matris case 1 logsp: ULP4 maxRel 1.65e-16, normRel 3.55e-17, maxUlp 1 (element 3 of 4)
 kg_islec case 1 pow_AB: ULP4 maxRel 1.57e-16, normRel 8.67e-19, maxUlp 1 (element 3 of 9)
+kg_metin case 1: FARKLI error MATLAB [MATLAB:dec2base:SecondArg] C []
+kg_metin case 2: FARKLI error MATLAB [MATLAB:dec2base:SecondArg] C []
+kg_metin case 3: FARKLI error MATLAB [MATLAB:dec2base:SecondArg] C []
+kg_metin case 4: FARKLI error MATLAB [MATLAB:dec2base:SecondArg] C []
+kg_eksik case 1 fill_spl: YAKIN maxRel 8.88e-15, normRel 6.34e-16, maxUlp 64 (element 6 of 8)
+kg_eksik case 2 fill_spl: YAKIN maxRel 1.33e-15, normRel 2.8e-16, maxUlp 8 (element 5 of 6)
+kg_program case 1: FARKLI error MATLAB [MATLAB:invalidType] C []
+kg_program case 2: FARKLI error MATLAB [MATLAB:invalidType] C []
+kg_program case 3: FARKLI error MATLAB [MATLAB:invalidType] C []
 km_aritmetik case 1 pol2cart_y: ULP4 maxRel 1.48e-16, normRel 6.21e-20, maxUlp 1 (element 1 of 6)
 km_aritmetik case 1 sph2cart: ULP4 maxRel 1.18e-16, normRel 5.55e-22, maxUlp 1 (element 2 of 18)
 km_trig case 1 sin_x: ULP4 maxRel 1.86e-16, normRel 1.22e-16, maxUlp 1 (element 6 of 7)
@@ -253,3 +270,32 @@ km_fourier case 3 fftn_A: ULP4 maxRel 0, normRel 0, maxUlp 1 (element 1 of 30)
 km_fourier case 3 fft_prime: YAKIN maxRel 1.38e-15, normRel 1.37e-16, maxUlp 11 (element 16 of 28)
 km_fourier case 3 fft_7: YAKIN maxRel 1.11e-15, normRel 3.17e-17, maxUlp 8 (element 11 of 14)
 km_fourier case 3 conv_valid: ULP4 maxRel 1.31e-16, normRel 1.16e-16, maxUlp 1 (element 4 of 9)
+km_ek case 1 acotd: ULP4 maxRel 1.48e-16, normRel 1.12e-16, maxUlp 1 (element 1 of 6)
+km_ek case 1 asecd: ULP4 maxRel 1.3e-16, normRel 1.3e-16, maxUlp 1 (element 1 of 4)
+km_ek case 1 normest: ULP4 maxRel 1.89e-16, normRel 1.89e-16, maxUlp 1 (element 1 of 1)
+km_ek case 1 planerot: ULP4 maxRel 2.25e-16, normRel 1.46e-16, maxUlp 2 (element 2 of 6)
+km_ek case 1 lscov: YAKIN maxRel 6.17e-16, normRel 6.17e-16, maxUlp 5 (element 1 of 2)
+km_ek case 1 lscov_w: ULP4 maxRel 3.26e-16, normRel 1.38e-16, maxUlp 2 (element 1 of 5)
+km_ek case 1 cholup: ULP4 maxRel 2.13e-16, normRel 2.13e-16, maxUlp 1 (element 5 of 9)
+km_ek case 1 choldown: ULP4 maxRel 2.13e-16, normRel 2.13e-16, maxUlp 1 (element 4 of 9)
+km_ek case 1 qrup_r: YAKIN maxRel 1.16e-14, normRel 4.4e-16, maxUlp 64 (element 8 of 9)
+km_ek case 1 polyeig: ULP4 maxRel 1.78e-16, normRel 1.16e-16, maxUlp 1 (element 2 of 12)
+km_ek case 2 asecd: ULP4 maxRel 2.01e-16, normRel 1.08e-16, maxUlp 1 (element 1 of 4)
+km_ek case 2 normest: ULP4 maxRel 1.87e-16, normRel 1.87e-16, maxUlp 1 (element 1 of 1)
+km_ek case 2 normest_t: ULP4 maxRel 3.74e-16, normRel 3.74e-16, maxUlp 2 (element 1 of 1)
+km_ek case 2 subspace: ULP4 maxRel 2.65e-16, normRel 2.65e-16, maxUlp 2 (element 1 of 1)
+km_ek case 2 lscov_w: ULP4 maxRel 8.8e-16, normRel 8.8e-16, maxUlp 4 (element 4 of 5)
+km_ek case 2 cholup: FARKLI maxRel 2, normRel 0.861, maxUlp 9.81e+15 (element 16 of 16)
+km_ek case 2 choldown: FARKLI maxRel 2, normRel 0.877, maxUlp 9.38e+15 (element 16 of 16)
+km_ek case 2 qrup_r: ULP4 maxRel 6.71e-16, normRel 3e-16, maxUlp 4 (element 14 of 16)
+km_ek case 2 polyeig: ULP4 maxRel 1.78e-16, normRel 7.37e-17, maxUlp 1 (element 5 of 16)
+km_ek case 3 acotd: ULP4 maxRel 1.69e-16, normRel 1.58e-16, maxUlp 1 (element 3 of 7)
+km_ek case 3 acscd: ULP4 maxRel 2.16e-16, normRel 5.92e-17, maxUlp 1 (element 3 of 5)
+km_ek case 3 normest: ULP4 maxRel 1.29e-16, normRel 1.29e-16, maxUlp 1 (element 1 of 1)
+km_ek case 3 normest_t: ULP4 maxRel 1.29e-16, normRel 1.29e-16, maxUlp 1 (element 1 of 1)
+km_ek case 3 lscov_w: YAKIN maxRel 1.13e-15, normRel 1.13e-15, maxUlp 8 (element 5 of 5)
+km_ek case 3 cholup: ULP4 maxRel 2.56e-16, normRel 8.9e-17, maxUlp 2 (element 17 of 25)
+km_ek case 3 choldown: ULP4 maxRel 3.87e-16, normRel 1.79e-16, maxUlp 3 (element 24 of 25)
+km_ek case 3 qrup_r: ULP4 maxRel 4.81e-16, normRel 3.7e-17, maxUlp 4 (element 24 of 25)
+km_ek case 3 polyeig: ULP4 maxRel 2.04e-16, normRel 1.02e-16, maxUlp 1 (element 7 of 20)
+km_ek case 3 match_wide: FARKLI maxRel 0.2, normRel 0.2, maxUlp 1.13e+15 (element 4 of 4)
