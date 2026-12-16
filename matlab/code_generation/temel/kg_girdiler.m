@@ -50,8 +50,8 @@ G.program = {
     {[-4 0 7 8 1], 'armut ve elma'}
     };
 
-G.hata = cell(63, 1);                    % one failing check per case
-for k = 1:63
+G.hata = cell(64, 1);                    % one failing check per case
+for k = 1:64
     G.hata{k} = {[1 -2 3], k};
 end
 end

@@ -659,7 +659,7 @@ int mrt_bi_conv(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
 }
 
 /* q = filter(b, a, [1 zeros(1, nq-1)]): direct form II transposed with the
-   coefficients normalised by a(1) */
+   coefficients normalised by a(1); the final conditions stay in work + 2L */
 static void filter_impulse(const mrt_z *b0, int bcx, mrt_int nb, const mrt_z *a0, int acx, mrt_int na, mrt_int nq,
                            mrt_z *q, mrt_z *work)
 {
@@ -725,9 +725,10 @@ int mrt_bi_deconv(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
             goto fail;
         }
         filter_impulse(yz, ycx, ny, bz, bcx, nb, nq, q, w);
-        conv_full(bz, bcx, nb, q, cx, nq, cv);
+        /* MATLAB's deconv: the remainder from the final conditions zf of
+           that filter, r(lq+1:end) = a(1)*zf(1:nb-lq), zeros before */
         for (k = 0; k < ny; k++) {
-            cv[k] = zsub(yz[k], cv[k], cx);
+            cv[k] = k < nq ? mrt_z_make(0.0, 0.0) : zmul(bz[0], bcx, w[2 * L + (k - nq)], cx);
         }
         Q = zvec(c, q, cx, nq, mrt_rows(y) == 1);   /* q shaped like the numerator */
         Rm = zval(c, cv, cx, y->nd, y->dim);

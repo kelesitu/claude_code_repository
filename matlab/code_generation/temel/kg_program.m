@@ -40,7 +40,7 @@ validateattributes(int8(3), {'int8', 'int16'}, {'scalar', 'positive', 'integer'}
 validateattributes(single(2.5), {'single', 'double'}, {'scalar', 'positive'});
 validateattributes(true, {'logical'}, {'scalar'});
 validateattributes({}, {'cell'}, {});
-validateattributes(x, {}, {'vector'});
+validateattributes(x, {'double'}, {'vector'});
 o.validated = true;
 o.isobj = [isobject(x), isobject(s)];
 

@@ -63,29 +63,29 @@ else
 end
 
 % --- class ------------------------------------------------------------------
-if ~isempty(classes)
-    ok = false;
-    for k = 1:numel(classes)
-        % in R2019b only 'numeric' is a group; 'float' and 'integer' are
-        % plain names that no class has
-        if ~any(strcmp(classes{k}, {'integer', 'float'})) && isa(A, classes{k})
-            ok = true;
-        end
+% (R2019b: an empty list accepts no class either)
+ok = false;
+for k = 1:numel(classes)
+    % in R2019b only 'numeric' is a group; 'float' and 'integer' are
+    % plain names that no class has
+    if ~any(strcmp(classes{k}, {'integer', 'float'})) && isa(A, classes{k})
+        ok = true;
     end
-    if ~ok
-        lst = classes(:).';
-        num = strcmp(lst, 'numeric');
-        if any(num)
-            % MATLAB lists the numeric classes and leaves out the actual one
-            lst = [lst(1:find(num, 1) - 1), {'double', 'single', 'uint8', 'uint16', ...
-                'uint32', 'uint64', 'int8', 'int16', 'int32', 'int64'}, lst(find(num, 1) + 1:end)];
-            lst = lst(~strcmp(lst, 'numeric'));
-            error([pre 'invalidType'], 'Expected %s to be one of these types:\n\n%s', ...
-                desc, strjoin(lst, ', '));
-        end
-        error([pre 'invalidType'], 'Expected %s to be one of these types:\n\n%s\n\nInstead its type was %s.', ...
-            desc, strjoin(lst, ', '), class(A));
+end
+if ~ok
+    lst = classes(:).';
+    num = strcmp(lst, 'numeric');
+    if any(num)
+        % MATLAB lists the numeric classes and leaves out the actual one
+        lst = [lst(1:find(num, 1) - 1), {'double', 'single', 'uint8', 'uint16', ...
+            'uint32', 'uint64', 'int8', 'int16', 'int32', 'int64'}, lst(find(num, 1) + 1:end)];
+        lst = lst(~strcmp(lst, 'numeric'));
+        error([pre 'invalidType'], 'Expected %s to be one of these types:\n\n%s', ...
+            desc, strjoin(lst, ', '));
     end
+    % (the list may be empty: sprintf would drop an empty argument)
+    error([pre 'invalidType'], '%s', ['Expected ' desc ' to be one of these types:' char([10 10]) ...
+        strjoin(lst, ', ') char([10 10]) 'Instead its type was ' class(A) '.']);
 end
 
 % --- attributes ---------------------------------------------------------------

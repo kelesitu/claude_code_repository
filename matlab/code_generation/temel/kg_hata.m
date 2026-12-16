@@ -131,6 +131,8 @@ switch k
         rmmissing(x, 3);
     case 62
         discretize(x, [3 2 1]);
+    case 64
+        validateattributes(x, {}, {'vector'});   % R2019b: {} accepts no class
     otherwise
         validateattributes(x, {'numeric'}, {'<', -1e6});
 end
