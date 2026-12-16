@@ -407,6 +407,7 @@ def compare(ref, got, maxulp, where='out'):
                 if w == z:
                     continue
                 err = abs(z - w) / max(abs(w), 2.2250738585072014e-308) / 2.220446049250313e-16
+                err = min(err, 1e18)
                 worst = max(worst, int(math.ceil(err)))
                 if err > 2 * maxulp:
                     return False, worst, '%s: element %d: MATLAB %r, C %r (%.1f eps normwise)' % (
