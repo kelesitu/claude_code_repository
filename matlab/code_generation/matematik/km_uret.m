@@ -29,16 +29,20 @@ addpath(burada);
 if ~exist(cikti, 'dir')
     mkdir(cikti);
 end
+rehash;
+kopyaKontrol(burada, {'km_girdiler'});
 G = km_girdiler();
 T = km_tipler();
 adlar = fieldnames(G);
+kopyaKontrol(burada, strcat('km_', adlar));
 if nargin >= 2 && ~isempty(secim)
     if ischar(secim)
         secim = {secim};
     end
     bilinmeyen = setdiff(secim, adlar);
     if ~isempty(bilinmeyen)
-        error('km_uret:name', 'Unknown test name: %s', strjoin(bilinmeyen, ', '));
+        error('km_uret:name', 'Unknown test name: %s (km_girdiler.m defines: %s)', ...
+              strjoin(bilinmeyen, ', '), strjoin(adlar', ', '));
     end
     adlar = secim(:);
 end
@@ -222,4 +226,23 @@ for k = 1:numel(d)
 end
 delete(pz);
 rmdir(gec, 's');
+end
+
+function kopyaKontrol(burada, adlar)
+% Every test file must be the copy next to this script. An older copy in
+% the current folder or earlier on the path would hide it, and MATLAB
+% would quietly run the old tests.
+for i = 1:numel(adlar)
+    w = which(adlar{i});
+    if isempty(w)
+        error('km_uret:missing', ['%s.m was not found next to km_uret.m; ' ...
+            'update the whole folder from the repository.'], adlar{i});
+    end
+    if ~strcmpi(fileparts(w), burada)
+        error('km_uret:shadow', ['The %s.m in use is not the copy next to ' ...
+            'km_uret.m: an older copy in the current folder or earlier on the ' ...
+            'path hides it. Delete or rename that copy (which -all %s lists ' ...
+            'them), then run km_uret again.'], adlar{i}, adlar{i});
+    end
+end
 end

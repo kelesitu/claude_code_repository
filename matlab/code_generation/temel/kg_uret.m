@@ -27,8 +27,11 @@ if ~exist(cikti, 'dir')
 end
 
 % ---- 1. MATLAB reference results ---------------------------------------
+rehash;
+kopyaKontrol(burada, {'kg_girdiler'});
 G = kg_girdiler();
 adlar = fieldnames(G);
+kopyaKontrol(burada, strcat('kg_', adlar));
 ref = struct();
 for i = 1:numel(adlar)
     ad = adlar{i};
@@ -151,4 +154,23 @@ catch
 end
 fprintf(fid, '\n');
 fclose(fid);
+end
+
+function kopyaKontrol(burada, adlar)
+% Every test file must be the copy next to this script. An older copy in
+% the current folder or earlier on the path would hide it, and MATLAB
+% would quietly run the old tests.
+for i = 1:numel(adlar)
+    w = which(adlar{i});
+    if isempty(w)
+        error('kg_uret:missing', ['%s.m was not found next to kg_uret.m; ' ...
+            'update the whole folder from the repository.'], adlar{i});
+    end
+    if ~strcmpi(fileparts(w), burada)
+        error('kg_uret:shadow', ['The %s.m in use is not the copy next to ' ...
+            'kg_uret.m: an older copy in the current folder or earlier on the ' ...
+            'path hides it. Delete or rename that copy (which -all %s lists ' ...
+            'them), then run kg_uret again.'], adlar{i}, adlar{i});
+    end
+end
 end
