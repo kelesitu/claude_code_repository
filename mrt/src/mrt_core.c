@@ -165,6 +165,10 @@ int mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *di
     return 0;
 }
 
+/* size of the header in front of data stored in the same block (a
+   multiple of 16, so the data is aligned for any element type) */
+#define HDR ((sizeof(mrt_val) + 15u) & ~(size_t)15u)
+
 mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
 {
     mrt_val *v;
@@ -173,6 +177,35 @@ mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
     mrt_int d[MRT_MAXND], n;
     if (mrt__norm_dims(c, nd, dim, &ndo, d, &n)) {
         return NULL;
+    }
+    if (cls != MRT_FUNC && cls != MRT_STRUCT && cls != MRT_OBJECT) {
+        /* numeric, logical, char and cell values: header and data in one
+           block (one allocation per value) */
+        int cx = (cls == MRT_DOUBLE || cls == MRT_SINGLE) ? (cplx != 0) : 0;
+        size_t nb = (size_t)(n > 0 ? n : 1) * elem_size(cls, cx);
+        if (n > 0 && nb / (size_t)n != elem_size(cls, cx)) {
+            mrt_error(c, "MATLAB:nomem", "Out of memory.");
+            return NULL;
+        }
+        v = (mrt_val *)calloc(1, HDR + nb);
+        if (!v) {
+            mrt_error(c, "MATLAB:nomem", "Out of memory.");
+            return NULL;
+        }
+        v->refs = 1;
+        v->cls = cls;
+        v->cplx = cx;
+        v->nd = ndo;
+        v->n = n;
+        memcpy(v->dim, d, sizeof(d));
+        v->data = (char *)v + HDR;
+        if (cls == MRT_CELL) {
+            mrt_int k;
+            for (k = 0; k < n; k++) {
+                ((mrt_val **)v->data)[k] = &g_empty;
+            }
+        }
+        return v;
     }
     v = (mrt_val *)calloc(1, sizeof(mrt_val));
     if (!v) {
@@ -400,7 +433,9 @@ static void free_contents(mrt_val *v)
         }
         free(h->cap);
     }
-    free(v->data);
+    if (v->data != (void *)((char *)v + HDR)) {
+        free(v->data);       /* not stored with the header */
+    }
 }
 
 void mrt_free(mrt_val *v)
