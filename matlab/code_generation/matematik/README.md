@@ -24,6 +24,7 @@ the other tests.
 | `km_fourier.m` | Fourier Analysis and Filtering: fft/ifft/fft2/fftn, fftshift, nextpow2, filter (initial and final conditions), filter2, conv/conv2/convn, deconv |
 | `km_seyrek.m` | Sparse Matrices: creation, queries, arithmetic, indexing, reductions (outputs returned as full matrices) |
 | `km_seyrek_coz.m` | Sparse Matrices: linear equations with sparse matrices |
+| `km_ek.m` | Functions added from the R2019b code-generation list: acotd/acscd/asecd, rat, interp1q, normest, planerot, subspace, rsf2csf, gradient, del2, lscov, cholupdate, qrupdate, polyeig, matchpairs |
 
 `km_girdiler.m` holds the input sets (including NaN/Inf and edge values);
 the input types used for code generation are in `km_uret.m`. Inputs are

@@ -131,7 +131,8 @@ def main():
     rt = rtc.Runtime(lib)
     total = {'ok': 0, 'FAIL': 0}
     fails = []
-    names = NAMES if a.set == 'kg' else ['km_' + k for k in refv if k != 'surum']
+    pre = 'kg_' if a.set == 'kg' else 'km_'
+    names = [pre + k for k in refv if k != 'surum']
     for name in names:
         if a.only and name not in a.only and name[3:] not in a.only:
             continue
@@ -147,16 +148,35 @@ def main():
         cnt = {'ok': 0, 'FAIL': 0}
         recs_v, recs_w = refv[key].ravel(order='F'), refw[key].ravel(order='F')
         for k, (rv, rw) in enumerate(zip(recs_v, recs_w)):
-            if np.asarray(getattr(rw, 'hata', np.zeros(0))).size:
-                continue        # MATLAB errored on this case: no reference
+            hata = np.asarray(getattr(rw, 'hata', np.zeros(0)))
+            hata = ''.join(hata.ravel()) if hata.size else ''
             args = [to_pack(x, y) for x, y in zip(rv.girdi.ravel(order='F'), rw.girdi.ravel(order='F'))]
-            want = to_pack(rv.cikti[0, 0], rw.cikti[0, 0])
             rt.clear()
             ins = [rt.make(p) for p in args]
             inarr = (rtc.VP * max(1, len(ins)))(*ins)
             outarr = (rtc.VP * 1)()
             rc = fn(rt.ctx, 1, outarr, len(ins), inarr)
             where = '%s case %d' % (name, k + 1)
+            if hata:
+                # MATLAB errored on this case: the C code must end in the
+                # same error (identifier, and message)
+                wid, _, wmsg = hata.partition(' | ')
+                if rc == 0:
+                    ok, msg = False, 'no error in C, MATLAB %s' % wid
+                    lib.mrt_free(outarr[0])
+                elif rt.errid() != wid:
+                    ok, msg = False, 'error id: MATLAB %s, C %s' % (wid, rt.errid())
+                elif rt.errmsg() != wmsg:
+                    ok, msg = False, 'error message (%s): MATLAB %r, C %r' % (wid, wmsg, rt.errmsg())
+                else:
+                    ok, msg = True, ''
+                cnt['ok' if ok else 'FAIL'] += 1
+                if not ok:
+                    fails.append((where, msg))
+                for v in ins:
+                    lib.mrt_free(v)
+                continue
+            want = to_pack(rv.cikti[0, 0], rw.cikti[0, 0])
             if rc != 0:
                 nf = len(want[2])
                 cnt['FAIL'] += nf

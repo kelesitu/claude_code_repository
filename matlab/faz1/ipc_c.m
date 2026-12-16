@@ -1164,8 +1164,14 @@ end
 
 function [L, r, G] = ex_fhandle(e, G)
 [t, G] = newtemp(G);
-k = find(strcmp({G.X.U.name}, e.s), 1);
-if ~isempty(k) && (G.X.U(k).main || strcmp(G.X.U(k).fname, G.file))
+% a local function of this file first (other files may have local
+% functions of the same name), then a main function of the module
+same = strcmp({G.X.U.name}, e.s);
+k = find(same & strcmp({G.X.U.fname}, G.file), 1);
+if isempty(k)
+    k = find(same & [G.X.U.main], 1);
+end
+if ~isempty(k)
     L = {sprintf('if (mrt_g_fhandle(c, "%s", %s, &%s)) {', e.s, G.X.U(k).cname, t)};
 else
     L = {sprintf('if (mrt_g_fhandle(c, "%s", NULL, &%s)) {', e.s, t)};
@@ -1404,16 +1410,29 @@ end
 nsub = numel(e.a) - 1;
 [Lr, cur, G] = ex(e.a{1}, G);
 L = [L, Lr];
-refs = cell(1, nsub);
-for j = 1:nsub
-    G.endctx{end + 1} = {cur, j - 1, nsub};
-    [Lj, refs{j}, G] = ex(e.a{j + 1}, G);
-    G.endctx(end) = [];
-    L = [L, Lj]; %#ok<AGROW>
+subs = e.a(2:end);
+uselist = any(cellfun(@(x) iscs(x, G), subs));
+if uselist
+    % comma-separated lists among the arguments: f(x, varargin{:})
+    [lst, G] = newlist(G);
+    for j = 1:nsub
+        G.endctx{end + 1} = {cur, j - 1, nsub};
+        [Lj, G] = add_arg(subs{j}, lst, G);
+        G.endctx(end) = [];
+        L = [L, Lj]; %#ok<AGROW>
+    end
+else
+    refs = cell(1, nsub);
+    for j = 1:nsub
+        G.endctx{end + 1} = {cur, j - 1, nsub};
+        [Lj, refs{j}, G] = ex(subs{j}, G);
+        G.endctx(end) = [];
+        L = [L, Lj]; %#ok<AGROW>
+    end
 end
 L{end + 1} = '{';
 no = max(nout, 1);
-if nsub > 0
+if nsub > 0 && ~uselist
     L{end + 1} = sprintf('    mrt_val *S_[%d];', nsub);
 end
 if nout ~= -1
@@ -1422,22 +1441,27 @@ end
 if dyn
     L{end + 1} = '    int i_;';
 end
-if nsub > 0
+if uselist
+    sv = sprintf('%s.v', lst);
+    nsub = sprintf('%s.n', lst);
+elseif nsub > 0
     for j = 1:nsub
         L{end + 1} = sprintf('    S_[%d] = %s;', j - 1, refs{j}); %#ok<AGROW>
     end
     sv = 'S_';
+    nsub = sprintf('%d', nsub);
 else
     sv = 'NULL';
+    nsub = '0';
 end
 if dyn
-    L = [L, dyn_call(sprintf('mrt_g_paren(c, %s, %s, %s.v, %d, %s)', cur, ndyn, G.dynout, nsub, sv), ndyn, G)];
+    L = [L, dyn_call(sprintf('mrt_g_paren(c, %s, %s, %s.v, %s, %s)', cur, ndyn, G.dynout, nsub, sv), ndyn, G)];
     L{end + 1} = '}';
     outs = {};
     return;
 end
 if nout == -1
-    L{end + 1} = sprintf('    if (mrt_g_paren(c, %s, nout, out, %d, %s)) {', cur, nsub, sv);
+    L{end + 1} = sprintf('    if (mrt_g_paren(c, %s, nout, out, %s, %s)) {', cur, nsub, sv);
     L{end + 1} = '        goto L_fail;';
     L{end + 1} = '    }';
     L{end + 1} = '}';
@@ -1451,7 +1475,7 @@ for i = 1:no
     [outs{i}, G] = newtemp(G);
 end
 L{end + 1} = '    memset(O_, 0, sizeof O_);';
-L{end + 1} = sprintf('    if (mrt_g_paren(c, %s, %d, O_, %d, %s)) {', cur, nout, nsub, sv);
+L{end + 1} = sprintf('    if (mrt_g_paren(c, %s, %d, O_, %s, %s)) {', cur, nout, nsub, sv);
 L{end + 1} = ['        ' gofail(G)];
 L{end + 1} = '    }';
 for i = 1:no
@@ -1514,28 +1538,45 @@ for i = 1:numel(lev)
     switch lv.k
         case 'index'
             nsub = numel(lv.a) - 1;
-            refs = cell(1, nsub);
-            for j = 1:nsub
-                G.endctx{end + 1} = {cur, j - 1, nsub};
-                [Lj, refs{j}, G] = ex(lv.a{j + 1}, G);
-                G.endctx(end) = [];
-                L = [L, Lj]; %#ok<AGROW>
-            end
-            L{end + 1} = '{'; %#ok<AGROW>
-            if nsub > 0
-                L{end + 1} = sprintf('    mrt_val *S_[%d];', nsub); %#ok<AGROW>
+            subs = lv.a(2:end);
+            if any(cellfun(@(x) iscs(x, G), subs))
+                % comma-separated lists among the subscripts (f(x, varargin{:})
+                % with a function handle f, x(c{:})): they go into a list
+                [lst, G] = newlist(G);
                 for j = 1:nsub
-                    L{end + 1} = sprintf('    S_[%d] = %s;', j - 1, refs{j}); %#ok<AGROW>
+                    G.endctx{end + 1} = {cur, j - 1, nsub};
+                    [Lj, G] = add_arg(subs{j}, lst, G);
+                    G.endctx(end) = [];
+                    L = [L, Lj]; %#ok<AGROW>
                 end
-                sv = 'S_';
+                L{end + 1} = '{'; %#ok<AGROW>
+                sv = sprintf('%s.v', lst);
+                nsub = sprintf('%s.n', lst);
             else
-                sv = 'NULL';
+                refs = cell(1, nsub);
+                for j = 1:nsub
+                    G.endctx{end + 1} = {cur, j - 1, nsub};
+                    [Lj, refs{j}, G] = ex(subs{j}, G);
+                    G.endctx(end) = [];
+                    L = [L, Lj]; %#ok<AGROW>
+                end
+                L{end + 1} = '{'; %#ok<AGROW>
+                if nsub > 0
+                    L{end + 1} = sprintf('    mrt_val *S_[%d];', nsub); %#ok<AGROW>
+                    for j = 1:nsub
+                        L{end + 1} = sprintf('    S_[%d] = %s;', j - 1, refs{j}); %#ok<AGROW>
+                    end
+                    sv = 'S_';
+                else
+                    sv = 'NULL';
+                end
+                nsub = sprintf('%d', nsub);
             end
             if strcmp(lv.s, '()')
                 % indexing, or a call when the value is a function handle
-                L{end + 1} = sprintf('    if (mrt_g_paren(c, %s, 1, &%s, %d, %s)) {', cur, t, nsub, sv); %#ok<AGROW>
+                L{end + 1} = sprintf('    if (mrt_g_paren(c, %s, 1, &%s, %s, %s)) {', cur, t, nsub, sv); %#ok<AGROW>
             else
-                L{end + 1} = sprintf('    if (mrt_index_brace(c, %s, %d, %s, &%s)) {', cur, nsub, sv, t); %#ok<AGROW>
+                L{end + 1} = sprintf('    if (mrt_index_brace(c, %s, %s, %s, &%s)) {', cur, nsub, sv, t); %#ok<AGROW>
             end
             L{end + 1} = ['        ' gofail(G)]; %#ok<AGROW>
             L{end + 1} = '    }'; %#ok<AGROW>

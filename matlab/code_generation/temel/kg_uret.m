@@ -1,10 +1,14 @@
 function kg_uret(cikti)
 %KG_URET  Language Fundamentals code-generation tests in one step.
 %   kg_uret  (or kg_uret(folder)) does three things:
-%     1. runs kg_matris, kg_veri, kg_islec and kg_dongu on the input sets in
-%        kg_girdiler and saves the MATLAB results to kg_temel_ref.mat;
+%     1. runs every kg_<name> function (kg_matris, kg_veri, kg_islec,
+%        kg_dongu, kg_metin, kg_eksik, kg_program, kg_hata) on the input
+%        sets in kg_girdiler and saves the MATLAB results to
+%        kg_temel_ref.mat (a case that errors in MATLAB is recorded with
+%        its error identifier and message);
 %     2. generates C code (MATLAB Coder, 'lib', C only) for each function in
-%        its own folder: <folder>/kg_matris, ... ;
+%        its own folder: <folder>/kg_matris, ... (not for kg_hata, whose
+%        cases all end in errors);
 %     3. packs the .c/.h files, the .mat file and any error log into
 %        <folder>/kg_temel_paket.zip.
 %   The default folder is 'out' next to this file. Upload the zip file to
@@ -30,10 +34,21 @@ for i = 1:numel(adlar)
     ad = adlar{i};
     fn = str2func(['kg_' ad]);
     vakalar = G.(ad);
+    kayit = struct('girdi', {}, 'cikti', {}, 'hata', {}, 'uyari', {});
     for k = 1:numel(vakalar)
-        ref.(ad)(k).girdi = vakalar{k};
-        ref.(ad)(k).cikti = fn(vakalar{k}{:});
+        kayit(k).girdi = vakalar{k};
+        kayit(k).hata = '';
+        lastwarn('', '');
+        try
+            kayit(k).cikti = fn(vakalar{k}{:});
+        catch err
+            kayit(k).cikti = [];
+            kayit(k).hata = sprintf('%s | %s', err.identifier, err.message);
+        end
+        [~, wid] = lastwarn();
+        kayit(k).uyari = wid;
     end
+    ref.(ad) = kayit;
 end
 ref.surum = version;
 refDosya = fullfile(cikti, 'kg_temel_ref.mat');
@@ -63,7 +78,10 @@ giris = struct( ...
     'matris', {{dmat, drow, 0}}, ...
     'veri',   {{drow, i32r, u8r, crow}}, ...
     'islec',  {{dmat, dmat, drow, drow}}, ...
-    'dongu',  {{0, drow, crow}});
+    'dongu',  {{0, drow, crow}}, ...
+    'metin',  {{crow, drow}}, ...
+    'eksik',  {{drow, dmat}}, ...
+    'program', {{drow, crow}});
 
 logDosya = fullfile(cikti, 'kg_hatalar.txt');
 if exist(logDosya, 'file')
@@ -73,6 +91,9 @@ end
 % function (the functions share file names such as fliplr.c)
 paket = {'kg_temel_ref.mat'};
 for i = 1:numel(adlar)
+    if ~isfield(giris, adlar{i})
+        continue;                       % kg_hata: MATLAB results only
+    end
     ad = ['kg_' adlar{i}];
     hedef = fullfile(cikti, ad);
     fprintf('codegen %s ... ', ad);
