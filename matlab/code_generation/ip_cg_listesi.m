@@ -93,12 +93,13 @@ while q < numel(kuyruk)
             end
         elseif ~any(t == '/') && ~any(t == ':') && ~isKey(yolu, t) && ...
                 ~any(strcmp(t, ust)) && ...
-                isempty(regexp(t, '^(index|examples|functionlist|release-notes|getting-started|referencelist)', 'once'))
+                isempty(regexp(t, '^(index|examples|functionlist|release-notes|getting-started|referencelist|documentation-center)', 'once'))
             cocuk{end + 1} = t; %#ok<AGROW>
         end
     end
-    % helptoc children come first; content links that are category pages
-    % (they link to ref/ pages) are added after them
+    % helptoc children come first, then the other pages of matlab/ the
+    % content links to (also hub pages such as data-types that only link
+    % to subcategories)
     tc = toc_cocuk(toc, sayfa);
     for k = 1:numel(tc)
         if ~isKey(yolu, tc{k}) && ~any(strcmp(tc{k}, ust))
@@ -108,7 +109,7 @@ while q < numel(kuyruk)
     end
     for k = 1:numel(cocuk)
         t = cocuk{k};
-        if ~isKey(yolu, t) && kategori_mi(fullfile(kok, [t '.html']))
+        if ~isKey(yolu, t) && exist(fullfile(kok, [t '.html']), 'file') == 2
             yolu(t) = [yol '>' t];
             kuyruk{end + 1} = t; %#ok<AGROW>
         end
@@ -117,21 +118,26 @@ while q < numel(kuyruk)
         nnz(yol == '>'), nref); %#ok<AGROW>
 end
 
-% ---- capability of every function page ----------------------------------
-for k = 1:numel(L)
-    L(k).cg = cg_var(fullfile(kok, strrep(L(k).sayfa, '/', filesep)));
+% ---- helpfuncbycat.xml: the function browser's category tree --------------
+[fx, nfx] = fonk_kategori(fullfile(kok, 'helpfuncbycat.xml'), o.Kategori);
+tani{end + 1} = sprintf('helpfuncbycat.xml: %d entries, %d functions under the categories', nfx, size(fx, 1));
+for k = 1:size(fx, 1)
+    p = ['ref/' fx{k, 1} '.html'];
+    if isKey(fonk, p)
+        L(fonk(p)).kaynak = bitor(L(fonk(p)).kaynak, 4);
+    else
+        L(end + 1) = struct('kategori', fx{k, 2}, 'ad', fx{k, 1}, 'cg', NaN, 'sayfa', p, 'kaynak', 4); %#ok<AGROW>
+        fonk(p) = numel(L);
+    end
 end
 
 % ---- every ref page: capability and breadcrumb ------------------------
 % A ref page whose breadcrumb (MATLAB > Language Fundamentals > ...) starts
 % at one of the categories is added even when no category page links to
-% it; the others with code generation are listed at the end.
+% it, and its breadcrumb is the category path given; the others with code
+% generation are listed at the end.
 diger = {};
 nkirinti = 0;
-nyeni = 0;
-for k = 1:numel(L)
-    L(k).kaynak = 1;                 % 1 category pages, 2 breadcrumb, 3 both
-end
 if o.Tum
     d = dir(fullfile(kok, 'ref', '*.html'));
     for k = 1:numel(d)
@@ -139,24 +145,31 @@ if o.Tum
         s = oku(fullfile(kok, 'ref', d(k).name));
         if isempty(s), continue; end
         yol = kirinti(s, o.Kategori);
-        if ~isempty(yol), nkirinti = nkirinti + 1; end
-        if isKey(fonk, p)
-            if ~isempty(yol), L(fonk(p)).kaynak = 3; end
-            continue;
-        end
         cg = double(~isempty(regexpi(s, 'C/C\+\+\s*Code\s*Generation', 'once')));
         ad = regexprep(d(k).name, '\.html$', '');
         if ~isempty(yol)
-            L(end + 1) = struct('kategori', yol, 'ad', ad, 'cg', cg, 'sayfa', p, 'kaynak', 2); %#ok<AGROW>
-            fonk(p) = numel(L);
-            nyeni = nyeni + 1;
-        elseif cg == 1
+            nkirinti = nkirinti + 1;
+            if isKey(fonk, p)
+                i = fonk(p);
+                L(i).kaynak = bitor(L(i).kaynak, 2);
+                L(i).kategori = yol;
+            else
+                L(end + 1) = struct('kategori', yol, 'ad', ad, 'cg', cg, 'sayfa', p, 'kaynak', 2); %#ok<AGROW>
+                fonk(p) = numel(L);
+            end
+        elseif ~isKey(fonk, p) && cg == 1
             diger{end + 1} = ad; %#ok<AGROW>
         end
     end
     tani{end + 1} = sprintf(['ref pages scanned: %d; with a breadcrumb into the categories: %d; ' ...
-        'added from breadcrumbs only: %d; with code generation outside the categories: %d'], ...
-        numel(d), nkirinti, nyeni, numel(diger));
+        'with code generation outside the categories: %d'], numel(d), nkirinti, numel(diger));
+end
+
+% ---- capability of every function page ----------------------------------
+for k = 1:numel(L)
+    if isnan(L(k).cg)
+        L(k).cg = cg_var(fullfile(kok, strrep(L(k).sayfa, '/', filesep)));
+    end
 end
 yapi = belge_yapisi(kok, o.Kategori);
 
@@ -167,7 +180,7 @@ if ~exist(odir, 'dir')
 end
 fn = fullfile(odir, 'cg_listesi.txt');
 fid = fopen(fn, 'w');
-fprintf(fid, 'ip_cg_listesi v3  MATLAB %s  %s\n', version, datestr(now, 31));
+fprintf(fid, 'ip_cg_listesi v4  MATLAB %s  %s\n', version, datestr(now, 31));
 kat = cellfun(@(x) strtok(x, '>'), {L.kategori}, 'UniformOutput', false);
 for i = 1:numel(o.Kategori)
     m = strcmp(kat, o.Kategori{i});
@@ -175,14 +188,15 @@ for i = 1:numel(o.Kategori)
         nnz(m), nnz(m & [L.cg] == 1));
 end
 for i = 1:numel(o.Kategori)
-    m = strcmp(kat, o.Kategori{i});
-    fprintf(fid, '  %s with code generation by source: category pages only %d, breadcrumb only %d, both %d\n', ...
-        o.Kategori{i}, nnz(m & [L.cg] == 1 & [L.kaynak] == 1), nnz(m & [L.cg] == 1 & [L.kaynak] == 2), ...
-        nnz(m & [L.cg] == 1 & [L.kaynak] == 3));
+    m = strcmp(kat, o.Kategori{i}) & [L.cg] == 1;
+    ky = [L.kaynak];
+    fprintf(fid, ['  %s with code generation found by: category pages %d, breadcrumb %d, ' ...
+        'helpfuncbycat %d\n'], o.Kategori{i}, nnz(m & bitand(ky, 1)), nnz(m & bitand(ky, 2)), ...
+        nnz(m & bitand(ky, 4)));
 end
 fprintf(fid, '-- diagnostics\n');
 fprintf(fid, '%s\n', tani{:});
-fprintf(fid, '-- functions (cg, category path, name, source 1/2/3)\n');
+fprintf(fid, '-- functions (cg, category path, name, found by: 1 category pages + 2 breadcrumb + 4 helpfuncbycat)\n');
 if ~isempty(L)
     [~, j] = sortrows([{L.kategori}' {L.ad}']);
     for k = j(:)'
@@ -207,14 +221,6 @@ if isempty(s)
 else
     c = double(~isempty(regexpi(s, 'C/C\+\+\s*Code\s*Generation', 'once')));
 end
-end
-
-function e = kategori_mi(f)
-% category pages list functions: they link to ref/ pages
-e = false;
-s = oku(f);
-if isempty(s), return; end
-e = ~isempty(regexp(s, 'href="(\./)?ref/[^"]+\.html', 'once'));
 end
 
 function T = toc_agaci(f)
@@ -282,23 +288,68 @@ u = unique(r);
 end
 
 function yol = kirinti(s, kat)
-% category path of a ref page from its breadcrumb: the links to category
-% pages (../<name>.html) in a breadcrumb element, or else before the title
+% category path of a ref page from its breadcrumb: the links
+% ../<category>.html in a row, from the first one that is a category
+% asked for (..., ../index, ../language-fundamentals, ../data-types,
+% ../characters-and-strings, then the page itself)
 yol = '';
-b = regexp(s, '<(ol|ul|div|nav)[^>]*class="[^"]*breadcrumb[^"]*"[^>]*>.*?</\1>', 'match', 'once');
-if isempty(b)
-    h = regexp(s, '<h1', 'once');
-    if isempty(h), return; end
-    b = s(1:h);
-end
-t = regexp(b, 'href="(?:\.\./)+(?:matlab/)?([A-Za-z0-9_-]+)\.html', 'tokens');
+t = regexp(s, 'href="([^"#?]+)\.html', 'tokens');
 t = cellfun(@(x) x{1}, t, 'UniformOutput', false);
-i = find(ismember(t, kat), 1);
+i = find(ismember(t, strcat('../', kat)), 1);
 if isempty(i), return; end
-t = t(i:end);
-t = t(~ismember(t, {'index', 'documentation-center', 'referencelist', 'functionlist'}));
-[~, j] = unique(t, 'stable');
-yol = strjoin(t(sort(j)), '>');
+r = {t{i}(4:end)};
+for j = i + 1:numel(t)
+    g = regexp(t{j}, '^\.\./([A-Za-z0-9_-]+)$', 'tokens', 'once');
+    if isempty(g) || any(strcmp(g{1}, {'index', 'examples', 'referencelist', 'release-notes'}))
+        break;
+    end
+    r{end + 1} = g{1}; %#ok<AGROW>
+end
+yol = strjoin(r, '>');
+end
+
+function [F, nt] = fonk_kategori(f, kat)
+% {name, category path} of the function entries of helpfuncbycat.xml
+% under the categories: nested <tocitem target="..."> elements; a
+% category without a target is named after its label
+F = cell(0, 2);
+nt = 0;
+s = oku(f);
+if isempty(s), return; end
+[tk, e] = regexp(s, '<tocitem(?:\s[^>]*)?>|</tocitem>', 'match', 'end');
+nt = numel(tk);
+yigin = {};
+for k = 1:numel(tk)
+    t = tk{k};
+    if strncmp(t, '</', 2)
+        if ~isempty(yigin), yigin(end) = []; end
+        continue;
+    end
+    g = regexp(t, 'target="([^"#?]+)\.html', 'tokens', 'once');
+    if isempty(g)
+        g = regexp(s(e(k) + 1:min(end, e(k) + 200)), '^\s*([^<]*)', 'tokens', 'once');
+        ad = lower(regexprep(strtrim(g{1}), '[^A-Za-z0-9]+', '-'));
+        ref = false;
+    else
+        ad = regexprep(g{1}, '^(\.\./)*(matlab/)?', '');
+        ref = strncmp(ad, 'ref/', 4);
+        if ref
+            ad = ad(5:end);
+        end
+    end
+    kapali = t(end - 1) == '/';
+    if ref
+        i = find(ismember(yigin, kat), 1);
+        if ~isempty(i) && ~any(ad == '/')
+            F(end + 1, :) = {ad, strjoin(yigin(i:end), '>')}; %#ok<AGROW>
+        end
+    end
+    if ~kapali
+        yigin{end + 1} = ad; %#ok<AGROW>
+    end
+end
+[~, j] = unique(F(:, 1), 'stable');
+F = F(j, :);
 end
 
 function y = belge_yapisi(kok, kat)
@@ -316,7 +367,7 @@ x = {f(~[f.isdir]).name};
 x = x(~cellfun(@isempty, regexp(x, '\.(json|xml|js)$', 'once')));
 y{end + 1} = ['data files: ' strjoin(x, ' ')];
 sayfalar = [strcat(kat, '.html'), {'matrices-and-arrays.html', 'data-types.html', 'numeric-types.html', ...
-    'ref/zeros.html', 'ref/int8.html', 'ref/strcat.html', 'ref/sin.html'}];
+    'ref/zeros.html', 'ref/int8.html', 'ref/strcat.html', 'ref/sin.html', 'ref/plus.html', 'ref/abs.html'}];
 for i = 1:numel(sayfalar)
     s = oku(fullfile(kok, strrep(sayfalar{i}, '/', filesep)));
     if isempty(s)
@@ -337,10 +388,18 @@ for i = 1:numel(sayfalar)
     c = unique(c, 'stable');
     y{end + 1} = ['  category-like links: ' strjoin(c(1:min(end, 60)), ' ')]; %#ok<AGROW>
     y{end + 1} = ['  first links before title: ' strjoin(a(p < h & p > 0), ' ')]; %#ok<AGROW>
+    if strncmp(sayfalar{i}, 'ref/', 4)
+        y{end + 1} = ['  breadcrumb path: ' kirinti(s, kat)]; %#ok<AGROW>
+    end
     j = regexp(s, '[\w./-]+\.json', 'match');
     if ~isempty(j)
         y{end + 1} = ['  json: ' strjoin(unique(j), ' ')]; %#ok<AGROW>
     end
+for x = {'helpfuncbycat.xml', 'referencelist_function_cat.xml'}
+    s = oku(fullfile(kok, x{1}));
+    s = regexprep(s(1:min(end, 3000)), '\s+', ' ');
+    y{end + 1} = sprintf('%s (start): %s', x{1}, s); %#ok<AGROW>
+end
 end
 end
 
