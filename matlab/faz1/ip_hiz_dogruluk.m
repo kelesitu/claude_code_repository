@@ -15,7 +15,9 @@ function S = ip_hiz_dogruluk(varargin)
 %   Accuracy: every output field is compared with MATLAB's result:
 %     ESIT    bit for bit (class, size, complexity, NaN/Inf, sign of 0)
 %     ULP4    at most 4 ulp apart (floating point rounding)
-%     YAKIN   relative difference at most 1e-10
+%     YAKIN   relative difference at most 1e-10 per element, or at most
+%             1e-12 of the field's largest element (rounding noise on
+%             elements that are zero in exact arithmetic)
 %     FARKLI  anything else (other class / size / NaN or Inf pattern,
 %             larger difference, different error or warning)
 %   One more field per case, 'rng': the global random stream must be in
@@ -389,18 +391,19 @@ if any(x ~= y) || any(z & (1 ./ x) ~= (1 ./ y))
     s = max(abs(x), abs(y));
     ulp = max(d ./ e(s));
     rel = max(d ./ max(s, realmin));
+    nrm = max(d) / max(max(s), realmin);     % relative to the largest element
     if any(z & (1 ./ x) ~= (1 ./ y)) && ulp == 0
         ulp = 1;           % -0 vs +0
     end
     if ulp <= 4
         c = 2;
-    elseif rel <= 1e-10
+    elseif rel <= 1e-10 || nrm <= 1e-12
         c = 3;
     else
         c = 4;
     end
     [~, k] = max(d ./ e(s));
-    w = sprintf('maxRel %.3g, maxUlp %.3g (element %d of %d)', rel, ulp, k, numel(x));
+    w = sprintf('maxRel %.3g, normRel %.3g, maxUlp %.3g (element %d of %d)', rel, nrm, ulp, k, numel(x));
 else
     c = 1;
 end

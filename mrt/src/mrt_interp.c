@@ -811,6 +811,11 @@ int mrt_bi_interp1(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
         }
     }
     nq = qv->n;
+    if (method == M_V5CUBIC && n >= 3 && !uniform(x, n)) {
+        mrt_warning(c, "MATLAB:griddedInterpolant:CubicUniformOnlyWarnId",
+                    "The 'cubic' method requires the grid to have a uniform spacing.\n"
+                    "Switching the method from 'cubic' to 'spline' because this condition is not met.");
+    }
     for (j = 0; j < m; j++) {
         for (i = 0; i < n; i++) {
             cr[i] = vr[ord[i].i + j * n];

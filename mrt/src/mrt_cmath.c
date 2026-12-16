@@ -347,7 +347,14 @@ mrt_z mrt_z_atanh(mrt_z z)
     }
     a = mrt_z_log(mrt_z_make(1.0 + z.re, z.im));
     b = mrt_z_log(mrt_z_make(1.0 - z.re, -z.im));
-    return mrt_z_make(0.5 * (a.re - b.re), 0.5 * (a.im - b.im));
+    /* real part log(|1+z|^2 / |1-z|^2) / 4 = log1p(4x / ((1-x)^2 + y^2)) / 4,
+       without the cancellation of the difference of the logarithms */
+    {
+        double d = (1.0 - z.re) * (1.0 - z.re) + z.im * z.im;
+        double u = (d > 0.0 && !isinf(d)) ? 4.0 * z.re / d : NAN;
+        double re = fabs(u) <= 0.5 ? 0.25 * log1p(u) : 0.5 * (a.re - b.re);
+        return mrt_z_make(re + 0.0, 0.5 * (a.im - b.im));   /* +0 like the difference */
+    }
 }
 
 /* atan(z) = -i atanh(iz) */
