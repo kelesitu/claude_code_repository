@@ -2808,9 +2808,27 @@ x = sprintf('bs%d', G.nbs);
 G.nbs = G.nbs + 1;
 end
 
-function [x, G] = dconst(v, G)
-% a double constant, exact: small integers as literals, others by their bits
-if isfinite(v) && v == fix(v) && abs(v) < 2^53 && ~(v == 0 && 1 / v < 0)
+function [x, G] = cdiv(num, den, G)
+% num / den in C. A divisor that is a constant expression equal to zero
+% (1/0, 0/0 in the source) is written by its bits: MSVC rejects division by
+% a constant zero (C2124), a const object is no constant expression
+s = strrep(den, '(double)', '');
+if ~isempty(regexp(s, '^[0-9.\s()+\-*/]+$', 'once'))
+    v = eval(s);   % digits, points, blanks, parentheses and + - * / only
+    if v == 0 || isnan(v)
+        [den, G] = dconst(v, G, true);
+    end
+end
+x = ['(' num ' / ' den ')'];
+end
+
+function [x, G] = dconst(v, G, bybits)
+% a double constant, exact: small integers as literals, others by their
+% bits (bybits: always by the bits)
+if nargin < 3
+    bybits = false;
+end
+if ~bybits && isfinite(v) && v == fix(v) && abs(v) < 2^53 && ~(v == 0 && 1 / v < 0)
     x = sprintf('%.1f', v);
     return;
 end
@@ -2976,9 +2994,9 @@ switch op
     case {'*', '.*'}
         x = ['(' A ' * ' B ')'];
     case {'/', './'}
-        x = ['(' A ' / ' B ')'];
+        [x, G] = cdiv(A, B, G);
     case {'\', '.\'}
-        x = ['(' B ' / ' A ')'];
+        [x, G] = cdiv(B, A, G);
     case {'^', '.^'}
         x = ['mrt_k_pow(' A ', ' B ')'];
     case {'==', '<', '<=', '>', '>='}
