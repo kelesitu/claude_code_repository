@@ -355,7 +355,9 @@ int mrt_bi_isstring(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
 int mrt_bi_full(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     MRT_ARGS(1, 1, 1);
-    if (in[0]->cls != MRT_DOUBLE && in[0]->cls != MRT_LOGICAL && in[0]->cls != MRT_CHAR) {
+    /* numeric (double, single, integer), logical and char: as it is */
+    if (in[0]->cls != MRT_DOUBLE && in[0]->cls != MRT_LOGICAL && in[0]->cls != MRT_CHAR &&
+        in[0]->cls < MRT_SINGLE) {
         return mrt_error(c, "MATLAB:UndefinedFunction",
                          "Undefined function 'full' for input arguments of type '%s'.", mrt_class_name(in[0]));
     }

@@ -1232,6 +1232,7 @@ static const num_entry TABLE[] = {
     { "flipud", K_SHAPE, 0, 0 },
     { "floor", K_OWN, 1, 0 },
     { "fprintf", K_INDEP, 0, 0 },
+    { "full", K_SHAPE, 0, 0 },
     { "ge", K_INDEP, 0, 0 },
     { "gt", K_INDEP, 0, 0 },
     { "horzcat", K_OWN, 1, 0 },
