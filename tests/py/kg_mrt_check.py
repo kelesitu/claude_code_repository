@@ -147,7 +147,7 @@ def main():
         cnt = {'ok': 0, 'FAIL': 0}
         recs_v, recs_w = refv[key].ravel(order='F'), refw[key].ravel(order='F')
         for k, (rv, rw) in enumerate(zip(recs_v, recs_w)):
-            if np.asarray(getattr(rw, 'hata', '')).size:
+            if np.asarray(getattr(rw, 'hata', np.zeros(0))).size:
                 continue        # MATLAB errored on this case: no reference
             args = [to_pack(x, y) for x, y in zip(rv.girdi.ravel(order='F'), rw.girdi.ravel(order='F'))]
             want = to_pack(rv.cikti[0, 0], rw.cikti[0, 0])
