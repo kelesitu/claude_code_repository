@@ -206,10 +206,20 @@ def run_function(name, folder, cases, work, cc):
     open(hp, 'w').write('\n'.join(src) + '\n')
     exe = os.path.join(work, name + '_harness')
     cfiles = [os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.endswith('.c')]
-    r = subprocess.run([cc, '-O1', '-std=c99', '-w', '-I', folder, '-I', SHIM, hp] + cfiles + ['-lm', '-o', exe],
-                       capture_output=True, text=True)
+    # CXSparse: the *_ci.c files are the complex build of the same sources
+    # (MATLAB's build compiles them with CS_COMPLEX)
+    objs = []
+    for c in [hp] + cfiles:
+        ob = os.path.join(work, '%s__%s.o' % (name, os.path.basename(c)[:-2]))
+        extra = ['-DCS_COMPLEX'] if re.match(r'cs_\w+_ci\.c$', os.path.basename(c)) else []
+        r = subprocess.run([cc, '-O1', '-std=c99', '-w', '-I', folder, '-I', SHIM] + extra + ['-c', c, '-o', ob],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError('compile failed:\n' + r.stderr[-3000:])
+        objs.append(ob)
+    r = subprocess.run([cc] + objs + ['-lm', '-o', exe], capture_output=True, text=True)
     if r.returncode:
-        raise RuntimeError('compile failed:\n' + r.stderr[-3000:])
+        raise RuntimeError('link failed:\n' + r.stderr[-3000:])
     r = subprocess.run([exe], capture_output=True, text=True, timeout=120)
     if r.returncode:
         raise RuntimeError('harness exited with %d' % r.returncode)

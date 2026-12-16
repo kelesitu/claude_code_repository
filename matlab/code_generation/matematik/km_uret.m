@@ -15,9 +15,10 @@ function km_uret(cikti, secim)
 %   Upload the zip file to matlab/code_generation/matematik/out/ in the
 %   repository. A function that fails code generation is reported in
 %   km_hatalar.txt (message text and line in our .m files only) and the
-%   other functions still run. When only some functions are selected, the
-%   results of the others already in the .mat file and in their folders
-%   are kept, so the package always holds everything generated so far.
+%   other functions still run. The MATLAB results are always made for every
+%   function; when only some functions are selected, only those are
+%   generated again and the other folders are kept, so the package always
+%   holds everything generated so far.
 %   Needs MATLAB Coder; works on R2019b and later.
 
 burada = fileparts(mfilename('fullpath'));
@@ -43,14 +44,13 @@ if nargin >= 2 && ~isempty(secim)
 end
 
 % ---- 1. MATLAB reference results ---------------------------------------
+% always for every function (it only takes seconds), so the .mat file never
+% holds results of an older version of a test file
 refDosya = fullfile(cikti, 'km_matematik_ref.mat');
-if exist(refDosya, 'file') && nargin >= 2 && ~isempty(secim)
-    ref = load(refDosya);
-else
-    ref = struct();
-end
-for i = 1:numel(adlar)
-    ad = adlar{i};
+ref = struct();
+tumAdlar = fieldnames(G);
+for i = 1:numel(tumAdlar)
+    ad = tumAdlar{i};
     fn = str2func(['km_' ad]);
     vakalar = G.(ad);
     kayit = struct('girdi', {}, 'cikti', {}, 'hata', {}, 'uyari', {});

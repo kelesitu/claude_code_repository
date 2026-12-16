@@ -6,6 +6,7 @@ function o = km_ozel(x, a) %#codegen
 %   a : double row vector of positive values, same length as x
 
 u = 1 ./ (1 + exp(-x));         % in (0, 1)
+uc = max(min(u, 1), 0);         % NaN -> 1: the inverse/incomplete functions error on NaN
 b = fliplr(a);
 
 % --- gamma family ---------------------------------------------------------
@@ -14,7 +15,7 @@ o.gamma_int  = gamma([1 2 3 4 5 0 -1 -2.5 171 172]);
 o.gammaln_a  = gammaln(a);
 o.gammainc   = gammainc(a, b);
 o.gammainc_u = gammainc(a, b, 'upper');
-o.gammaincin = gammaincinv(max(min(u, 1), 0), a);   % NaN in u is an error in MATLAB
+o.gammaincin = gammaincinv(uc, a);
 o.psi_a      = psi(a);
 o.psi_1a     = psi(1, a);
 o.factor_big = factorial(170);
@@ -22,9 +23,9 @@ o.factor_big = factorial(170);
 % --- beta family ----------------------------------------------------------
 o.beta_ab    = beta(a, b);
 o.betaln_ab  = betaln(a, b);
-o.betainc    = betainc(u, a, b);
-o.betainc_u  = betainc(u, a, b, 'upper');
-o.betaincinv = betaincinv(u, a, b);
+o.betainc    = betainc(uc, a, b);
+o.betainc_u  = betainc(uc, a, b, 'upper');
+o.betaincinv = betaincinv(uc, a, b);
 
 % --- error functions ------------------------------------------------------
 o.erf_x      = erf(x);
