@@ -10,10 +10,17 @@
 
 #include <math.h>
 
+/* inline functions in C: MSVC's C compiler knows only __inline */
+#if defined(_MSC_VER) && !defined(__cplusplus)
+#define MRT_INLINE __inline
+#else
+#define MRT_INLINE inline
+#endif
+
 /* MATLAB's NaN has the sign bit set (0xFFF8000000000000, the x86 default
    NaN; MSVC's NAN macro gives the same). glibc's NAN has it clear, so
    num2hex/typecast of a NaN constant differed on Linux. Use MATLAB's. */
-static inline double mrt_nan_matlab(void)
+static MRT_INLINE double mrt_nan_matlab(void)
 {
     union {
         uint64_t u;

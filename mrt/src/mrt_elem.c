@@ -11,6 +11,7 @@
  * zero become real (MATLAB's clean-up of computed results).
  */
 #include "mrt_internal.h"
+#include "mrt_gen.h"
 
 #include <float.h>
 #include <stdio.h>
@@ -955,6 +956,21 @@ static double breal(int op, double x, double y)
     }
     return NAN;
 }
+
+/* the kernels for the converter's typed code (mrt_gen.h) */
+double mrt_k_pow(double x, double y)
+{
+    int cx = 0;
+    mrt_z zr = { 0.0, 0.0 };
+    double v = pow_r(x, y, &cx, &zr);
+    return cx ? NAN : v;
+}
+
+double mrt_k_mod(double x, double y) { return mod_r(x, y); }
+double mrt_k_rem(double x, double y) { return rem_r(x, y); }
+double mrt_k_atan2(double y, double x) { return atan2_r(y, x); }
+double mrt_k_hypot(double x, double y) { return hypot_r(x, y); }
+double mrt_k_sign(double x) { return sign_r(x); }
 
 /* integer power by repeated squaring (MATLAB's result for small integer
    exponents of complex bases) */

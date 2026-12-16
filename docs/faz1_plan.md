@@ -177,6 +177,13 @@ R = ipc_c({'dosya1.m', 'dosya2.m'}, 'Out', 'uretilen.c');
 - **Desteklenmeyenler** (dönüştürme sırasında satır numarasıyla hata verir): betik dosyaları, iç içe fonksiyonlar, `global`/`persistent`, `"..."` metinleri, tam sayı sabitleri (`0x..`, `..u8`), `eval` ve benzerleri.
 - **Kütüphanede olmayan bir fonksiyon** dönüştürmeyi durdurmaz: bir uyarıyla listelenir (`R.missing`). Çağrı çalıştığında adla aranır; bulunamazsa MATLAB gibi `MATLAB:UndefinedFunction` hatası verir.
 - **Bellek:** her deyimin ara değerleri deyim sonunda bırakılır. ASan/UBSan altında üretilen kodda ve kütüphanede bellek hatası ya da sızıntı yok.
+- **Skaler tip çıkarımı (`'Tip'`, varsayılan `'on'`):**
+  - Değeri her noktada gerçel double (ya da logical) skaler olduğu kanıtlanan değişkenler kutusuz C değişkeninde tutulur (`double d_x`, `int b_x`). Bunlarla yapılan işlemler doğrudan C'de hesaplanır: aritmetik, karşılaştırma, `&&`/`||`, `abs`/`floor`/`mod`/`max`/…, `x(k)`/`x(i,j)` okuma ve yazma, `numel`/`size(x,k)`/`isempty`, `for k = a:b`.
+  - Döngülerde tipler sabit noktaya kadar yinelenerek bulunur. Dallar birleşince gerekirse değer kutuya alınır.
+  - Girdiler için iki gövde üretilir: girdilerin gerçel double (skaler) olduğu varsayılan tipli gövde, bir de genel gövde. Çağrıda girdinin sınıfına bakılıp biri seçilir. Böylece int, single, karmaşık ya da model girdisi yine MATLAB'daki gibi çalışır.
+  - Hızlı yolların her biri sınır dışı indis, NaN → logical gibi durumlarda genel yola düşer. Hata kimlikleri ve iletileri aynıdır.
+  - `'Tip', 'off'` eski (tamamen kutulu) kodu üretir. Deneme takımlarında iki kip aynı sonucu veriyor (kg 1652 alan, km 1204 alan; ASan temiz).
+  - Döngü ağırlıklı kodda hız artışı ölçüldü: kg_dongu 2.6x, km_ara2 4x, km_aritmetik 1.5x. Dizi işlemleri ağırlıklı kodda (ode45, fminsearch) kazanç azdır (%0–20).
 
 **MEX olarak derleme:** `ipc_build` dosyaları dönüştürür ve her dosya için bir MEX dosyası derler (`amac.m` → `amac_c.mexw64`). MEX dosyası özgün fonksiyonla aynı biçimde çağrılır:
 

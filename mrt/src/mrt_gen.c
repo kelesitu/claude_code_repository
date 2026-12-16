@@ -1507,3 +1507,187 @@ int mrt_bi_str2func(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
     }
     return mrt__ret(out, v);
 }
+
+/* ---- typed code ------------------------------------------------------------- */
+
+int mrt_g_unbox_d(mrt_ctx *c, const mrt_val *v, double *x)
+{
+    if (v && v->cls == MRT_DOUBLE && !v->cplx && v->n == 1) {
+        *x = ((const double *)v->data)[0];
+        return 0;
+    }
+    return mrt_error(c, "mrt:internal", "Internal error of the converted code: a double scalar was expected.");
+}
+
+int mrt_g_unbox_b(mrt_ctx *c, const mrt_val *v, int *b)
+{
+    if (v && v->cls == MRT_LOGICAL && v->n == 1) {
+        *b = mrt_lg(v)[0] != 0;
+        return 0;
+    }
+    return mrt_error(c, "mrt:internal", "Internal error of the converted code: a logical scalar was expected.");
+}
+
+int mrt_g_query_slow(mrt_ctx *c, int q, const mrt_val *a, double k, double *x)
+{
+    static const mrt_fn fns[5] = { mrt_bi_numel, mrt_bi_length, mrt_bi_ndims, mrt_bi_isempty, mrt_bi_size };
+    mrt_val *in[2], *y = NULL;
+    int nin = 1, rc, b = 0;
+    in[0] = (mrt_val *)a;
+    in[1] = NULL;
+    if (q == 4) {
+        in[1] = mrt_scalar(c, k);
+        if (!in[1]) {
+            return MRT_ERR;
+        }
+        nin = 2;
+    }
+    rc = mrt_g_bi(c, fns[q], 1, &y, nin, in);
+    mrt_free(in[1]);
+    if (rc) {
+        mrt_free(y);
+        return MRT_ERR;
+    }
+    if (!y) {
+        return mrt_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");
+    }
+    if (q == 3) {
+        rc = mrt_g_unbox_b(c, y, &b);
+        *x = b;
+    } else {
+        rc = mrt_g_unbox_d(c, y, x);
+    }
+    mrt_free(y);
+    return rc;
+}
+
+int mrt_g_nanlog(mrt_ctx *c)
+{
+    return mrt_error(c, "MATLAB:nologicalnan", "NaN's cannot be converted to logicals.");
+}
+
+static int get_slow(mrt_ctx *c, const mrt_val *a, int ns, const double *k, double *x)
+{
+    mrt_val *s[2] = { NULL, NULL }, *y = NULL;
+    int j, rc;
+    for (j = 0; j < ns; j++) {
+        s[j] = mrt_scalar(c, k[j]);
+        if (!s[j]) {
+            mrt_free(s[0]);
+            return MRT_ERR;
+        }
+    }
+    rc = mrt_g_paren(c, a, 1, &y, ns, s);
+    for (j = 0; j < ns; j++) {
+        mrt_free(s[j]);
+    }
+    if (rc) {
+        return MRT_ERR;
+    }
+    rc = mrt_g_unbox_d(c, y, x);
+    mrt_free(y);
+    return rc;
+}
+
+int mrt_g_get1_slow(mrt_ctx *c, const mrt_val *a, double k, double *x)
+{
+    return get_slow(c, a, 1, &k, x);
+}
+
+int mrt_g_get2_slow(mrt_ctx *c, const mrt_val *a, double i, double j, double *x)
+{
+    double k[2];
+    k[0] = i;
+    k[1] = j;
+    return get_slow(c, a, 2, k, x);
+}
+
+static int set_slow(mrt_ctx *c, mrt_val **a, int ns, const double *k, double x)
+{
+    mrt_val *s[2] = { NULL, NULL }, *b;
+    mrt_level lv;
+    int j, rc;
+    if (!*a) {
+        *a = mrt_empty();
+    }
+    b = mrt_scalar(c, x);
+    if (!b) {
+        return MRT_ERR;
+    }
+    for (j = 0; j < ns; j++) {
+        s[j] = mrt_scalar(c, k[j]);
+        if (!s[j]) {
+            mrt_free(s[0]);
+            mrt_free(b);
+            return MRT_ERR;
+        }
+    }
+    lv.kind = MRT_LV_PAREN;
+    lv.ns = ns;
+    lv.s = s;
+    lv.field = NULL;
+    rc = mrt_subsasgn_chain(c, a, 1, &lv, b);
+    for (j = 0; j < ns; j++) {
+        mrt_free(s[j]);
+    }
+    mrt_free(b);
+    return rc;
+}
+
+int mrt_g_set1_slow(mrt_ctx *c, mrt_val **a, double k, double x)
+{
+    return set_slow(c, a, 1, &k, x);
+}
+
+int mrt_g_set2_slow(mrt_ctx *c, mrt_val **a, double i, double j, double x)
+{
+    double k[2];
+    k[0] = i;
+    k[1] = j;
+    return set_slow(c, a, 2, k, x);
+}
+
+double mrt_g_endd(const mrt_val *a, int k, int n)
+{
+    double e;
+    if (n <= 1) {
+        e = (double)a->n;
+    } else if (k < n - 1) {
+        e = k < a->nd ? (double)a->dim[k] : 1.0;
+    } else {
+        int j;
+        e = 1.0;
+        for (j = k; j < a->nd; j++) {
+            e *= (double)a->dim[j];
+        }
+    }
+    return e;
+}
+
+int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out)
+{
+    return mrt__colon(c, a, s, b, out);
+}
+
+/* max(a, b) / min(a, b) of two reals: NaN is ignored, a wins a tie */
+double mrt_k_max(double a, double b)
+{
+    if (isnan(a)) {
+        return b;
+    }
+    if (isnan(b)) {
+        return a;
+    }
+    return a >= b ? a : b;
+}
+
+double mrt_k_min(double a, double b)
+{
+    if (isnan(a)) {
+        return b;
+    }
+    if (isnan(b)) {
+        return a;
+    }
+    return a <= b ? a : b;
+}

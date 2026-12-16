@@ -111,4 +111,175 @@ int mrt_g_nargoutchk(mrt_ctx *c, int n, const mrt_val *lo, const mrt_val *hi);
 /* free the temporaries of a statement */
 void mrt_g_free_temps(mrt_val **t, int n);
 
+/* ---- typed code ----------------------------------------------------------
+ * The converter keeps a variable that holds a real double (or logical)
+ * scalar in a C double (int) when it can prove the type; a function whose
+ * inputs it assumes to be real double arrays has a typed and a generic
+ * body, and the inputs choose between them (mrt_g_isrd). The helpers below
+ * are the fast paths of that code; their slow paths give the generic
+ * results and errors. */
+
+/* a double constant by its bits (typed code) */
+typedef union {
+    unsigned long long u;
+    double d;
+} mrt_g_dbl;
+
+/* real double array: the guard of an input assumed to be one */
+static MRT_INLINE int mrt_g_isrd(const mrt_val *v)
+{
+    return v->cls == MRT_DOUBLE && !v->cplx;
+}
+
+/* real double scalar: the guard of an input assumed to be one */
+static MRT_INLINE int mrt_g_isrds(const mrt_val *v)
+{
+    return v->cls == MRT_DOUBLE && !v->cplx && v->n == 1;
+}
+
+/* a(k) and a(i, j) of a real double array as a double */
+int mrt_g_get1_slow(mrt_ctx *c, const mrt_val *a, double k, double *x);
+int mrt_g_get2_slow(mrt_ctx *c, const mrt_val *a, double i, double j, double *x);
+static MRT_INLINE int mrt_g_get1(mrt_ctx *c, const mrt_val *a, double k, double *x)
+{
+    if (k >= 1.0 && k <= (double)a->n && a->cls == MRT_DOUBLE && !a->cplx) {
+        mrt_int i = (mrt_int)k;
+        if ((double)i == k) {
+            *x = ((const double *)a->data)[i - 1];
+            return 0;
+        }
+    }
+    return mrt_g_get1_slow(c, a, k, x);
+}
+static MRT_INLINE int mrt_g_get2(mrt_ctx *c, const mrt_val *a, double i, double j, double *x)
+{
+    mrt_int m = a->dim[0];
+    if (i >= 1.0 && j >= 1.0 && i <= (double)m && j <= (double)(a->n / (m > 0 ? m : 1)) &&
+        a->cls == MRT_DOUBLE && !a->cplx) {
+        mrt_int ii = (mrt_int)i, jj = (mrt_int)j;
+        if ((double)ii == i && (double)jj == j) {
+            *x = ((const double *)a->data)[(ii - 1) + (jj - 1) * m];
+            return 0;
+        }
+    }
+    return mrt_g_get2_slow(c, a, i, j, x);
+}
+
+/* a(k) = x and a(i, j) = x (*a NULL: undefined): in place when a is an
+   unshared real double array and the element exists, else the generic
+   assignment */
+int mrt_g_set1_slow(mrt_ctx *c, mrt_val **a, double k, double x);
+int mrt_g_set2_slow(mrt_ctx *c, mrt_val **a, double i, double j, double x);
+static MRT_INLINE int mrt_g_set1(mrt_ctx *c, mrt_val **a, double k, double x)
+{
+    mrt_val *v = *a;
+    if (v && v->refs == 1 && k >= 1.0 && k <= (double)v->n && v->cls == MRT_DOUBLE && !v->cplx) {
+        mrt_int i = (mrt_int)k;
+        if ((double)i == k) {
+            ((double *)v->data)[i - 1] = x;
+            return 0;
+        }
+    }
+    return mrt_g_set1_slow(c, a, k, x);
+}
+static MRT_INLINE int mrt_g_set2(mrt_ctx *c, mrt_val **a, double i, double j, double x)
+{
+    mrt_val *v = *a;
+    if (v && v->refs == 1 && i >= 1.0 && j >= 1.0 && i <= (double)v->dim[0] &&
+        j <= (double)(v->n / (v->dim[0] > 0 ? v->dim[0] : 1)) && v->cls == MRT_DOUBLE && !v->cplx) {
+        mrt_int ii = (mrt_int)i, jj = (mrt_int)j;
+        if ((double)ii == i && (double)jj == j) {
+            ((double *)v->data)[(ii - 1) + (jj - 1) * v->dim[0]] = x;
+            return 0;
+        }
+    }
+    return mrt_g_set2_slow(c, a, i, j, x);
+}
+
+/* end in a(..., end, ...) of a numeric, logical, char, cell or struct
+   array a (no object): subscript k (0-based) of n */
+double mrt_g_endd(const mrt_val *a, int k, int n);
+
+/* the double (logical) scalar a typed expression produced as a value;
+   anything else is an internal error of the converter */
+int mrt_g_unbox_d(mrt_ctx *c, const mrt_val *v, double *x);
+int mrt_g_unbox_b(mrt_ctx *c, const mrt_val *v, int *b);
+
+/* numel, length, ndims, isempty and size(a, k) of a value: numeric,
+   logical, char, cell, struct and handle values here, objects and the
+   single/integer classes (and size with a bad k) by the builtins */
+int mrt_g_query_slow(mrt_ctx *c, int q, const mrt_val *a, double k, double *x);
+#define MRT_G_PLAIN(a) ((a)->cls != MRT_OBJECT && !MRT_IS_XNUM((a)->cls))
+static MRT_INLINE int mrt_g_numel(mrt_ctx *c, const mrt_val *a, double *x)
+{
+    if (MRT_G_PLAIN(a)) {
+        *x = (double)a->n;
+        return 0;
+    }
+    return mrt_g_query_slow(c, 0, a, 0.0, x);
+}
+static MRT_INLINE int mrt_g_length(mrt_ctx *c, const mrt_val *a, double *x)
+{
+    if (MRT_G_PLAIN(a)) {
+        mrt_int m = 0;
+        int k;
+        if (a->n > 0) {
+            for (k = 0; k < a->nd; k++) {
+                if (a->dim[k] > m) {
+                    m = a->dim[k];
+                }
+            }
+        }
+        *x = (double)m;
+        return 0;
+    }
+    return mrt_g_query_slow(c, 1, a, 0.0, x);
+}
+static MRT_INLINE int mrt_g_ndims(mrt_ctx *c, const mrt_val *a, double *x)
+{
+    if (MRT_G_PLAIN(a)) {
+        *x = (double)a->nd;
+        return 0;
+    }
+    return mrt_g_query_slow(c, 2, a, 0.0, x);
+}
+static MRT_INLINE int mrt_g_isempty(mrt_ctx *c, const mrt_val *a, int *b)
+{
+    double x;
+    if (MRT_G_PLAIN(a)) {
+        *b = a->n == 0;
+        return 0;
+    }
+    if (mrt_g_query_slow(c, 3, a, 0.0, &x)) {
+        return MRT_ERR;
+    }
+    *b = x != 0.0;
+    return 0;
+}
+static MRT_INLINE int mrt_g_sizek(mrt_ctx *c, const mrt_val *a, double k, double *x)
+{
+    if (MRT_G_PLAIN(a) && k >= 1.0 && k <= 2147483647.0 && k == floor(k)) {
+        *x = k <= (double)a->nd ? (double)a->dim[(int)k - 1] : 1.0;
+        return 0;
+    }
+    return mrt_g_query_slow(c, 4, a, k, x);
+}
+
+/* NaN where a logical value is needed */
+int mrt_g_nanlog(mrt_ctx *c);
+
+/* for k = a:b / a:s:b with double scalars: the range (colon) */
+int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out);
+
+/* scalar functions as the element-wise builtins compute them (real
+   arguments; mrt_k_pow only where the result is real) */
+double mrt_k_pow(double x, double y);
+double mrt_k_mod(double x, double y);
+double mrt_k_rem(double x, double y);
+double mrt_k_atan2(double y, double x);
+double mrt_k_hypot(double x, double y);
+double mrt_k_sign(double x);
+double mrt_k_max(double a, double b);
+double mrt_k_min(double a, double b);
+
 #endif /* MRT_GEN_H */
