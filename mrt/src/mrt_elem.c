@@ -36,7 +36,7 @@ enum {
     U_REALLOG, U_POW2, U_NEXTPOW2, U_SIN, U_COS, U_TAN, U_SEC, U_CSC, U_COT, U_ASIN,
     U_ACOS, U_ATAN, U_SINH, U_COSH, U_TANH, U_ASINH, U_ACOSH, U_ATANH, U_SIND, U_COSD,
     U_TAND, U_ASIND, U_ACOSD, U_ATAND, U_DEG2RAD, U_RAD2DEG, U_REAL, U_IMAG, U_CONJ,
-    U_ANGLE, U_ROUND, U_FIX, U_FLOOR, U_CEIL, U_GAMMA, U_UMINUS, U_UPLUS
+    U_ANGLE, U_ROUND, U_FIX, U_FLOOR, U_CEIL, U_GAMMA, U_UMINUS, U_UPLUS, U_SINPI, U_COSPI
 };
 
 typedef struct {
@@ -54,8 +54,28 @@ static const uinfo UINFO[] = {
     { "tand", 0 }, { "asind", 0 }, { "acosd", 0 }, { "atand", 0 }, { "deg2rad", 0 },
     { "rad2deg", 0 }, { "real", 1 }, { "imag", 1 }, { "conj", 0 }, { "angle", 1 },
     { "round", 1 }, { "fix", 1 }, { "floor", 1 }, { "ceil", 1 }, { "gamma", 0 },
-    { "uminus", 1 }, { "uplus", 1 }
+    { "uminus", 1 }, { "uplus", 1 }, { "sinpi", 0 }, { "cospi", 0 }
 };
+
+/* sin/cos of pi*x with exact results at multiples of 1/2 */
+static double sinpix_r(double x, int cosine)
+{
+    double n, r, y;
+    int m;
+    if (!isfinite(x)) {
+        return NAN;
+    }
+    y = fmod(x, 2.0);
+    n = floor(2.0 * y + 0.5);
+    r = (y - 0.5 * n) * M_PI;
+    m = (int)fmod(fmod(n, 4.0) + 4.0 + (cosine ? 1.0 : 0.0), 4.0);
+    switch (m) {
+    case 0: return r == 0.0 ? (cosine ? 0.0 : x * 0.0) : sin(r);
+    case 1: return cos(r);
+    case 2: return r == 0.0 ? 0.0 : -sin(r);
+    default: return -cos(r);
+    }
+}
 
 /* sin/cos of x degrees with exact results at multiples of 90 */
 static double sind_r(double x)
@@ -334,6 +354,8 @@ static double ureal(int op, double x, int *cx, mrt_z *zr)
         }
         return atanh(x);
     case U_SIND: return sind_r(x);
+    case U_SINPI: return sinpix_r(x, 0);
+    case U_COSPI: return sinpix_r(x, 1);
     case U_COSD: return cosd_r(x);
     case U_TAND: return tand_r(x);
     case U_ATAND: return atan(x) * (180.0 / M_PI);
@@ -426,6 +448,8 @@ static mrt_z ucplx(int op, mrt_z z, int *isr)
     case U_ACOSH: return mrt_z_acosh(z);
     case U_ATANH: return mrt_z_atanh(z);
     case U_SIND: return mrt_z_sin(mrt_z_make(z.re * d2r, z.im * d2r));
+    case U_SINPI: return mrt_z_sin(mrt_z_make(z.re * M_PI, z.im * M_PI));
+    case U_COSPI: return mrt_z_cos(mrt_z_make(z.re * M_PI, z.im * M_PI));
     case U_COSD: return mrt_z_cos(mrt_z_make(z.re * d2r, z.im * d2r));
     case U_TAND: return mrt_z_tan(mrt_z_make(z.re * d2r, z.im * d2r));
     case U_ASIND: w = mrt_z_asin(z); return mrt_z_make(w.re * r2d, w.im * r2d);
@@ -598,6 +622,8 @@ UNARY(mrt_bi_asinh, U_ASINH)
 UNARY(mrt_bi_acosh, U_ACOSH)
 UNARY(mrt_bi_atanh, U_ATANH)
 UNARY(mrt_bi_sind, U_SIND)
+UNARY(mrt_bi_sinpi, U_SINPI)
+UNARY(mrt_bi_cospi, U_COSPI)
 UNARY(mrt_bi_cosd, U_COSD)
 UNARY(mrt_bi_tand, U_TAND)
 UNARY(mrt_bi_asind, U_ASIND)
@@ -816,6 +842,9 @@ void mrt__iter_next(mrt__iter *it)
 static double mod_r(double x, double y)
 {
     double r;
+    if (y == 0.0 && isinf(x)) {
+        return x;                /* mod(+-Inf, 0) = +-Inf */
+    }
     if (isnan(x) || isnan(y) || isinf(x)) {
         return NAN;
     }
@@ -1415,7 +1444,7 @@ static int gcdlcm(mrt_ctx *c, int lcm, int nout, mrt_val **out, int nin, mrt_val
     int nd;
     mrt_int d[MRT_MAXND], k;
     mrt__iter it;
-    MRT_ARGS(2, 2, 1);
+    MRT_ARGS(2, 2, lcm ? 1 : 3);
     a = in[0];
     b = in[1];
     for (k = 0; k < a->n + b->n; k++) {
@@ -1433,6 +1462,42 @@ static int gcdlcm(mrt_ctx *c, int lcm, int nout, mrt_val **out, int nin, mrt_val
     y = mrt_new(c, MRT_DOUBLE, 0, nd, d);
     if (!y) {
         return MRT_ERR;
+    }
+    if (nout >= 2) {
+        /* [g, u, v] = gcd(a, b): extended Euclid on |a|, |b| as in gcd.m,
+           g = u.*a + v.*b */
+        mrt_val *yu = mrt_new(c, MRT_DOUBLE, 0, nd, d), *yv = mrt_new(c, MRT_DOUBLE, 0, nd, d);
+        if (!yu || !yv) {
+            mrt_free(y);
+            mrt_free(yu);
+            mrt_free(yv);
+            return MRT_ERR;
+        }
+        mrt__iter_init(&it, nd, y->dim, a, b);
+        for (k = 0; k < y->n; k++, mrt__iter_next(&it)) {
+            double x = mrt__getd(a, it.ia), z = mrt__getd(b, it.ib);
+            double u[3] = { 1.0, 0.0, fabs(x) }, v[3] = { 0.0, 1.0, fabs(z) };
+            while (v[2] != 0.0) {
+                double q = floor(u[2] / v[2]), t[3];
+                int j;
+                for (j = 0; j < 3; j++) {
+                    t[j] = u[j] - v[j] * q;
+                    u[j] = v[j];
+                    v[j] = t[j];
+                }
+            }
+            mrt_re(yu)[k] = u[0] * (x > 0 ? 1.0 : (x < 0 ? -1.0 : 0.0));
+            mrt_re(yv)[k] = u[1] * (z > 0 ? 1.0 : (z < 0 ? -1.0 : 0.0));
+            mrt_re(y)[k] = u[2];
+        }
+        out[0] = y;
+        out[1] = yu;
+        if (nout >= 3) {
+            out[2] = yv;
+        } else {
+            mrt_free(yv);
+        }
+        return 0;
     }
     mrt__iter_init(&it, nd, y->dim, a, b);
     for (k = 0; k < y->n; k++, mrt__iter_next(&it)) {

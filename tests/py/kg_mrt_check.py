@@ -61,10 +61,12 @@ def to_pack(v, w):
 
 
 def load_ref(path, work):
+    """path: .mat or .zip; 'file@key1,key2' takes only those keys"""
     if path.endswith('.zip'):
         with zipfile.ZipFile(path) as z:
-            z.extract('kg_temel_ref.mat', work)
-        path = os.path.join(work, 'kg_temel_ref.mat')
+            mat = [n for n in z.namelist() if n.endswith('_ref.mat')][0]
+            z.extract(mat, work)
+        path = os.path.join(work, mat)
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', np.exceptions.ComplexWarning)
         v = sio.loadmat(path, mat_dtype=True, struct_as_record=False, chars_as_strings=False)
@@ -100,7 +102,9 @@ def build(name, work, octave, bdir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--work', default=os.path.join(ROOT, 'build', 'kg_mrt'))
-    ap.add_argument('--ref', default=os.path.join(TEMEL, 'kg_temel_paket.zip'))
+    ap.add_argument('--ref', nargs='+', default=None,
+                    help='reference .mat/.zip files; file@k1,k2 takes only those keys (later files win)')
+    ap.add_argument('--set', default='kg', choices=['kg', 'km'], help='kg: temel, km: matematik')
     ap.add_argument('--build', default=os.path.join(ROOT, 'build'),
                     help='build directory holding libmrt.so (build-asan: ASan, run with LD_PRELOAD of libasan)')
     ap.add_argument('--octave', default='octave-cli')
@@ -108,14 +112,28 @@ def main():
     ap.add_argument('--show', type=int, default=60)
     ap.add_argument('--ulp', type=int, default=2)
     a = ap.parse_args()
+    global TEMEL
+    if a.set == 'km':
+        TEMEL = os.path.join(ROOT, 'matlab', 'code_generation', 'matematik')
+        a.ref = a.ref or [os.path.join(TEMEL, 'out', 'km_matematik_paket.zip')]
+        if a.work == os.path.join(ROOT, 'build', 'kg_mrt'):
+            a.work = os.path.join(ROOT, 'build', 'km_mrt')
+    a.ref = a.ref or [os.path.join(TEMEL, 'kg_temel_paket.zip')]
     os.makedirs(a.work, exist_ok=True)
-    refv, refw = load_ref(a.ref, a.work)
+    refv, refw = {}, {}
+    for spec in a.ref:
+        path, _, keys = spec.partition('@')
+        v, w = load_ref(path, a.work)
+        keys = keys.split(',') if keys else [k for k in v if not k.startswith('__')]
+        for k in keys:
+            refv[k], refw[k] = v[k], w[k]
     lib = rtc.load_lib(os.path.join(a.build, 'libmrt.so'))
     rt = rtc.Runtime(lib)
     total = {'ok': 0, 'FAIL': 0}
     fails = []
-    for name in NAMES:
-        if a.only and name not in a.only:
+    names = NAMES if a.set == 'kg' else ['km_' + k for k in refv if k != 'surum']
+    for name in names:
+        if a.only and name not in a.only and name[3:] not in a.only:
             continue
         key = name[3:]
         try:
@@ -129,6 +147,8 @@ def main():
         cnt = {'ok': 0, 'FAIL': 0}
         recs_v, recs_w = refv[key].ravel(order='F'), refw[key].ravel(order='F')
         for k, (rv, rw) in enumerate(zip(recs_v, recs_w)):
+            if np.asarray(getattr(rw, 'hata', '')).size:
+                continue        # MATLAB errored on this case: no reference
             args = [to_pack(x, y) for x, y in zip(rv.girdi.ravel(order='F'), rw.girdi.ravel(order='F'))]
             want = to_pack(rv.cikti[0, 0], rw.cikti[0, 0])
             rt.clear()
