@@ -1,8 +1,8 @@
-ip_cg_listesi v3  MATLAB 9.7.0.1737446 (R2019b) Update 9  2026-12-16 16:19:40
-language-fundamentals: 67 functions, 57 with C/C++ Code Generation
-mathematics: 210 functions, 91 with C/C++ Code Generation
-  language-fundamentals with code generation by source: category pages only 57, breadcrumb only 0, both 0
-  mathematics with code generation by source: category pages only 91, breadcrumb only 0, both 0
+ip_cg_listesi v4  MATLAB 9.7.0.1737446 (R2019b) Update 9  2026-12-16 16:48:28
+language-fundamentals: 477 functions, 244 with C/C++ Code Generation
+mathematics: 498 functions, 214 with C/C++ Code Generation
+  language-fundamentals with code generation found by: category pages 242, breadcrumb 244, helpfuncbycat 235
+  mathematics with code generation found by: category pages 213, breadcrumb 214, helpfuncbycat 214
 -- diagnostics
 helptoc.xml: 0 category entries
 other top-level categories excluded (12): data-import-and-analysis desktop-tools-and-development-environment examples external-language-interfaces getting-started-with-matlab graphics gui-development index programming-and-data-types referencelist release-notes software-development
@@ -10,539 +10,1085 @@ page language-fundamentals                         depth 0  ref links 0
 page mathematics                                   depth 0  ref links 0
 page entering-commands                             depth 1  ref links 9
 page matrices-and-arrays                           depth 1  ref links 48
+page data-types                                    depth 1  ref links 0
+page operators-and-elementary-operations           depth 1  ref links 0
 page control-flow                                  depth 1  ref links 11
+page elementary-math                               depth 1  ref links 0
 page linear-algebra                                depth 1  ref links 68
 page random-number-generation                      depth 1  ref links 6
 page interpolation                                 depth 1  ref links 18
 page optimization                                  depth 1  ref links 6
+page numerical-integration-and-differential-equations depth 1  ref links 0
 page fourier-analysis-and-filtering                depth 1  ref links 19
 page sparse-matrices                               depth 1  ref links 53
 page graph-and-network-algorithms                  depth 1  ref links 53
-ref pages scanned: 3747; with a breadcrumb into the categories: 0; added from breadcrumbs only: 0; with code generation outside the categories: 419
--- functions (cg, category path, name, source 1/2/3)
-1	language-fundamentals>control-flow	break	1
-1	language-fundamentals>control-flow	continue	1
-1	language-fundamentals>control-flow	for	1
-1	language-fundamentals>control-flow	if	1
-1	language-fundamentals>control-flow	parfor	1
-1	language-fundamentals>control-flow	pause	1
-1	language-fundamentals>control-flow	return	1
-1	language-fundamentals>control-flow	switch	1
-0	language-fundamentals>control-flow	try	1
-1	language-fundamentals>control-flow	while	1
-0	language-fundamentals>entering-commands	ans	1
-0	language-fundamentals>entering-commands	clc	1
-0	language-fundamentals>entering-commands	commandhistory	1
-0	language-fundamentals>entering-commands	commandwindow	1
-0	language-fundamentals>entering-commands	diary	1
-0	language-fundamentals>entering-commands	format	1
-0	language-fundamentals>entering-commands	home	1
-0	language-fundamentals>entering-commands	iskeyword	1
-0	language-fundamentals>entering-commands	more	1
-1	language-fundamentals>matrices-and-arrays	blkdiag	1
-1	language-fundamentals>matrices-and-arrays	cat	1
-1	language-fundamentals>matrices-and-arrays	circshift	1
-1	language-fundamentals>matrices-and-arrays	colon	1
-1	language-fundamentals>matrices-and-arrays	ctranspose	1
-1	language-fundamentals>matrices-and-arrays	diag	1
-1	language-fundamentals>matrices-and-arrays	double.sortrows	1
-1	language-fundamentals>matrices-and-arrays	end	1
-1	language-fundamentals>matrices-and-arrays	eye	1
-1	language-fundamentals>matrices-and-arrays	false	1
-1	language-fundamentals>matrices-and-arrays	flip	1
-1	language-fundamentals>matrices-and-arrays	fliplr	1
-1	language-fundamentals>matrices-and-arrays	flipud	1
-1	language-fundamentals>matrices-and-arrays	freqspace	1
-1	language-fundamentals>matrices-and-arrays	horzcat	1
-1	language-fundamentals>matrices-and-arrays	ind2sub	1
-1	language-fundamentals>matrices-and-arrays	ipermute	1
-1	language-fundamentals>matrices-and-arrays	iscolumn	1
-1	language-fundamentals>matrices-and-arrays	isempty	1
-1	language-fundamentals>matrices-and-arrays	ismatrix	1
-1	language-fundamentals>matrices-and-arrays	isrow	1
-1	language-fundamentals>matrices-and-arrays	isscalar	1
-1	language-fundamentals>matrices-and-arrays	issorted	1
-1	language-fundamentals>matrices-and-arrays	issortedrows	1
-1	language-fundamentals>matrices-and-arrays	isvector	1
-1	language-fundamentals>matrices-and-arrays	length	1
-1	language-fundamentals>matrices-and-arrays	linspace	1
-1	language-fundamentals>matrices-and-arrays	logspace	1
-1	language-fundamentals>matrices-and-arrays	meshgrid	1
-1	language-fundamentals>matrices-and-arrays	ndgrid	1
-1	language-fundamentals>matrices-and-arrays	ndims	1
-1	language-fundamentals>matrices-and-arrays	numel	1
-1	language-fundamentals>matrices-and-arrays	ones	1
-1	language-fundamentals>matrices-and-arrays	permute	1
-1	language-fundamentals>matrices-and-arrays	rand	1
-1	language-fundamentals>matrices-and-arrays	repelem	1
-1	language-fundamentals>matrices-and-arrays	repmat	1
-1	language-fundamentals>matrices-and-arrays	reshape	1
-1	language-fundamentals>matrices-and-arrays	rot90	1
-1	language-fundamentals>matrices-and-arrays	shiftdim	1
-1	language-fundamentals>matrices-and-arrays	size	1
-1	language-fundamentals>matrices-and-arrays	sort	1
-1	language-fundamentals>matrices-and-arrays	squeeze	1
-1	language-fundamentals>matrices-and-arrays	sub2ind	1
-1	language-fundamentals>matrices-and-arrays	transpose	1
-1	language-fundamentals>matrices-and-arrays	true	1
-1	language-fundamentals>matrices-and-arrays	vertcat	1
-1	language-fundamentals>matrices-and-arrays	zeros	1
-1	mathematics>fourier-analysis-and-filtering	conv	1
-1	mathematics>fourier-analysis-and-filtering	conv2	1
-1	mathematics>fourier-analysis-and-filtering	convn	1
-1	mathematics>fourier-analysis-and-filtering	deconv	1
-1	mathematics>fourier-analysis-and-filtering	fft	1
-1	mathematics>fourier-analysis-and-filtering	fft2	1
-1	mathematics>fourier-analysis-and-filtering	fftn	1
-1	mathematics>fourier-analysis-and-filtering	fftshift	1
-1	mathematics>fourier-analysis-and-filtering	fftw	1
-1	mathematics>fourier-analysis-and-filtering	filter	1
-1	mathematics>fourier-analysis-and-filtering	filter2	1
-1	mathematics>fourier-analysis-and-filtering	ifft	1
-1	mathematics>fourier-analysis-and-filtering	ifft2	1
-1	mathematics>fourier-analysis-and-filtering	ifftn	1
-1	mathematics>fourier-analysis-and-filtering	ifftshift	1
-1	mathematics>fourier-analysis-and-filtering	nextpow2	1
-0	mathematics>fourier-analysis-and-filtering	ss2tf	1
-0	mathematics>graph-and-network-algorithms	digraph	1
-0	mathematics>graph-and-network-algorithms	digraph.condensation	1
-0	mathematics>graph-and-network-algorithms	digraph.flipedge	1
-0	mathematics>graph-and-network-algorithms	digraph.indegree	1
-0	mathematics>graph-and-network-algorithms	digraph.inedges	1
-0	mathematics>graph-and-network-algorithms	digraph.isdag	1
-0	mathematics>graph-and-network-algorithms	digraph.outdegree	1
-0	mathematics>graph-and-network-algorithms	digraph.predecessors	1
-0	mathematics>graph-and-network-algorithms	digraph.successors	1
-0	mathematics>graph-and-network-algorithms	digraph.toposort	1
-0	mathematics>graph-and-network-algorithms	digraph.transclosure	1
-0	mathematics>graph-and-network-algorithms	digraph.transreduction	1
-0	mathematics>graph-and-network-algorithms	graph	1
-0	mathematics>graph-and-network-algorithms	graph.addedge	1
-0	mathematics>graph-and-network-algorithms	graph.addnode	1
-0	mathematics>graph-and-network-algorithms	graph.adjacency	1
-0	mathematics>graph-and-network-algorithms	graph.bctree	1
-0	mathematics>graph-and-network-algorithms	graph.bfsearch	1
-0	mathematics>graph-and-network-algorithms	graph.biconncomp	1
-0	mathematics>graph-and-network-algorithms	graph.centrality	1
-0	mathematics>graph-and-network-algorithms	graph.conncomp	1
-0	mathematics>graph-and-network-algorithms	graph.degree	1
-0	mathematics>graph-and-network-algorithms	graph.dfsearch	1
-0	mathematics>graph-and-network-algorithms	graph.distances	1
-0	mathematics>graph-and-network-algorithms	graph.edgecount	1
-0	mathematics>graph-and-network-algorithms	graph.findedge	1
-0	mathematics>graph-and-network-algorithms	graph.findnode	1
-0	mathematics>graph-and-network-algorithms	graph.incidence	1
-0	mathematics>graph-and-network-algorithms	graph.isisomorphic	1
-0	mathematics>graph-and-network-algorithms	graph.ismultigraph	1
-0	mathematics>graph-and-network-algorithms	graph.isomorphism	1
-0	mathematics>graph-and-network-algorithms	graph.laplacian	1
-0	mathematics>graph-and-network-algorithms	graph.maxflow	1
-0	mathematics>graph-and-network-algorithms	graph.minspantree	1
-0	mathematics>graph-and-network-algorithms	graph.nearest	1
-0	mathematics>graph-and-network-algorithms	graph.neighbors	1
-0	mathematics>graph-and-network-algorithms	graph.numedges	1
-0	mathematics>graph-and-network-algorithms	graph.numnodes	1
-0	mathematics>graph-and-network-algorithms	graph.outedges	1
-0	mathematics>graph-and-network-algorithms	graph.plot	1
-0	mathematics>graph-and-network-algorithms	graph.reordernodes	1
-0	mathematics>graph-and-network-algorithms	graph.rmedge	1
-0	mathematics>graph-and-network-algorithms	graph.rmnode	1
-0	mathematics>graph-and-network-algorithms	graph.shortestpath	1
-0	mathematics>graph-and-network-algorithms	graph.shortestpathtree	1
-0	mathematics>graph-and-network-algorithms	graph.simplify	1
-0	mathematics>graph-and-network-algorithms	graph.subgraph	1
-0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot	1
-0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot-properties	1
-0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot.highlight	1
-0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot.labeledge	1
-0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot.labelnode	1
-0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot.layout	1
-0	mathematics>interpolation	griddata	1
-0	mathematics>interpolation	griddatan	1
-0	mathematics>interpolation	griddedinterpolant	1
-1	mathematics>interpolation	interp1	1
-1	mathematics>interpolation	interp2	1
-1	mathematics>interpolation	interp3	1
-0	mathematics>interpolation	interpft	1
-1	mathematics>interpolation	interpn	1
-0	mathematics>interpolation	makima	1
-1	mathematics>interpolation	mkpp	1
-0	mathematics>interpolation	padecoef	1
-1	mathematics>interpolation	pchip	1
-1	mathematics>interpolation	ppval	1
-0	mathematics>interpolation	scatteredinterpolant	1
-1	mathematics>interpolation	spline	1
-1	mathematics>interpolation	unmkpp	1
-0	mathematics>linear-algebra	balance	1
-1	mathematics>linear-algebra	bandwidth	1
-0	mathematics>linear-algebra	cdf2rdf	1
-1	mathematics>linear-algebra	chol	1
-1	mathematics>linear-algebra	cholupdate	1
-1	mathematics>linear-algebra	cond	1
-0	mathematics>linear-algebra	condeig	1
-0	mathematics>linear-algebra	condest	1
-1	mathematics>linear-algebra	cross	1
-0	mathematics>linear-algebra	decomposition	1
-1	mathematics>linear-algebra	det	1
-1	mathematics>linear-algebra	dot	1
-1	mathematics>linear-algebra	double.svd	1
-1	mathematics>linear-algebra	double.trace	1
-1	mathematics>linear-algebra	eig	1
-0	mathematics>linear-algebra	eigs	1
-1	mathematics>linear-algebra	expm	1
-0	mathematics>linear-algebra	funm	1
-0	mathematics>linear-algebra	gsvd	1
-0	mathematics>linear-algebra	hess	1
-1	mathematics>linear-algebra	inv	1
-1	mathematics>linear-algebra	isbanded	1
-1	mathematics>linear-algebra	isdiag	1
-1	mathematics>linear-algebra	ishermitian	1
-1	mathematics>linear-algebra	issymmetric	1
-1	mathematics>linear-algebra	istril	1
-1	mathematics>linear-algebra	istriu	1
-1	mathematics>linear-algebra	kron	1
-0	mathematics>linear-algebra	ldl	1
-1	mathematics>linear-algebra	linsolve	1
-0	mathematics>linear-algebra	logm	1
-1	mathematics>linear-algebra	lscov	1
-0	mathematics>linear-algebra	lsqminnorm	1
-1	mathematics>linear-algebra	lsqnonneg	1
-1	mathematics>linear-algebra	lu	1
-1	mathematics>linear-algebra	mldivide	1
-1	mathematics>linear-algebra	mpower	1
-1	mathematics>linear-algebra	mrdivide	1
-1	mathematics>linear-algebra	mtimes	1
-1	mathematics>linear-algebra	norm	1
-1	mathematics>linear-algebra	normest	1
-1	mathematics>linear-algebra	null	1
-0	mathematics>linear-algebra	ordeig	1
-0	mathematics>linear-algebra	ordqz	1
-0	mathematics>linear-algebra	ordschur	1
-1	mathematics>linear-algebra	orth	1
-1	mathematics>linear-algebra	pinv	1
-1	mathematics>linear-algebra	planerot	1
-1	mathematics>linear-algebra	polyeig	1
-1	mathematics>linear-algebra	qr	1
-0	mathematics>linear-algebra	qrdelete	1
-0	mathematics>linear-algebra	qrinsert	1
-1	mathematics>linear-algebra	qrupdate	1
-0	mathematics>linear-algebra	qz	1
-1	mathematics>linear-algebra	rank	1
-1	mathematics>linear-algebra	rcond	1
-0	mathematics>linear-algebra	rref	1
-1	mathematics>linear-algebra	rsf2csf	1
-1	mathematics>linear-algebra	schur	1
-1	mathematics>linear-algebra	sqrtm	1
-1	mathematics>linear-algebra	subspace	1
-0	mathematics>linear-algebra	svds	1
-0	mathematics>linear-algebra	sylvester	1
-1	mathematics>linear-algebra	tril	1
-1	mathematics>linear-algebra	triu	1
-1	mathematics>linear-algebra	vecnorm	1
-1	mathematics>optimization	fminbnd	1
-1	mathematics>optimization	fminsearch	1
-1	mathematics>optimization	fzero	1
-1	mathematics>optimization	optimget	1
-1	mathematics>optimization	optimset	1
-1	mathematics>random-number-generation	randi	1
-1	mathematics>random-number-generation	randn	1
-1	mathematics>random-number-generation	randperm	1
-0	mathematics>random-number-generation	randstream.randstream	1
-1	mathematics>random-number-generation	rng	1
-0	mathematics>sparse-matrices	amd	1
-0	mathematics>sparse-matrices	bicg	1
-0	mathematics>sparse-matrices	bicgstab	1
-0	mathematics>sparse-matrices	bicgstabl	1
-0	mathematics>sparse-matrices	cgs	1
-0	mathematics>sparse-matrices	colamd	1
-0	mathematics>sparse-matrices	colperm	1
-0	mathematics>sparse-matrices	dissect	1
-0	mathematics>sparse-matrices	dmperm	1
-0	mathematics>sparse-matrices	equilibrate	1
-0	mathematics>sparse-matrices	etree	1
-0	mathematics>sparse-matrices	etreeplot	1
-1	mathematics>sparse-matrices	find	1
-1	mathematics>sparse-matrices	full	1
-0	mathematics>sparse-matrices	gmres	1
-0	mathematics>sparse-matrices	gplot	1
-0	mathematics>sparse-matrices	ichol	1
-0	mathematics>sparse-matrices	ilu	1
-1	mathematics>sparse-matrices	issparse	1
-0	mathematics>sparse-matrices	lsqr	1
-0	mathematics>sparse-matrices	minres	1
-1	mathematics>sparse-matrices	nnz	1
-1	mathematics>sparse-matrices	nonzeros	1
-1	mathematics>sparse-matrices	nzmax	1
-0	mathematics>sparse-matrices	pcg	1
-0	mathematics>sparse-matrices	qmr	1
-1	mathematics>sparse-matrices	spalloc	1
-1	mathematics>sparse-matrices	sparse	1
-0	mathematics>sparse-matrices	spaugment	1
-0	mathematics>sparse-matrices	spconvert	1
-1	mathematics>sparse-matrices	spdiags	1
-1	mathematics>sparse-matrices	speye	1
-1	mathematics>sparse-matrices	spfun	1
-1	mathematics>sparse-matrices	spones	1
-0	mathematics>sparse-matrices	spparms	1
-0	mathematics>sparse-matrices	sprand	1
-0	mathematics>sparse-matrices	sprandn	1
-0	mathematics>sparse-matrices	sprandsym	1
-0	mathematics>sparse-matrices	sprank	1
-0	mathematics>sparse-matrices	spy	1
-0	mathematics>sparse-matrices	symamd	1
-0	mathematics>sparse-matrices	symbfact	1
-0	mathematics>sparse-matrices	symmlq	1
-0	mathematics>sparse-matrices	symrcm	1
-0	mathematics>sparse-matrices	tfqmr	1
-0	mathematics>sparse-matrices	treelayout	1
-0	mathematics>sparse-matrices	treeplot	1
-0	mathematics>sparse-matrices	unmesh	1
+page computational-geometry                        depth 1  ref links 0
+page numeric-types                                 depth 2  ref links 27
+page characters-and-strings                        depth 2  ref links 63
+page date-and-time-operations                      depth 2  ref links 57
+page categorical-arrays                            depth 2  ref links 16
+page tables                                        depth 2  ref links 59
+page timetables                                    depth 2  ref links 30
+page structures                                    depth 2  ref links 14
+page cell-arrays                                   depth 2  ref links 16
+page function-handles                              depth 2  ref links 5
+page map-containers                                depth 2  ref links 5
+page time-series                                   depth 2  ref links 0
+page data-type-identification                      depth 2  ref links 25
+page data-type-conversion                          depth 2  ref links 28
+page arithmetic-operators                          depth 2  ref links 26
+page relational-operators                          depth 2  ref links 8
+page logical-operations                            depth 2  ref links 12
+page set-operations                                depth 2  ref links 11
+page bit-wise-operations                           depth 2  ref links 8
+page arithmetic                                    depth 2  ref links 26
+page trigonometry                                  depth 2  ref links 47
+page exponents-and-logarithms                      depth 2  ref links 13
+page complex-numbers                               depth 2  ref links 12
+page discrete-math                                 depth 2  ref links 11
+page polynomials                                   depth 2  ref links 11
+page special-functions-1                           depth 2  ref links 24
+page constants-and-test-matrices                   depth 2  ref links 22
+page ordinary-differential-equations               depth 2  ref links 13
+page boundary-value-problems                       depth 2  ref links 7
+page delay-differential-equations                  depth 2  ref links 6
+page partial-differential-equations                depth 2  ref links 4
+page numerical-integration-and-differentiation     depth 2  ref links 12
+page triangulation-representation                  depth 2  ref links 24
+page delaunay-triangulation                        depth 2  ref links 28
+page spatial-search                                depth 2  ref links 6
+page 2-d-and-3-d-bounding-regions                  depth 2  ref links 16
+page voronoi-diagram                               depth 2  ref links 3
+page elementary-polygons                           depth 2  ref links 39
+page time-series-objects                           depth 3  ref links 38
+page time-series-collections                       depth 3  ref links 18
+page time-series-events                            depth 3  ref links 6
+helpfuncbycat.xml: 6960 entries, 962 functions under the categories
+ref pages scanned: 3747; with a breadcrumb into the categories: 975; with code generation outside the categories: 109
+-- functions (cg, category path, name, found by: 1 category pages + 2 breadcrumb + 4 helpfuncbycat)
+1	language-fundamentals>control-flow	break	3
+1	language-fundamentals>control-flow	continue	3
+1	language-fundamentals>control-flow	for	3
+1	language-fundamentals>control-flow	if	3
+1	language-fundamentals>control-flow	parfor	3
+1	language-fundamentals>control-flow	pause	3
+1	language-fundamentals>control-flow	return	3
+1	language-fundamentals>control-flow	switch	3
+0	language-fundamentals>control-flow	try	3
+1	language-fundamentals>control-flow	while	3
+1	language-fundamentals>data-types>categorical-arrays	categorical	7
+0	language-fundamentals>data-types>categorical-arrays	categorical.addcats	7
+1	language-fundamentals>data-types>categorical-arrays	categorical.categories	7
+0	language-fundamentals>data-types>categorical-arrays	categorical.countcats	7
+1	language-fundamentals>data-types>categorical-arrays	categorical.iscategory	7
+1	language-fundamentals>data-types>categorical-arrays	categorical.isordinal	7
+1	language-fundamentals>data-types>categorical-arrays	categorical.isprotected	7
+1	language-fundamentals>data-types>categorical-arrays	categorical.isundefined	7
+0	language-fundamentals>data-types>categorical-arrays	categorical.mergecats	7
+0	language-fundamentals>data-types>categorical-arrays	categorical.removecats	7
+0	language-fundamentals>data-types>categorical-arrays	categorical.renamecats	7
+0	language-fundamentals>data-types>categorical-arrays	categorical.reordercats	7
+0	language-fundamentals>data-types>categorical-arrays	categorical.setcats	7
+1	language-fundamentals>data-types>categorical-arrays	double.discretize	7
+0	language-fundamentals>data-types>categorical-arrays	iscategorical	7
+0	language-fundamentals>data-types>categorical-arrays	table.summary	7
+1	language-fundamentals>data-types>cell-arrays	cell	7
+0	language-fundamentals>data-types>cell-arrays	cell2mat	7
+0	language-fundamentals>data-types>cell-arrays	celldisp	7
+0	language-fundamentals>data-types>cell-arrays	cellfun	7
+0	language-fundamentals>data-types>cell-arrays	cellplot	7
+1	language-fundamentals>data-types>cell-arrays	deal	6
+1	language-fundamentals>data-types>cell-arrays	iscell	7
+0	language-fundamentals>data-types>cell-arrays	mat2cell	7
+0	language-fundamentals>data-types>cell-arrays	num2cell	7
+0	language-fundamentals>data-types>characters-and-strings	append	7
+1	language-fundamentals>data-types>characters-and-strings	blanks	7
+1	language-fundamentals>data-types>characters-and-strings	cellstr	7
+1	language-fundamentals>data-types>characters-and-strings	char	7
+0	language-fundamentals>data-types>characters-and-strings	compose	7
+1	language-fundamentals>data-types>characters-and-strings	contains	7
+1	language-fundamentals>data-types>characters-and-strings	convertcharstostrings	7
+0	language-fundamentals>data-types>characters-and-strings	convertcontainedstringstochars	7
+1	language-fundamentals>data-types>characters-and-strings	convertstringstochars	7
+1	language-fundamentals>data-types>characters-and-strings	count	7
+1	language-fundamentals>data-types>characters-and-strings	deblank	7
+1	language-fundamentals>data-types>characters-and-strings	endswith	7
+1	language-fundamentals>data-types>characters-and-strings	erase	7
+1	language-fundamentals>data-types>characters-and-strings	erasebetween	7
+1	language-fundamentals>data-types>characters-and-strings	extractafter	7
+1	language-fundamentals>data-types>characters-and-strings	extractbefore	7
+0	language-fundamentals>data-types>characters-and-strings	extractbetween	7
+0	language-fundamentals>data-types>characters-and-strings	findstr	6
+1	language-fundamentals>data-types>characters-and-strings	insertafter	7
+1	language-fundamentals>data-types>characters-and-strings	insertbefore	7
+1	language-fundamentals>data-types>characters-and-strings	iscellstr	7
+1	language-fundamentals>data-types>characters-and-strings	ischar	7
+1	language-fundamentals>data-types>characters-and-strings	isletter	7
+1	language-fundamentals>data-types>characters-and-strings	isspace	7
+1	language-fundamentals>data-types>characters-and-strings	isstring	7
+0	language-fundamentals>data-types>characters-and-strings	isstringscalar	7
+1	language-fundamentals>data-types>characters-and-strings	isstrprop	7
+0	language-fundamentals>data-types>characters-and-strings	join	7
+1	language-fundamentals>data-types>characters-and-strings	lower	7
+0	language-fundamentals>data-types>characters-and-strings	matches	7
+1	language-fundamentals>data-types>characters-and-strings	newline	7
+1	language-fundamentals>data-types>characters-and-strings	num2str	7
+0	language-fundamentals>data-types>characters-and-strings	pad	7
+0	language-fundamentals>data-types>characters-and-strings	regexp	7
+0	language-fundamentals>data-types>characters-and-strings	regexpi	7
+0	language-fundamentals>data-types>characters-and-strings	regexprep	7
+0	language-fundamentals>data-types>characters-and-strings	regexptranslate	7
+1	language-fundamentals>data-types>characters-and-strings	replace	7
+1	language-fundamentals>data-types>characters-and-strings	replacebetween	7
+1	language-fundamentals>data-types>characters-and-strings	reverse	7
+0	language-fundamentals>data-types>characters-and-strings	setstr	6
+0	language-fundamentals>data-types>characters-and-strings	split	7
+0	language-fundamentals>data-types>characters-and-strings	splitlines	7
+1	language-fundamentals>data-types>characters-and-strings	sprintf	7
+0	language-fundamentals>data-types>characters-and-strings	sscanf	7
+1	language-fundamentals>data-types>characters-and-strings	startswith	7
+1	language-fundamentals>data-types>characters-and-strings	str2double	7
+0	language-fundamentals>data-types>characters-and-strings	strcat	7
+1	language-fundamentals>data-types>characters-and-strings	strcmp	7
+1	language-fundamentals>data-types>characters-and-strings	strcmpi	7
+1	language-fundamentals>data-types>characters-and-strings	strfind	7
+1	language-fundamentals>data-types>characters-and-strings	string	7
+0	language-fundamentals>data-types>characters-and-strings	strings	7
+1	language-fundamentals>data-types>characters-and-strings	strip	7
+1	language-fundamentals>data-types>characters-and-strings	strjoin	7
+1	language-fundamentals>data-types>characters-and-strings	strjust	7
+1	language-fundamentals>data-types>characters-and-strings	strlength	7
+0	language-fundamentals>data-types>characters-and-strings	strmatch	6
+1	language-fundamentals>data-types>characters-and-strings	strncmp	7
+1	language-fundamentals>data-types>characters-and-strings	strncmpi	7
+0	language-fundamentals>data-types>characters-and-strings	strread	6
+1	language-fundamentals>data-types>characters-and-strings	strrep	7
+0	language-fundamentals>data-types>characters-and-strings	strsplit	7
+1	language-fundamentals>data-types>characters-and-strings	strtok	7
+1	language-fundamentals>data-types>characters-and-strings	strtrim	7
+0	language-fundamentals>data-types>characters-and-strings	strvcat	6
+0	language-fundamentals>data-types>characters-and-strings	symvar	6
+1	language-fundamentals>data-types>characters-and-strings>tall-arrays	upper	7
+0	language-fundamentals>data-types>data-type-conversion	base2dec	7
+1	language-fundamentals>data-types>data-type-conversion	bin2dec	7
+1	language-fundamentals>data-types>data-type-conversion	dec2base	7
+1	language-fundamentals>data-types>data-type-conversion	dec2bin	7
+1	language-fundamentals>data-types>data-type-conversion	dec2hex	7
+1	language-fundamentals>data-types>data-type-conversion	hex2dec	7
+1	language-fundamentals>data-types>data-type-conversion	hex2num	7
+1	language-fundamentals>data-types>data-type-conversion	int2str	7
+0	language-fundamentals>data-types>data-type-conversion	mat2str	7
+0	language-fundamentals>data-types>data-type-conversion	native2unicode	7
+1	language-fundamentals>data-types>data-type-conversion	num2hex	7
+0	language-fundamentals>data-types>data-type-conversion	str2mat	6
+0	language-fundamentals>data-types>data-type-conversion	str2num	7
+0	language-fundamentals>data-types>data-type-conversion	unicode2native	7
+1	language-fundamentals>data-types>data-type-identification	class	7
+0	language-fundamentals>data-types>data-type-identification	is	7
+1	language-fundamentals>data-types>data-type-identification	isa	7
+1	language-fundamentals>data-types>data-type-identification	isenum	7
+0	language-fundamentals>data-types>data-type-identification	isgraphics	7
+0	language-fundamentals>data-types>data-type-identification	isjava	7
+1	language-fundamentals>data-types>data-type-identification	islogical	7
+1	language-fundamentals>data-types>data-type-identification	isobject	7
+0	language-fundamentals>data-types>data-type-identification	isstr	6
+1	language-fundamentals>data-types>data-type-identification	validateattributes	7
+0	language-fundamentals>data-types>data-type-identification	whos	7
+0	language-fundamentals>data-types>date-and-time-operations	addtodate	7
+0	language-fundamentals>data-types>date-and-time-operations	calendar	7
+0	language-fundamentals>data-types>date-and-time-operations	calendarduration	7
+0	language-fundamentals>data-types>date-and-time-operations	calendarduration.caldays	7
+0	language-fundamentals>data-types>date-and-time-operations	calendarduration.calmonths	7
+0	language-fundamentals>data-types>date-and-time-operations	calendarduration.calquarters	7
+0	language-fundamentals>data-types>date-and-time-operations	calendarduration.calweeks	7
+0	language-fundamentals>data-types>date-and-time-operations	calendarduration.calyears	7
+0	language-fundamentals>data-types>date-and-time-operations	calendarduration.split	7
+0	language-fundamentals>data-types>date-and-time-operations	calendarduration.time	7
+0	language-fundamentals>data-types>date-and-time-operations	clock	7
+0	language-fundamentals>data-types>date-and-time-operations	date	7
+0	language-fundamentals>data-types>date-and-time-operations	datenum	7
+0	language-fundamentals>data-types>date-and-time-operations	datestr	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.between	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.caldiff	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.dateshift	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.day	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.exceltime	7
+1	language-fundamentals>data-types>date-and-time-operations	datetime.hms	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.hour	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.isbetween	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.isdst	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.isnat	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.isweekend	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.juliandate	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.minute	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.month	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.posixtime	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.quarter	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.second	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.timeofday	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.tzoffset	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.week	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.year	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.ymd	7
+0	language-fundamentals>data-types>date-and-time-operations	datetime.yyyymmdd	7
+1	language-fundamentals>data-types>date-and-time-operations	datevec	7
+1	language-fundamentals>data-types>date-and-time-operations	duration	7
+1	language-fundamentals>data-types>date-and-time-operations	duration.days	7
+1	language-fundamentals>data-types>date-and-time-operations	duration.hours	7
+1	language-fundamentals>data-types>date-and-time-operations	duration.milliseconds	7
+1	language-fundamentals>data-types>date-and-time-operations	duration.minutes	7
+1	language-fundamentals>data-types>date-and-time-operations	duration.seconds	7
+1	language-fundamentals>data-types>date-and-time-operations	duration.years	7
+0	language-fundamentals>data-types>date-and-time-operations	eomday	7
+0	language-fundamentals>data-types>date-and-time-operations	etime	7
+1	language-fundamentals>data-types>date-and-time-operations	iscalendarduration	7
+1	language-fundamentals>data-types>date-and-time-operations	isdatetime	7
+1	language-fundamentals>data-types>date-and-time-operations	isduration	7
+0	language-fundamentals>data-types>date-and-time-operations	nat	7
+0	language-fundamentals>data-types>date-and-time-operations	now	7
+0	language-fundamentals>data-types>date-and-time-operations	timezones	7
+0	language-fundamentals>data-types>date-and-time-operations	weekday	7
+1	language-fundamentals>data-types>function-handles	feval	7
+1	language-fundamentals>data-types>function-handles	func2str	7
+0	language-fundamentals>data-types>function-handles	functions	7
+0	language-fundamentals>data-types>function-handles	localfunctions	7
+1	language-fundamentals>data-types>function-handles	str2func	7
+0	language-fundamentals>data-types>map-containers	containers.map	7
+0	language-fundamentals>data-types>map-containers	containers.map.iskey	7
+0	language-fundamentals>data-types>map-containers	containers.map.keys	7
+0	language-fundamentals>data-types>map-containers	containers.map.length	6
+0	language-fundamentals>data-types>map-containers	containers.map.remove	7
+0	language-fundamentals>data-types>map-containers	containers.map.size	6
+0	language-fundamentals>data-types>map-containers	containers.map.values	7
+1	language-fundamentals>data-types>numeric-types	cast	7
+1	language-fundamentals>data-types>numeric-types	double	7
+1	language-fundamentals>data-types>numeric-types	eps	7
+1	language-fundamentals>data-types>numeric-types	flintmax	7
+1	language-fundamentals>data-types>numeric-types	inf	7
+1	language-fundamentals>data-types>numeric-types	int16	7
+1	language-fundamentals>data-types>numeric-types	int32	7
+1	language-fundamentals>data-types>numeric-types	int64	7
+1	language-fundamentals>data-types>numeric-types	int8	7
+1	language-fundamentals>data-types>numeric-types	intmax	7
+1	language-fundamentals>data-types>numeric-types	intmin	7
+1	language-fundamentals>data-types>numeric-types	isfinite	7
+1	language-fundamentals>data-types>numeric-types	isfloat	7
+1	language-fundamentals>data-types>numeric-types	isinf	7
+1	language-fundamentals>data-types>numeric-types	isinteger	7
+1	language-fundamentals>data-types>numeric-types	isnan	7
+1	language-fundamentals>data-types>numeric-types	isnumeric	7
+1	language-fundamentals>data-types>numeric-types	isreal	7
+1	language-fundamentals>data-types>numeric-types	nan	7
+1	language-fundamentals>data-types>numeric-types	realmax	7
+1	language-fundamentals>data-types>numeric-types	realmin	7
+1	language-fundamentals>data-types>numeric-types	single	7
+1	language-fundamentals>data-types>numeric-types	typecast	7
+1	language-fundamentals>data-types>numeric-types	uint16	7
+1	language-fundamentals>data-types>numeric-types	uint32	7
+1	language-fundamentals>data-types>numeric-types	uint64	7
+1	language-fundamentals>data-types>numeric-types	uint8	7
+1	language-fundamentals>data-types>structures	arrayfun	7
+0	language-fundamentals>data-types>structures	cell2struct	7
+1	language-fundamentals>data-types>structures	fieldnames	7
+0	language-fundamentals>data-types>structures	getfield	7
+1	language-fundamentals>data-types>structures	isfield	7
+1	language-fundamentals>data-types>structures	isstruct	7
+0	language-fundamentals>data-types>structures	orderfields	7
+0	language-fundamentals>data-types>structures	rmfield	7
+0	language-fundamentals>data-types>structures	setfield	7
+1	language-fundamentals>data-types>structures	struct	7
+1	language-fundamentals>data-types>structures	struct2cell	7
+1	language-fundamentals>data-types>structures	structfun	7
+0	language-fundamentals>data-types>tables	addprop	7
+1	language-fundamentals>data-types>tables	array2table	7
+1	language-fundamentals>data-types>tables	cell2table	7
+0	language-fundamentals>data-types>tables	convertvars	7
+0	language-fundamentals>data-types>tables	detectimportoptions	7
+0	language-fundamentals>data-types>tables	double.groupsummary	7
+1	language-fundamentals>data-types>tables	double.intersect	7
+1	language-fundamentals>data-types>tables	double.union	7
+1	language-fundamentals>data-types>tables	fillmissing	7
+0	language-fundamentals>data-types>tables	findgroups	7
+0	language-fundamentals>data-types>tables	head	7
+1	language-fundamentals>data-types>tables	height	7
+0	language-fundamentals>data-types>tables	innerjoin	7
+1	language-fundamentals>data-types>tables	ismember	7
+1	language-fundamentals>data-types>tables	ismissing	7
+0	language-fundamentals>data-types>tables	istable	7
+0	language-fundamentals>data-types>tables	jointables	3
+0	language-fundamentals>data-types>tables	matlab.io.spreadsheet.spreadsheetimportoptions	7
+0	language-fundamentals>data-types>tables	matlab.io.text.delimitedtextimportoptions.getvaropts	7
+0	language-fundamentals>data-types>tables	matlab.io.text.delimitedtextimportoptions.preview	7
+0	language-fundamentals>data-types>tables	matlab.io.text.delimitedtextimportoptions.setvaropts	7
+0	language-fundamentals>data-types>tables	matlab.io.text.delimitedtextimportoptions.setvartype	7
+0	language-fundamentals>data-types>tables	outerjoin	7
+0	language-fundamentals>data-types>tables	readtable	7
+1	language-fundamentals>data-types>tables	rmmissing	7
+0	language-fundamentals>data-types>tables	rmprop	7
+0	language-fundamentals>data-types>tables	rowfun	7
+0	language-fundamentals>data-types>tables	rows2vars	7
+1	language-fundamentals>data-types>tables	setdiff	7
+1	language-fundamentals>data-types>tables	setxor	7
+0	language-fundamentals>data-types>tables	splitapply	7
+0	language-fundamentals>data-types>tables	stackedplot	7
+1	language-fundamentals>data-types>tables	standardizemissing	7
+1	language-fundamentals>data-types>tables	struct2table	7
+1	language-fundamentals>data-types>tables	table	7
+0	language-fundamentals>data-types>tables	table.addvars	7
+0	language-fundamentals>data-types>tables	table.inner2outer	7
+0	language-fundamentals>data-types>tables	table.join	7
+0	language-fundamentals>data-types>tables	table.mergevars	7
+0	language-fundamentals>data-types>tables	table.movevars	7
+0	language-fundamentals>data-types>tables	table.removevars	7
+0	language-fundamentals>data-types>tables	table.splitvars	7
+0	language-fundamentals>data-types>tables	table.stack	7
+1	language-fundamentals>data-types>tables	table2array	7
+1	language-fundamentals>data-types>tables	table2cell	7
+1	language-fundamentals>data-types>tables	table2struct	7
+0	language-fundamentals>data-types>tables	table2timetable	7
+0	language-fundamentals>data-types>tables	tail	7
+0	language-fundamentals>data-types>tables	timetable2table	7
+0	language-fundamentals>data-types>tables	topkrows	7
+1	language-fundamentals>data-types>tables	unique	7
+0	language-fundamentals>data-types>tables	unstack	7
+0	language-fundamentals>data-types>tables	varfun	7
+0	language-fundamentals>data-types>tables	vartype	7
+1	language-fundamentals>data-types>tables	width	7
+0	language-fundamentals>data-types>tables	writetable	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.addsampletocollection	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.addts	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.delsamplefromcollection	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.get	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.getabstime	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.getsampleusingtime	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.gettimeseriesnames	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.horzcat	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.isempty	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.length	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.removets	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.resample	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.set	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.setabstime	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.settimeseriesnames	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.size	7
+0	language-fundamentals>data-types>time-series>time-series-collections	tscollection.vertcat	7
+0	language-fundamentals>data-types>time-series>time-series-events	tsdata.event	7
+0	language-fundamentals>data-types>time-series>time-series-events	tsdata.event.findevent	7
+0	language-fundamentals>data-types>time-series>time-series-events	tsdata.event.get	7
+0	language-fundamentals>data-types>time-series>time-series-events	tsdata.event.gettimestr	7
+0	language-fundamentals>data-types>time-series>time-series-events	tsdata.event.set	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.addevent	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.addsample	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.append	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.delevent	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.delsample	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.detrend	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.filter	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.get	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.getabstime	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.getdatasamples	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.getdatasamplesize	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.getinterpmethod	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.getqualitydesc	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.getsamples	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.getsampleusingtime	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.gettsafteratevent	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.gettsafterevent	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.gettsatevent	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.gettsbeforeatevent	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.gettsbeforeevent	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.gettsbetweenevents	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.idealfilter	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.iqr	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.max	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.mean	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.median	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.min	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.plot	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.resample	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.set	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.setabstime	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.setinterpmethod	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.setuniformtime	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.std	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.sum	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.synchronize	7
+0	language-fundamentals>data-types>time-series>time-series-objects	timeseries.var	7
+0	language-fundamentals>data-types>timetables	array2timetable	7
+0	language-fundamentals>data-types>timetables	istimetable	7
+0	language-fundamentals>data-types>timetables	readtimetable	7
+0	language-fundamentals>data-types>timetables	timerange	7
+0	language-fundamentals>data-types>timetables	timetable	7
+0	language-fundamentals>data-types>timetables	timetable.isregular	7
+0	language-fundamentals>data-types>timetables	timetable.lag	7
+0	language-fundamentals>data-types>timetables	timetable.retime	7
+0	language-fundamentals>data-types>timetables	timetable.synchronize	7
+0	language-fundamentals>data-types>timetables	withtol	7
+0	language-fundamentals>data-types>timetables	writetimetable	7
+0	language-fundamentals>entering-commands	ans	7
+0	language-fundamentals>entering-commands	clc	7
+0	language-fundamentals>entering-commands	commandhistory	7
+0	language-fundamentals>entering-commands	commandwindow	7
+0	language-fundamentals>entering-commands	diary	7
+0	language-fundamentals>entering-commands	format	7
+0	language-fundamentals>entering-commands	home	7
+0	language-fundamentals>entering-commands	iskeyword	7
+0	language-fundamentals>entering-commands	more	7
+0	language-fundamentals>entering-commands	syntax	6
+1	language-fundamentals>matrices-and-arrays	blkdiag	7
+1	language-fundamentals>matrices-and-arrays	cat	7
+1	language-fundamentals>matrices-and-arrays	circshift	7
+1	language-fundamentals>matrices-and-arrays	colon	7
+1	language-fundamentals>matrices-and-arrays	ctranspose	7
+1	language-fundamentals>matrices-and-arrays	diag	7
+1	language-fundamentals>matrices-and-arrays	double.sortrows	7
+1	language-fundamentals>matrices-and-arrays	end	7
+1	language-fundamentals>matrices-and-arrays	eye	7
+1	language-fundamentals>matrices-and-arrays	false	7
+1	language-fundamentals>matrices-and-arrays	flip	7
+1	language-fundamentals>matrices-and-arrays	flipdim	6
+1	language-fundamentals>matrices-and-arrays	fliplr	7
+1	language-fundamentals>matrices-and-arrays	flipud	7
+1	language-fundamentals>matrices-and-arrays	freqspace	7
+1	language-fundamentals>matrices-and-arrays	horzcat	7
+1	language-fundamentals>matrices-and-arrays	ind2sub	7
+0	language-fundamentals>matrices-and-arrays	inline	6
+1	language-fundamentals>matrices-and-arrays	ipermute	7
+1	language-fundamentals>matrices-and-arrays	isempty	7
+1	language-fundamentals>matrices-and-arrays	ismatrix	7
+1	language-fundamentals>matrices-and-arrays	isscalar	7
+1	language-fundamentals>matrices-and-arrays	issorted	7
+1	language-fundamentals>matrices-and-arrays	issortedrows	7
+1	language-fundamentals>matrices-and-arrays	isvector	7
+1	language-fundamentals>matrices-and-arrays	length	7
+1	language-fundamentals>matrices-and-arrays	linspace	7
+1	language-fundamentals>matrices-and-arrays	logspace	7
+1	language-fundamentals>matrices-and-arrays	meshgrid	7
+1	language-fundamentals>matrices-and-arrays	ndgrid	7
+1	language-fundamentals>matrices-and-arrays	ndims	7
+1	language-fundamentals>matrices-and-arrays	numel	7
+1	language-fundamentals>matrices-and-arrays	ones	7
+1	language-fundamentals>matrices-and-arrays	permute	7
+1	language-fundamentals>matrices-and-arrays	rand	7
+1	language-fundamentals>matrices-and-arrays	repelem	7
+1	language-fundamentals>matrices-and-arrays	repmat	7
+1	language-fundamentals>matrices-and-arrays	reshape	7
+1	language-fundamentals>matrices-and-arrays	rot90	7
+1	language-fundamentals>matrices-and-arrays	shiftdim	7
+1	language-fundamentals>matrices-and-arrays	size	7
+1	language-fundamentals>matrices-and-arrays	sort	7
+1	language-fundamentals>matrices-and-arrays	squeeze	7
+1	language-fundamentals>matrices-and-arrays	sub2ind	7
+1	language-fundamentals>matrices-and-arrays	transpose	7
+1	language-fundamentals>matrices-and-arrays	true	7
+0	language-fundamentals>matrices-and-arrays	vectorize	6
+1	language-fundamentals>matrices-and-arrays	vertcat	7
+1	language-fundamentals>matrices-and-arrays	zeros	7
+1	language-fundamentals>matrices-and-arrays>tall-arrays	iscolumn	7
+1	language-fundamentals>matrices-and-arrays>tall-arrays	isrow	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	bsxfun	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	ceil	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	cumprod	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	cumsum	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	diff	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	fix	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	floor	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	idivide	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	ldivide	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	minus	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	mldivide	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	mod	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	movsum	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	mpower	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	mrdivide	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	mtimes	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	plus	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	power	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	prod	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	rdivide	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	rem	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	round	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	sum	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	times	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	uminus	7
+1	language-fundamentals>operators-and-elementary-operations>arithmetic-operators	uplus	7
+1	language-fundamentals>operators-and-elementary-operations>bit-wise-operations	bitand	7
+1	language-fundamentals>operators-and-elementary-operations>bit-wise-operations	bitcmp	7
+1	language-fundamentals>operators-and-elementary-operations>bit-wise-operations	bitget	7
+1	language-fundamentals>operators-and-elementary-operations>bit-wise-operations	bitor	7
+1	language-fundamentals>operators-and-elementary-operations>bit-wise-operations	bitset	7
+1	language-fundamentals>operators-and-elementary-operations>bit-wise-operations	bitshift	7
+1	language-fundamentals>operators-and-elementary-operations>bit-wise-operations	bitxor	7
+1	language-fundamentals>operators-and-elementary-operations>bit-wise-operations	swapbytes	7
+1	language-fundamentals>operators-and-elementary-operations>logical-operations	all	7
+1	language-fundamentals>operators-and-elementary-operations>logical-operations	and	7
+1	language-fundamentals>operators-and-elementary-operations>logical-operations	any	7
+1	language-fundamentals>operators-and-elementary-operations>logical-operations	find	7
+1	language-fundamentals>operators-and-elementary-operations>logical-operations	logical	7
+0	language-fundamentals>operators-and-elementary-operations>logical-operations	logicaloperatorsshortcircuit	7
+1	language-fundamentals>operators-and-elementary-operations>logical-operations	not	7
+1	language-fundamentals>operators-and-elementary-operations>logical-operations	or	7
+1	language-fundamentals>operators-and-elementary-operations>logical-operations	xor	7
+1	language-fundamentals>operators-and-elementary-operations>relational-operators	eq	7
+1	language-fundamentals>operators-and-elementary-operations>relational-operators	ge	7
+1	language-fundamentals>operators-and-elementary-operations>relational-operators	gt	7
+1	language-fundamentals>operators-and-elementary-operations>relational-operators	isequal	7
+1	language-fundamentals>operators-and-elementary-operations>relational-operators	isequaln	7
+0	language-fundamentals>operators-and-elementary-operations>relational-operators	isequalwithequalnans	6
+1	language-fundamentals>operators-and-elementary-operations>relational-operators	le	7
+1	language-fundamentals>operators-and-elementary-operations>relational-operators	lt	7
+1	language-fundamentals>operators-and-elementary-operations>relational-operators	ne	7
+0	language-fundamentals>operators-and-elementary-operations>set-operations	ismembertol	7
+0	language-fundamentals>operators-and-elementary-operations>set-operations	uniquetol	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.alphaspectrum	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.alphatriangulation	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.area	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.boundaryfacets	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.criticalalpha	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.inshape	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.nearestneighbor	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.numregions	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.perimeter	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.plot	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.surfacearea	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	alphashape.volume	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	boundary	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	convhull	7
+0	mathematics>computational-geometry>2-d-and-3-d-bounding-regions	convhulln	7
+0	mathematics>computational-geometry>delaunay-triangulation	delaunay	7
+0	mathematics>computational-geometry>delaunay-triangulation	delaunayn	7
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytri	6
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytri-class	6
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytri.convexhull	6
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytri.inoutstatus	6
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytri.nearestneighbor	6
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytri.pointlocation	6
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytri.voronoidiagram	6
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytriangulation	7
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytriangulation.convexhull	7
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytriangulation.isinterior	7
+0	mathematics>computational-geometry>delaunay-triangulation	delaunaytriangulation.voronoidiagram	7
+1	mathematics>computational-geometry>elementary-polygons	inpolygon	7
+0	mathematics>computational-geometry>elementary-polygons	nsidedpoly	7
+1	mathematics>computational-geometry>elementary-polygons	polyarea	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.addboundary	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.area	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.boundary	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.boundingbox	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.centroid	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.convhull	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.holes	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.intersect	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.ishole	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.isinterior	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.issimplified	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.nearestvertex	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.numboundaries	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.numsides	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.overlaps	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.perimeter	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.plot	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.polybuffer	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.regions	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.rmboundary	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.rmholes	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.rmslivers	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.rotate	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.scale	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.simplify	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.sortboundaries	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.sortregions	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.subtract	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.translate	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.triangulation	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.turningdist	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.union	7
+0	mathematics>computational-geometry>elementary-polygons	polyshape.xor	7
+1	mathematics>computational-geometry>elementary-polygons	rectint	7
+0	mathematics>computational-geometry>spatial-search	dsearchn	7
+0	mathematics>computational-geometry>spatial-search	tsearchn	7
+0	mathematics>computational-geometry>triangulation-representation	boundaryshape	7
+0	mathematics>computational-geometry>triangulation-representation	stlread	7
+0	mathematics>computational-geometry>triangulation-representation	stlwrite	7
+0	mathematics>computational-geometry>triangulation-representation	tetramesh	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.barycentrictocartesian	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.cartesiantobarycentric	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.circumcenter	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.edgeattachments	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.edges	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.facenormal	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.featureedges	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.freeboundary	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.incenter	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.isconnected	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.nearestneighbor	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.neighbors	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.pointlocation	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.size	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.vertexattachments	7
+0	mathematics>computational-geometry>triangulation-representation	triangulation.vertexnormal	7
+0	mathematics>computational-geometry>triangulation-representation	trimesh	7
+0	mathematics>computational-geometry>triangulation-representation	triplot	7
+0	mathematics>computational-geometry>triangulation-representation	trirep	6
+0	mathematics>computational-geometry>triangulation-representation	trirep-class	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.barytocart	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.carttobary	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.circumcenters	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.edgeattachments	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.edges	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.facenormals	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.featureedges	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.freeboundary	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.incenters	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.isedge	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.neighbors	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.size	6
+0	mathematics>computational-geometry>triangulation-representation	trirep.vertexattachments	6
+0	mathematics>computational-geometry>triangulation-representation	trisurf	7
+0	mathematics>computational-geometry>voronoi-diagram	patch	7
+0	mathematics>computational-geometry>voronoi-diagram	voronoi	7
+0	mathematics>computational-geometry>voronoi-diagram	voronoin	7
+1	mathematics>elementary-math>complex-numbers	abs	7
+1	mathematics>elementary-math>complex-numbers	angle	7
+1	mathematics>elementary-math>complex-numbers	complex	7
+1	mathematics>elementary-math>complex-numbers	conj	7
+1	mathematics>elementary-math>complex-numbers	cplxpair	7
+0	mathematics>elementary-math>complex-numbers	i	7
+1	mathematics>elementary-math>complex-numbers	imag	7
+0	mathematics>elementary-math>complex-numbers	j	7
+1	mathematics>elementary-math>complex-numbers	real	7
+1	mathematics>elementary-math>complex-numbers	sign	7
+1	mathematics>elementary-math>complex-numbers	unwrap	7
+1	mathematics>elementary-math>constants-and-test-matrices	compan	7
+0	mathematics>elementary-math>constants-and-test-matrices	gallery	7
+1	mathematics>elementary-math>constants-and-test-matrices	hadamard	7
+1	mathematics>elementary-math>constants-and-test-matrices	hankel	7
+1	mathematics>elementary-math>constants-and-test-matrices	hilb	7
+1	mathematics>elementary-math>constants-and-test-matrices	invhilb	7
+1	mathematics>elementary-math>constants-and-test-matrices	magic	7
+1	mathematics>elementary-math>constants-and-test-matrices	pascal	7
+1	mathematics>elementary-math>constants-and-test-matrices	pi	7
+1	mathematics>elementary-math>constants-and-test-matrices	rosser	7
+1	mathematics>elementary-math>constants-and-test-matrices	toeplitz	7
+1	mathematics>elementary-math>constants-and-test-matrices	vander	7
+1	mathematics>elementary-math>constants-and-test-matrices	wilkinson	7
+1	mathematics>elementary-math>discrete-math	factor	7
+1	mathematics>elementary-math>discrete-math	factorial	7
+1	mathematics>elementary-math>discrete-math	gcd	7
+1	mathematics>elementary-math>discrete-math	isprime	7
+1	mathematics>elementary-math>discrete-math	lcm	7
+1	mathematics>elementary-math>discrete-math	matchpairs	7
+1	mathematics>elementary-math>discrete-math	nchoosek	7
+0	mathematics>elementary-math>discrete-math	perms	7
+1	mathematics>elementary-math>discrete-math	primes	7
+1	mathematics>elementary-math>discrete-math	rat	7
+0	mathematics>elementary-math>discrete-math	rats	7
+1	mathematics>elementary-math>exponents-and-logarithms	exp	7
+1	mathematics>elementary-math>exponents-and-logarithms	log	7
+1	mathematics>elementary-math>exponents-and-logarithms	log10	7
+1	mathematics>elementary-math>exponents-and-logarithms	log2	7
+1	mathematics>elementary-math>exponents-and-logarithms	nextpow2	7
+1	mathematics>elementary-math>exponents-and-logarithms	nthroot	7
+1	mathematics>elementary-math>exponents-and-logarithms	realsqrt	7
+1	mathematics>elementary-math>exponents-and-logarithms	sqrt	7
+1	mathematics>elementary-math>exponents-and-logarithms>tall-arrays	expm1	7
+1	mathematics>elementary-math>exponents-and-logarithms>tall-arrays	log1p	7
+0	mathematics>elementary-math>exponents-and-logarithms>tall-arrays	pow2	7
+1	mathematics>elementary-math>exponents-and-logarithms>tall-arrays	reallog	7
+1	mathematics>elementary-math>exponents-and-logarithms>tall-arrays	realpow	7
+1	mathematics>elementary-math>polynomials	conv	7
+1	mathematics>elementary-math>polynomials	deconv	7
+1	mathematics>elementary-math>polynomials	poly	7
+1	mathematics>elementary-math>polynomials	polyder	7
+1	mathematics>elementary-math>polynomials	polyeig	7
+1	mathematics>elementary-math>polynomials	polyfit	7
+1	mathematics>elementary-math>polynomials	polyint	7
+1	mathematics>elementary-math>polynomials	polyval	7
+1	mathematics>elementary-math>polynomials	polyvalm	7
+0	mathematics>elementary-math>polynomials	residue	7
+1	mathematics>elementary-math>polynomials	roots	7
+1	mathematics>elementary-math>special-functions-1	airy	7
+0	mathematics>elementary-math>special-functions-1	besselh	7
+1	mathematics>elementary-math>special-functions-1	besseli	7
+1	mathematics>elementary-math>special-functions-1	besselj	7
+0	mathematics>elementary-math>special-functions-1	besselk	7
+0	mathematics>elementary-math>special-functions-1	bessely	7
+1	mathematics>elementary-math>special-functions-1	beta	7
+0	mathematics>elementary-math>special-functions-1	ellipj	7
+1	mathematics>elementary-math>special-functions-1	ellipke	7
+1	mathematics>elementary-math>special-functions-1	erf	7
+1	mathematics>elementary-math>special-functions-1	erfc	7
+1	mathematics>elementary-math>special-functions-1	erfcinv	7
+1	mathematics>elementary-math>special-functions-1	erfcx	7
+1	mathematics>elementary-math>special-functions-1	erfinv	7
+1	mathematics>elementary-math>special-functions-1	gamma	7
+1	mathematics>elementary-math>special-functions-1	gammainc	7
+1	mathematics>elementary-math>special-functions-1	gammaincinv	7
+1	mathematics>elementary-math>special-functions-1	gammaln	7
+0	mathematics>elementary-math>special-functions-1	legendre	7
+1	mathematics>elementary-math>special-functions-1	psi	7
+1	mathematics>elementary-math>special-functions-1>tall-arrays	betainc	7
+1	mathematics>elementary-math>special-functions-1>tall-arrays	betaincinv	7
+1	mathematics>elementary-math>special-functions-1>tall-arrays	betaln	7
+1	mathematics>elementary-math>special-functions-1>tall-arrays	expint	7
+1	mathematics>elementary-math>trigonometry	acos	7
+1	mathematics>elementary-math>trigonometry	acosd	7
+1	mathematics>elementary-math>trigonometry	acosh	7
+1	mathematics>elementary-math>trigonometry	acot	7
+1	mathematics>elementary-math>trigonometry	acotd	7
+1	mathematics>elementary-math>trigonometry	acoth	7
+1	mathematics>elementary-math>trigonometry	acsc	7
+1	mathematics>elementary-math>trigonometry	acscd	7
+1	mathematics>elementary-math>trigonometry	acsch	7
+1	mathematics>elementary-math>trigonometry	asec	7
+1	mathematics>elementary-math>trigonometry	asecd	7
+1	mathematics>elementary-math>trigonometry	asech	7
+1	mathematics>elementary-math>trigonometry	asin	7
+1	mathematics>elementary-math>trigonometry	asind	7
+1	mathematics>elementary-math>trigonometry	asinh	7
+1	mathematics>elementary-math>trigonometry	atan	7
+1	mathematics>elementary-math>trigonometry	atan2	7
+1	mathematics>elementary-math>trigonometry	atan2d	7
+1	mathematics>elementary-math>trigonometry	atand	7
+1	mathematics>elementary-math>trigonometry	atanh	7
+1	mathematics>elementary-math>trigonometry	cart2pol	7
+1	mathematics>elementary-math>trigonometry	cart2sph	7
+1	mathematics>elementary-math>trigonometry	cosd	7
+1	mathematics>elementary-math>trigonometry	cosh	7
+1	mathematics>elementary-math>trigonometry	cot	7
+1	mathematics>elementary-math>trigonometry	cotd	7
+1	mathematics>elementary-math>trigonometry	coth	7
+1	mathematics>elementary-math>trigonometry	csc	7
+1	mathematics>elementary-math>trigonometry	cscd	7
+1	mathematics>elementary-math>trigonometry	csch	7
+1	mathematics>elementary-math>trigonometry	deg2rad	7
+1	mathematics>elementary-math>trigonometry	double.cospi	7
+1	mathematics>elementary-math>trigonometry	double.sinpi	7
+1	mathematics>elementary-math>trigonometry	hypot	7
+1	mathematics>elementary-math>trigonometry	pol2cart	7
+1	mathematics>elementary-math>trigonometry	rad2deg	7
+1	mathematics>elementary-math>trigonometry	sec	7
+1	mathematics>elementary-math>trigonometry	secd	7
+1	mathematics>elementary-math>trigonometry	sech	7
+1	mathematics>elementary-math>trigonometry	sin	7
+1	mathematics>elementary-math>trigonometry	sind	7
+1	mathematics>elementary-math>trigonometry	sinh	7
+1	mathematics>elementary-math>trigonometry	sph2cart	7
+1	mathematics>elementary-math>trigonometry	tan	7
+1	mathematics>elementary-math>trigonometry	tand	7
+1	mathematics>elementary-math>trigonometry	tanh	7
+1	mathematics>elementary-math>trigonometry>tall-arrays	double.cos	7
+1	mathematics>fourier-analysis-and-filtering	conv2	7
+1	mathematics>fourier-analysis-and-filtering	convn	7
+1	mathematics>fourier-analysis-and-filtering	fft	7
+1	mathematics>fourier-analysis-and-filtering	fft2	7
+1	mathematics>fourier-analysis-and-filtering	fftn	7
+1	mathematics>fourier-analysis-and-filtering	fftshift	7
+1	mathematics>fourier-analysis-and-filtering	fftw	7
+1	mathematics>fourier-analysis-and-filtering	filter	7
+1	mathematics>fourier-analysis-and-filtering	filter2	7
+1	mathematics>fourier-analysis-and-filtering	ifft	7
+1	mathematics>fourier-analysis-and-filtering	ifft2	7
+1	mathematics>fourier-analysis-and-filtering	ifftn	7
+1	mathematics>fourier-analysis-and-filtering	ifftshift	7
+0	mathematics>fourier-analysis-and-filtering	ss2tf	7
+0	mathematics>graph-and-network-algorithms	digraph	7
+0	mathematics>graph-and-network-algorithms	digraph.condensation	7
+0	mathematics>graph-and-network-algorithms	digraph.flipedge	7
+0	mathematics>graph-and-network-algorithms	digraph.indegree	7
+0	mathematics>graph-and-network-algorithms	digraph.inedges	7
+0	mathematics>graph-and-network-algorithms	digraph.isdag	7
+0	mathematics>graph-and-network-algorithms	digraph.outdegree	7
+0	mathematics>graph-and-network-algorithms	digraph.predecessors	7
+0	mathematics>graph-and-network-algorithms	digraph.successors	7
+0	mathematics>graph-and-network-algorithms	digraph.toposort	7
+0	mathematics>graph-and-network-algorithms	digraph.transclosure	7
+0	mathematics>graph-and-network-algorithms	digraph.transreduction	7
+0	mathematics>graph-and-network-algorithms	graph	7
+0	mathematics>graph-and-network-algorithms	graph.addedge	7
+0	mathematics>graph-and-network-algorithms	graph.addnode	7
+0	mathematics>graph-and-network-algorithms	graph.adjacency	7
+0	mathematics>graph-and-network-algorithms	graph.bctree	7
+0	mathematics>graph-and-network-algorithms	graph.bfsearch	7
+0	mathematics>graph-and-network-algorithms	graph.biconncomp	7
+0	mathematics>graph-and-network-algorithms	graph.centrality	7
+0	mathematics>graph-and-network-algorithms	graph.conncomp	7
+0	mathematics>graph-and-network-algorithms	graph.degree	7
+0	mathematics>graph-and-network-algorithms	graph.dfsearch	7
+0	mathematics>graph-and-network-algorithms	graph.distances	7
+0	mathematics>graph-and-network-algorithms	graph.edgecount	7
+0	mathematics>graph-and-network-algorithms	graph.findedge	7
+0	mathematics>graph-and-network-algorithms	graph.findnode	7
+0	mathematics>graph-and-network-algorithms	graph.incidence	7
+0	mathematics>graph-and-network-algorithms	graph.isisomorphic	7
+0	mathematics>graph-and-network-algorithms	graph.ismultigraph	7
+0	mathematics>graph-and-network-algorithms	graph.isomorphism	7
+0	mathematics>graph-and-network-algorithms	graph.laplacian	7
+0	mathematics>graph-and-network-algorithms	graph.maxflow	7
+0	mathematics>graph-and-network-algorithms	graph.minspantree	7
+0	mathematics>graph-and-network-algorithms	graph.nearest	7
+0	mathematics>graph-and-network-algorithms	graph.neighbors	7
+0	mathematics>graph-and-network-algorithms	graph.numedges	7
+0	mathematics>graph-and-network-algorithms	graph.numnodes	7
+0	mathematics>graph-and-network-algorithms	graph.outedges	7
+0	mathematics>graph-and-network-algorithms	graph.plot	7
+0	mathematics>graph-and-network-algorithms	graph.reordernodes	7
+0	mathematics>graph-and-network-algorithms	graph.rmedge	7
+0	mathematics>graph-and-network-algorithms	graph.rmnode	7
+0	mathematics>graph-and-network-algorithms	graph.shortestpath	7
+0	mathematics>graph-and-network-algorithms	graph.shortestpathtree	7
+0	mathematics>graph-and-network-algorithms	graph.simplify	7
+0	mathematics>graph-and-network-algorithms	graph.subgraph	7
+0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot	3
+0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot-properties	3
+0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot.highlight	7
+0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot.labeledge	7
+0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot.labelnode	7
+0	mathematics>graph-and-network-algorithms	matlab.graphics.chart.primitive.graphplot.layout	7
+0	mathematics>interpolation	griddata	7
+0	mathematics>interpolation	griddatan	7
+0	mathematics>interpolation	griddedinterpolant	7
+1	mathematics>interpolation	interp1	7
+1	mathematics>interpolation	interp1q	6
+1	mathematics>interpolation	interp2	7
+1	mathematics>interpolation	interp3	7
+0	mathematics>interpolation	interpft	7
+1	mathematics>interpolation	interpn	7
+0	mathematics>interpolation	makima	7
+1	mathematics>interpolation	mkpp	7
+0	mathematics>interpolation	padecoef	7
+1	mathematics>interpolation	pchip	7
+1	mathematics>interpolation	ppval	7
+0	mathematics>interpolation	scatteredinterpolant	7
+1	mathematics>interpolation	spline	7
+0	mathematics>interpolation	triscatteredinterp	6
+0	mathematics>interpolation	triscatteredinterp-class	6
+1	mathematics>interpolation	unmkpp	7
+0	mathematics>linear-algebra	balance	7
+1	mathematics>linear-algebra	bandwidth	7
+0	mathematics>linear-algebra	cdf2rdf	7
+1	mathematics>linear-algebra	chol	7
+1	mathematics>linear-algebra	cholupdate	7
+1	mathematics>linear-algebra	cond	7
+0	mathematics>linear-algebra	condeig	7
+0	mathematics>linear-algebra	condest	7
+1	mathematics>linear-algebra	cross	7
+0	mathematics>linear-algebra	decomposition	7
+0	mathematics>linear-algebra	decomposition.isillconditioned	6
+1	mathematics>linear-algebra	det	7
+1	mathematics>linear-algebra	dot	7
+1	mathematics>linear-algebra	double.svd	7
+1	mathematics>linear-algebra	double.trace	7
+1	mathematics>linear-algebra	eig	7
+0	mathematics>linear-algebra	eigs	7
+1	mathematics>linear-algebra	expm	7
+0	mathematics>linear-algebra	funm	7
+0	mathematics>linear-algebra	gsvd	7
+0	mathematics>linear-algebra	hess	7
+1	mathematics>linear-algebra	inv	7
+1	mathematics>linear-algebra	isbanded	7
+1	mathematics>linear-algebra	isdiag	7
+1	mathematics>linear-algebra	ishermitian	7
+1	mathematics>linear-algebra	issymmetric	7
+1	mathematics>linear-algebra	istril	7
+1	mathematics>linear-algebra	istriu	7
+1	mathematics>linear-algebra	kron	7
+0	mathematics>linear-algebra	ldl	7
+1	mathematics>linear-algebra	linsolve	7
+0	mathematics>linear-algebra	logm	7
+1	mathematics>linear-algebra	lscov	7
+0	mathematics>linear-algebra	lsqminnorm	7
+1	mathematics>linear-algebra	lsqnonneg	7
+1	mathematics>linear-algebra	lu	7
+1	mathematics>linear-algebra	norm	7
+1	mathematics>linear-algebra	normest	7
+1	mathematics>linear-algebra	null	7
+0	mathematics>linear-algebra	ordeig	7
+0	mathematics>linear-algebra	ordqz	7
+0	mathematics>linear-algebra	ordschur	7
+1	mathematics>linear-algebra	orth	7
+1	mathematics>linear-algebra	pinv	7
+1	mathematics>linear-algebra	planerot	7
+1	mathematics>linear-algebra	qr	7
+0	mathematics>linear-algebra	qrdelete	7
+0	mathematics>linear-algebra	qrinsert	7
+1	mathematics>linear-algebra	qrupdate	7
+0	mathematics>linear-algebra	qz	7
+1	mathematics>linear-algebra	rank	7
+1	mathematics>linear-algebra	rcond	7
+0	mathematics>linear-algebra	rref	7
+1	mathematics>linear-algebra	rsf2csf	7
+1	mathematics>linear-algebra	schur	7
+1	mathematics>linear-algebra	sqrtm	7
+1	mathematics>linear-algebra	subspace	7
+0	mathematics>linear-algebra	svds	7
+0	mathematics>linear-algebra	sylvester	7
+1	mathematics>linear-algebra	tril	7
+1	mathematics>linear-algebra	triu	7
+1	mathematics>linear-algebra	vecnorm	7
+0	mathematics>numerical-integration-and-differential-equations>boundary-value-problems	bvp4c	7
+0	mathematics>numerical-integration-and-differential-equations>boundary-value-problems	bvp5c	7
+0	mathematics>numerical-integration-and-differential-equations>boundary-value-problems	bvpget	7
+0	mathematics>numerical-integration-and-differential-equations>boundary-value-problems	bvpinit	7
+0	mathematics>numerical-integration-and-differential-equations>boundary-value-problems	bvpset	7
+0	mathematics>numerical-integration-and-differential-equations>boundary-value-problems	bvpxtend	7
+0	mathematics>numerical-integration-and-differential-equations>delay-differential-equations	dde23	7
+0	mathematics>numerical-integration-and-differential-equations>delay-differential-equations	ddeget	7
+0	mathematics>numerical-integration-and-differential-equations>delay-differential-equations	ddensd	7
+0	mathematics>numerical-integration-and-differential-equations>delay-differential-equations	ddesd	7
+0	mathematics>numerical-integration-and-differential-equations>delay-differential-equations	ddeset	7
+1	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	cumtrapz	7
+0	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	dblquad	6
+1	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	del2	7
+1	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	gradient	7
+0	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	integral	7
+0	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	integral2	7
+0	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	integral3	7
+0	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	quad	6
+1	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	quad2d	7
+1	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	quadgk	7
+0	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	quadl	6
+0	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	quadv	6
+1	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	trapz	7
+0	mathematics>numerical-integration-and-differential-equations>numerical-integration-and-differentiation	triplequad	6
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	decic	7
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	deval	7
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	ode113	7
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	ode15i	7
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	ode15s	7
+1	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	ode23	7
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	ode23s	7
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	ode23t	7
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	ode23tb	7
+1	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	ode45	7
+1	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	odeget	7
+1	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	odeset	7
+0	mathematics>numerical-integration-and-differential-equations>ordinary-differential-equations	odextend	7
+0	mathematics>numerical-integration-and-differential-equations>partial-differential-equations	pdepe	7
+0	mathematics>numerical-integration-and-differential-equations>partial-differential-equations	pdeval	7
+1	mathematics>optimization	fminbnd	7
+1	mathematics>optimization	fminsearch	7
+1	mathematics>optimization	fzero	7
+1	mathematics>optimization	optimget	7
+1	mathematics>optimization	optimset	7
+1	mathematics>random-number-generation	randi	7
+1	mathematics>random-number-generation	randn	7
+1	mathematics>random-number-generation	randperm	7
+0	mathematics>random-number-generation	randstream	6
+0	mathematics>random-number-generation	randstream.create	6
+0	mathematics>random-number-generation	randstream.get	6
+0	mathematics>random-number-generation	randstream.getglobalstream	6
+0	mathematics>random-number-generation	randstream.list	6
+0	mathematics>random-number-generation	randstream.rand	6
+0	mathematics>random-number-generation	randstream.randi	6
+0	mathematics>random-number-generation	randstream.randn	6
+0	mathematics>random-number-generation	randstream.randperm	6
+0	mathematics>random-number-generation	randstream.randstream	7
+0	mathematics>random-number-generation	randstream.reset	6
+0	mathematics>random-number-generation	randstream.set	6
+0	mathematics>random-number-generation	randstream.setglobalstream	6
+1	mathematics>random-number-generation	rng	7
+0	mathematics>sparse-matrices	amd	7
+0	mathematics>sparse-matrices	bicg	7
+0	mathematics>sparse-matrices	bicgstab	7
+0	mathematics>sparse-matrices	bicgstabl	7
+0	mathematics>sparse-matrices	cgs	7
+0	mathematics>sparse-matrices	colamd	7
+0	mathematics>sparse-matrices	colperm	7
+0	mathematics>sparse-matrices	dissect	7
+0	mathematics>sparse-matrices	dmperm	7
+0	mathematics>sparse-matrices	equilibrate	7
+0	mathematics>sparse-matrices	etree	7
+0	mathematics>sparse-matrices	etreeplot	7
+1	mathematics>sparse-matrices	full	7
+0	mathematics>sparse-matrices	gmres	7
+0	mathematics>sparse-matrices	gplot	7
+0	mathematics>sparse-matrices	ichol	7
+0	mathematics>sparse-matrices	ilu	7
+1	mathematics>sparse-matrices	issparse	7
+0	mathematics>sparse-matrices	lsqr	7
+0	mathematics>sparse-matrices	minres	7
+1	mathematics>sparse-matrices	nnz	7
+1	mathematics>sparse-matrices	nonzeros	7
+1	mathematics>sparse-matrices	nzmax	7
+0	mathematics>sparse-matrices	pcg	7
+0	mathematics>sparse-matrices	qmr	7
+1	mathematics>sparse-matrices	spalloc	7
+1	mathematics>sparse-matrices	sparse	7
+0	mathematics>sparse-matrices	spaugment	7
+0	mathematics>sparse-matrices	spconvert	7
+1	mathematics>sparse-matrices	spdiags	7
+1	mathematics>sparse-matrices	speye	7
+1	mathematics>sparse-matrices	spfun	7
+1	mathematics>sparse-matrices	spones	7
+0	mathematics>sparse-matrices	spparms	7
+0	mathematics>sparse-matrices	sprand	7
+0	mathematics>sparse-matrices	sprandn	7
+0	mathematics>sparse-matrices	sprandsym	7
+0	mathematics>sparse-matrices	sprank	7
+0	mathematics>sparse-matrices	spy	7
+0	mathematics>sparse-matrices	symamd	7
+0	mathematics>sparse-matrices	symbfact	7
+0	mathematics>sparse-matrices	symmlq	7
+0	mathematics>sparse-matrices	symrcm	7
+0	mathematics>sparse-matrices	tfqmr	7
+0	mathematics>sparse-matrices	treelayout	7
+0	mathematics>sparse-matrices	treeplot	7
+0	mathematics>sparse-matrices	unmesh	7
 -- other ref pages with C/C++ Code Generation
-abs
 accumarray
-acos
-acosd
-acosh
-acot
-acotd
-acoth
-acsc
-acscd
-acsch
-airy
-all
-and
-angle
-any
-array2table
-arrayfun
-asec
-asecd
-asech
-asin
-asind
-asinh
 assert
-atan
-atan2
-atan2d
-atand
-atanh
-besseli
-besselj
-beta
-betainc
-betaincinv
-betaln
-bin2dec
-bitand
-bitcmp
-bitget
-bitor
-bitset
-bitshift
-bitxor
-blanks
 bounds
-bsxfun
 builtin
-cart2pol
-cart2sph
-cast
-categorical.categories
-categorical
-categorical.iscategory
-categorical.isordinal
-categorical.isprotected
-categorical.isundefined
-ceil
-cell
-cell2table
-cellstr
-char
-class
-compan
-complex
 computer
-conj
-contains
-convertcharstostrings
-convertstringstochars
 corrcoef
-cosd
-cosh
-cot
-cotd
-coth
-count
 cov
-cplxpair
-csc
-cscd
-csch
 cummax
 cummin
-cumprod
-cumsum
-cumtrapz
-datetime.hms
-datevec
-deal
-deblank
-dec2base
-dec2bin
-dec2hex
-deg2rad
-del2
 detrend
-diff
-double.cos
-double.cospi
-double.discretize
-double
-double.intersect
 double.normalize
-double.sinpi
-double.union
-duration.days
-duration.hours
-duration
-duration.milliseconds
-duration.minutes
-duration.seconds
-duration.years
-ellipke
-endswith
 enumeration
-eps
-eq
-erase
-erasebetween
-erf
-erfc
-erfcinv
-erfcx
-erfinv
 error
-exp
-expint
-expm1
-extractafter
-extractbefore
-factor
-factorial
 fclose
 feof
-feval
 fgetl
 fgets
-fieldnames
 fileread
-fillmissing
 filloutliers
-fix
-flintmax
-flipdim
-floor
 fopen
 fprintf
 fread
 frewind
 fseek
 ftell
-func2str
 fwrite
-gamma
-gammainc
-gammaincinv
-gammaln
-gcd
-ge
 getnuminputs
 getnumoutputs
-gradient
-gt
-hadamard
-hankel
-height
-hex2dec
-hex2num
-hilb
 hist
 histc
 histcounts
 histcounts2
 hsv2rgb
-hypot
-idivide
 im2double
-imag
 imread
 imresize
 ind2rgb
-inf
-inpolygon
-insertafter
-insertbefore
-int16
-int2str
-int32
-int64
-int8
-interp1q
-intmax
-intmin
-invhilb
-isa
-iscalendarduration
-iscell
-iscellstr
-ischar
-isdatetime
 isdone
-isduration
-isenum
-isequal
-isequaln
-isfield
-isfinite
-isfloat
-isinf
-isinteger
-isletter
 islocalmax
 islocalmin
 islocked
-islogical
 ismac
-ismember
 ismethod
-ismissing
-isnan
-isnumeric
-isobject
 isoutlier
 ispc
-isprime
-isreal
-isspace
-isstring
-isstrprop
-isstruct
 isunix
-lcm
-ldivide
-le
 load
-log
-log10
-log1p
-log2
-logical
-lower
-lt
-magic
-matchpairs
 max
 maxk
 mean
@@ -550,8 +1096,6 @@ median
 mfilename
 min
 mink
-minus
-mod
 mode
 movmad
 movmax
@@ -560,7 +1104,6 @@ movmedian
 movmin
 movprod
 movstd
-movsum
 movvar
 mustbefinite
 mustbegreaterthan
@@ -580,131 +1123,25 @@ mustbenumeric
 mustbenumericorlogical
 mustbepositive
 mustbereal
-nan
 nargin
 narginchk
 nargout
 nargoutchk
-nchoosek
-ne
-newline
-not
-nthroot
-num2hex
-num2str
-ode23
-ode45
-odeget
-odeset
-or
-pascal
 persistent
-pi
-plus
-pol2cart
-poly
-polyarea
-polyder
-polyfit
-polyint
-polyval
-polyvalm
-power
-primes
-prod
-psi
-quad2d
-quadgk
-rad2deg
-rat
-rdivide
-real
-reallog
-realmax
-realmin
-realpow
-realsqrt
-rectint
 releasesystemobject
-rem
-replace
-replacebetween
 rescale
 resetsystemobject
-reverse
 rgb2gray
 rgb2hsv
-rmmissing
 rmoutliers
-roots
-rosser
-round
-sec
-secd
-sech
-setdiff
-setxor
-sign
-sin
-sind
-single
-sinh
-sph2cart
-sprintf
-sqrt
-standardizemissing
-startswith
 std
 step
-str2double
-str2func
-strcmp
-strcmpi
-strfind
-string
-strip
-strjoin
-strjust
-strlength
-strncmp
-strncmpi
-strrep
-strtok
-strtrim
-struct
-struct2cell
-struct2table
-structfun
-sum
-swapbytes
-table
-table2array
-table2cell
-table2struct
-tan
-tand
-tanh
 tcpclient
 tcpclient.read
 tcpclient.write
 tic
-times
 toc
-toeplitz
-trapz
-typecast
-uint16
-uint32
-uint64
-uint8
-uminus
-unique
-unwrap
-uplus
-upper
-validateattributes
 validatestring
-vander
 var
 varargin
 varargout
@@ -712,11 +1149,8 @@ videoreader.hasframe
 videoreader
 videoreader.read
 videoreader.readframe
-width
-wilkinson
 xcorr
 xcov
-xor
 -- documentation structure (page names and link targets only)
 files *.gif in docroot/matlab: 35
 files *.html in docroot/matlab: 328
@@ -730,27 +1164,61 @@ data files: examples.json helpfuncbycat.xml referencelist.xml referencelist_func
 language-fundamentals.html: 16109 bytes, breadcrumb element 1, links 30 (to ref/ 0), before title 0, jsondata 0
   category-like links: ../documentation-center examples referencelist index getting-started-with-matlab language-fundamentals entering-commands matrices-and-arrays data-types operators-and-elementary-operations control-flow data-import-and-analysis mathematics graphics programming-and-data-types gui-development software-development external-language-interfaces desktop-tools-and-development-environment release-notes
   first links before title: 
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
 mathematics.html: 17902 bytes, breadcrumb element 1, links 40 (to ref/ 0), before title 0, jsondata 0
   category-like links: ../documentation-center examples referencelist index getting-started-with-matlab language-fundamentals data-import-and-analysis mathematics elementary-math linear-algebra random-number-generation interpolation optimization numerical-integration-and-differential-equations fourier-analysis-and-filtering sparse-matrices graph-and-network-algorithms computational-geometry graphics programming-and-data-types gui-development software-development external-language-interfaces desktop-tools-and-development-environment release-notes
   first links before title: 
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
 matrices-and-arrays.html: 37198 bytes, breadcrumb element 1, links 69 (to ref/ 48), before title 0, jsondata 0
   category-like links: ../documentation-center examples referencelist index language-fundamentals entering-commands matrices-and-arrays data-types operators-and-elementary-operations control-flow math/creating-and-concatenating-matrices math/array-indexing math/removing-rows-or-columns-from-a-matrix math/reshaping-and-rearranging-arrays math/multidimensional-arrays release-notes
   first links before title: 
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
 data-types.html: 18812 bytes, breadcrumb element 1, links 43 (to ref/ 0), before title 0, jsondata 0
   category-like links: ../documentation-center examples referencelist index language-fundamentals entering-commands matrices-and-arrays data-types numeric-types characters-and-strings date-and-time-operations categorical-arrays tables timetables structures cell-arrays function-handles map-containers time-series data-type-identification data-type-conversion operators-and-elementary-operations control-flow matlab_prog/fundamental-matlab-classes release-notes
   first links before title: 
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
 numeric-types.html: 32366 bytes, breadcrumb element 1, links 65 (to ref/ 27), before title 0, jsondata 0
   category-like links: ../documentation-center examples referencelist index language-fundamentals data-types numeric-types characters-and-strings date-and-time-operations categorical-arrays tables timetables structures cell-arrays function-handles map-containers time-series data-type-identification data-type-conversion matlab_prog/floating-point-numbers matlab_prog/single-precision-math matlab_prog/integers matlab_prog/integer-arithmetic matlab_prog/complex-numbers matlab_prog/infinity-and-nan matlab_prog/identifying-numeric-classes matlab_prog/display-format-for-numeric-values matlab_prog/combining-unlike-integer-types matlab_prog/combining-integer-and-noninteger-data matlab_prog/empty-matrices matlab_prog/concatenation-examples matlab_prog/specify-hexadecimal-and-binary-numbers release-notes
   first links before title: 
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
 ref/zeros.html: 65691 bytes, breadcrumb element 1, links 27 (to ref/ 0), before title 0, jsondata 0
   category-like links: ../../documentation-center ../examples ../referencelist ../index ../language-fundamentals ../matrices-and-arrays zeros ../../parallel-computing/distributed.zeros complex eye false ones rand size ../matlab_oop/class-support-for-array-creation-functions ../matlab_prog/preallocating-arrays ../release-notes
   first links before title: 
+  breadcrumb path: language-fundamentals>matrices-and-arrays
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
 ref/int8.html: 31781 bytes, breadcrumb element 1, links 27 (to ref/ 0), before title 0, jsondata 0
   category-like links: ../../documentation-center ../examples ../referencelist ../index ../language-fundamentals ../data-types ../numeric-types ../matlab_prog/integers int8 ../tall-arrays ../../parallel-computing/run-matlab-functions-on-a-gpu ../../parallel-computing/run-matlab-functions-with-distributed-arrays cast int16 int32 int64 typecast uint8 ../matlab_prog/identifying-numeric-classes ../matlab_prog/specify-hexadecimal-and-binary-numbers ../release-notes
   first links before title: 
+  breadcrumb path: language-fundamentals>data-types>numeric-types
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
 ref/strcat.html: 36363 bytes, breadcrumb element 1, links 20 (to ref/ 0), before title 0, jsondata 0
   category-like links: ../../documentation-center ../examples ../referencelist ../index ../language-fundamentals ../data-types ../characters-and-strings strcat cat cellstr horzcat join strjoin vertcat ../release-notes
   first links before title: 
+  breadcrumb path: language-fundamentals>data-types>characters-and-strings
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
 ref/sin.html: 36052 bytes, breadcrumb element 1, links 22 (to ref/ 0), before title 0, jsondata 0
   category-like links: ../../documentation-center ../examples ../referencelist ../index ../mathematics ../elementary-math ../trigonometry sin ../tall-arrays ../../parallel-computing/run-matlab-functions-on-a-gpu ../../parallel-computing/run-matlab-functions-with-distributed-arrays asin asind sind sinh double.sinpi ../release-notes
   first links before title: 
+  breadcrumb path: mathematics>elementary-math>trigonometry
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
+ref/plus.html: 54396 bytes, breadcrumb element 1, links 31 (to ref/ 0), before title 0, jsondata 0
+  category-like links: ../../documentation-center ../examples ../referencelist ../index ../language-fundamentals ../operators-and-elementary-operations ../arithmetic-operators ../mathematics ../elementary-math ../arithmetic plus ../matlab_prog/compatible-array-sizes-for-basic-operations ../tall-arrays ../../parallel-computing/run-matlab-functions-on-a-gpu ../../parallel-computing/run-matlab-functions-with-distributed-arrays cumsum minus sum uplus ../matlab_prog/array-vs-matrix-operations ../matlab_prog/operator-precedence ../matlab_prog/matlab-operators-and-special-characters ../release-notes
+  first links before title: 
+  breadcrumb path: language-fundamentals>operators-and-elementary-operations>arithmetic-operators
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
+ref/abs.html: 38706 bytes, breadcrumb element 1, links 26 (to ref/ 0), before title 0, jsondata 0
+  category-like links: ../../documentation-center ../examples ../referencelist ../index ../mathematics ../elementary-math ../complex-numbers abs ../tall-arrays ../../parallel-computing/run-matlab-functions-on-a-gpu ../../parallel-computing/run-matlab-functions-with-distributed-arrays angle hypot imag norm real sign unwrap ../release-notes
+  first links before title: 
+  breadcrumb path: mathematics>elementary-math>complex-numbers
+helpfuncbycat.xml (start): <?xml version="1.0" encoding="utf-8"?> <toc version="2.0"> <tocitem target="functionlistbycat.html">Functions <tocitem target="language-fundamentals.html">Language Fundamentals <tocitem target="entering-commands.html">Entering Commands <tocitem target="ref/ans.html"> <name>ans</name> <purpose>Most recent answer</purpose> </tocitem> <tocitem target="ref/clc.html"> <name>clc</name> <purpose>Clear Command Window</purpose> </tocitem> <tocitem target="ref/diary.html"> <name>diary</name> <purpose>Log Command Window text to file</purpose> </tocitem> <tocitem target="ref/format.html"> <name>format</name> <purpose>Set Command Window output display format</purpose> </tocitem> <tocitem target="ref/home.html"> <name>home</name> <purpose>Send cursor home</purpose> </tocitem> <tocitem target="ref/iskeyword.html"> <name>iskeyword</name> <purpose>Determine whether input is MATLAB keyword</purpose> </tocitem> <tocitem target="ref/more.html"> <name>more</name> <purpose>Control paged output in Command Window</purpose> </tocitem> <tocitem target="ref/commandwindow.html"> <name>Command Window</name> <purpose>Select the Command Window </purpose> </tocitem> <tocitem target="ref/commandhistory.html"> <name>Command History Window</name> <purpose>Open Command History window</purpose> </tocitem> <tocitem target="ref/syntax.html"> <name>syntax</name> <purpose>Two ways to call MATLAB functions</purpose> </tocitem> </tocitem> <tocitem target="matrices-and-arrays.html">Matrices and Arrays <tocitem target="ref/zeros.html"> <name>zeros</name> <purpose>Create array of all zeros</purpose> </tocitem> <tocitem target="ref/ones.html"> <name>ones</name> <purpose>Create array of all ones</purpose> </tocitem> <tocitem target="ref/rand.html"> <name>rand</name> <purpose>Uniformly distributed random numbers</purpose> </tocitem> <tocitem target="ref/true.html"> <name>true</name> <purpose>Logical 1 (true)</purpose> </tocitem> <tocitem target="ref/false.html"> <name>false</name> <purpose>Logical 0 (false)</purpose> </tocitem> <tocitem target="ref/eye.html"> <name>eye</name> <purpose>Identity matrix</purpose> </tocitem> <tocitem target="ref/diag.html"> <name>diag</name> <purpose>Create diagonal matrix or get diagonal elements of matrix</purpose> </tocitem> <tocitem target="ref/blkdiag.html"> <name>blkdiag</name> <purpose>Block diagonal matrix</purpose> </tocitem> <tocitem target="ref/cat.html"> <name>cat</name> <purpose>Concatenate arrays</purpose> </tocitem> <tocitem target="ref/horzcat.html"> <name>horzcat</name> <purpose>Concatenate arrays horizontally</purpose> </tocitem> <tocitem target="ref/vertcat.html"> <name>vertcat</name> <purpose>Concatenate arrays vertically</purpose> </tocitem> <tocitem target="ref/repelem.html"> <name>repelem</name> <purpose>Repeat copies of array elements</purpose> </tocitem> <tocitem target="ref/repmat.html"> <name>repmat</name> <purpose>Repeat copies of array</purpose> </tocitem> <tocitem target="ref/linspace.html"> <name>linspace</name> <purpose>Generate line
+referencelist_function_cat.xml (start): <?xml version="1.0" encoding="utf-8"?><data xmlns="https://www.mathworks.com/help/ref/data" count="2570"><cat target="index.html"><title>MATLAB</title><cat target=""><ref target="ref/plot.html" name="plot" init="P"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>2-D line plot</purpose></ref><ref target="ref/if.html" name="if, elseif, else" init="I"><ext name="codegen" value="yes"/><purpose>Execute statements if condition is true</purpose></ref><ref target="ref/legend.html" name="legend" init="L"><purpose>Add legend to axes</purpose></ref><ref target="ref/function.html" name="function" init="F"><purpose>Declare function name, inputs, and outputs</purpose></ref><ref target="ref/axis.html" name="axis" init="A"><purpose>Set axis limits and aspect ratios</purpose></ref><ref target="ref/fprintf.html" name="fprintf" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><purpose>Write data to text file</purpose></ref><ref target="ref/find.html" name="find" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="tall" value="limited"/><purpose>Find indices and values of nonzero elements</purpose></ref><ref target="ref/fft.html" name="fft" init="F"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="yes"/><purpose>Fast Fourier transform</purpose></ref><ref target="ref/for.html" name="for" init="F"><ext name="codegen" value="limited"/><purpose>for loop to repeat specified number of times</purpose></ref><ref target="ref/save.html" name="save" init="S"><purpose>Save workspace variables to file</purpose></ref><ref target="ref/scatter.html" name="scatter" init="S"><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="tall" value="limited"/><purpose>Scatter plot</purpose></ref><ref target="ref/sum.html" name="sum" init="S"><ext name="codegen" value="limited"/><ext name="distributedarrays" value="limited"/><ext name="gpuarrays" value="limited"/><ext name="gpucodegen" value="limited"/><ext name="tall" value="yes"/><purpose>Sum of array elements</purpose></ref><ref target="ref/linspace.html" name="linspace" init="L"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="limited"/><purpose>Generate linearly spaced vector</purpose></ref><ref target="ref/size.html" name="size" init="S"><ext name="codegen" value="yes"/><ext name="distributedarrays" value="yes"/><ext name="gpuarrays" value="yes"/><ext name="gpucodegen" value="yes"/><ext name="tall" value="yes"/><purpose>Array size</purpose></ref><ref target="ref/colormap.html" name="colormap" init="C"><purpose>View and set current colormap</purpose></ref><ref target="ref/disp.html" name="disp" init="D"><purpose>Display value of va
