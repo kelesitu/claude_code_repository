@@ -642,3 +642,54 @@ int mrt_bi_bsxfun(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
     mrt_free(x[1]);
     return rc;
 }
+
+/* [lower, upper] = bandwidth(A), bandwidth(A, 'lower' | 'upper'): the
+   lower and upper bandwidth of a 2-D matrix (models go to the Control
+   layer through the object dispatch) */
+int mrt_bi_bandwidth(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *a;
+    mrt_int m, n, i, j, lo = 0, up = 0;
+    int which = 0;                   /* 0 both, 1 lower, 2 upper */
+    char t[8];
+    MRT_ARGS(1, 2, nin == 2 ? 1 : 2);
+    a = in[0];
+    if ((a->cls != MRT_DOUBLE && a->cls != MRT_LOGICAL && a->cls != MRT_CHAR) || a->nd > 2) {
+        return mrt_error(c, "MATLAB:bandwidth:inputMustBe2DNumeric",
+                         "First input must be a 2-D numeric or logical matrix.");
+    }
+    if (nin == 2) {
+        if (in[1]->cls != MRT_CHAR || mrt_get_string(c, in[1], t, sizeof t) ||
+            (strcmp(t, "lower") != 0 && strcmp(t, "upper") != 0)) {
+            mrt_clear_error(c);
+            return mrt_error(c, "MATLAB:bandwidth:invalidType",
+                             "Second input must be 'lower' or 'upper'.");
+        }
+        which = t[0] == 'l' ? 1 : 2;
+    }
+    m = a->dim[0];
+    n = a->n > 0 ? a->n / m : 0;
+    for (j = 0; j < n; j++) {
+        for (i = 0; i < m; i++) {
+            mrt_int k = i + j * m;
+            int nz = a->cplx ? (((const mrt_z *)a->data)[k].re != 0 || ((const mrt_z *)a->data)[k].im != 0)
+                             : mrt__getd(a, k) != 0;
+            if (nz) {
+                if (i - j > lo) lo = i - j;
+                if (j - i > up) up = j - i;
+            }
+        }
+    }
+    if (which) {
+        return mrt__ret(out, mrt_scalar(c, (double)(which == 1 ? lo : up)));
+    }
+    if (mrt__ret(out, mrt_scalar(c, (double)lo))) {
+        return MRT_ERR;
+    }
+    if (nout > 1 && mrt__ret(out + 1, mrt_scalar(c, (double)up))) {
+        mrt_free(out[0]);
+        out[0] = NULL;
+        return MRT_ERR;
+    }
+    return 0;
+}
