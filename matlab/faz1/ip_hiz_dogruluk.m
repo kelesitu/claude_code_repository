@@ -137,12 +137,12 @@ rehash;
 
 % ---- accuracy (warnings of both sides are shown and compared) ---------------
 S = struct('ad', {}, 'nalan', {}, 'say', {}, 'maxRel', {}, 'maxUlp', {}, 'cg', {}, ...
-           'fark', {}, 'tM', {}, 'tC', {}, 'tG', {});
+           'fark', {}, 'tM', {}, 'tC', {}, 'tG', {}, 'prof', {});
 for i = 1:numel(L)
     f = L(i).ad;
     hasCg = exist([f '_cg'], 'file') == 3;
     r = struct('ad', f, 'nalan', 0, 'say', zeros(1, 4), 'maxRel', 0, 'maxUlp', 0, ...
-               'cg', [], 'fark', {{}}, 'tM', NaN, 'tC', NaN, 'tG', NaN);
+               'cg', [], 'fark', {{}}, 'tM', NaN, 'tC', NaN, 'tG', NaN, 'prof', []);
     if hasCg
         r.cg = struct('say', zeros(1, 4), 'maxRel', 0, 'maxUlp', 0);
     end
@@ -188,12 +188,16 @@ for i = 1:numel(S)
     f = S(i).ad;
     V = L(i).vakalar;
     S(i).tM = olc(f, V, o.Sure);
+    try, feval([f '_c'], '__ipc_prof__'); catch, end      % reset the statistics
     S(i).tC = olc([f '_c'], V, o.Sure);
+    try, S(i).prof = feval([f '_c'], '__ipc_prof__'); catch, end
     if ~isempty(S(i).cg)
         S(i).tG = olc([f '_cg'], V, o.Sure);
     end
 end
 warning(ws);
+bench = [];
+try, bench = feval([S(1).ad '_c'], '__ipc_bench__'); catch, end
 
 % ---- report -----------------------------------------------------------------
 rdir = fullfile(here, 'out');
@@ -241,6 +245,22 @@ if any(totg)
     p('Coder fields: ESIT %d, ULP4 %d, YAKIN %d, FARKLI %d; on the functions Coder built: ', totg);
     p('MATLAB %.1f us, C %.1f us, Coder %.1f us\n', 1e6 * sum([S(hg).tM]), 1e6 * sum([S(hg).tC]), ...
       1e6 * sum([S(hg).tG]));
+end
+p('\nOur C per call in microseconds, by part (in: MATLAB -> C values, code: the converted code,\n');
+p('rng: MATLAB''s random stream, out: C -> MATLAB values, mex: the rest of the call as MATLAB times it),\n');
+p('values: C values created per call, err: calls ending in an error per call\n');
+p('%-14s %9s %9s %9s %9s %9s %9s %9s %6s\n', 'function', 't C', 'in', 'code', 'rng', 'out', 'mex', ...
+  'values', 'err');
+for i = 1:numel(S)
+    P = S(i).prof;
+    if isempty(P) || ~isstruct(P) || P.calls == 0, continue; end
+    n = P.calls;
+    p('%-14s %9.1f %9.1f %9.1f %9.1f %9.1f %9.1f %9.0f %6.2f\n', S(i).ad, 1e6 * S(i).tC, P.in_us / n, ...
+      P.run_us / n, P.rng_us / n, P.out_us / n, 1e6 * S(i).tC - P.total_us / n, P.values / n, P.errors / n);
+end
+if isstruct(bench)
+    p('machine: malloc+free %.1f ns, mrt scalar %.1f ns, mrt 10x10 %.1f ns, clock %.1f ns\n', ...
+      bench.malloc_free_ns, bench.mrt_scalar_ns, bench.mrt_new_100_ns, bench.clock_ns);
 end
 p('\nDifferences of our C (field: kind, details):\n');
 for i = 1:numel(S)

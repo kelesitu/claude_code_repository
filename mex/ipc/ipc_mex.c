@@ -37,8 +37,18 @@
  *     rand/randn/... continue MATLAB's own sequence; calls that use no
  *     random numbers do not touch MATLAB's generator (no cost).
  *
- * Thread safety: no global state; the context is allocated per call.
+ * Thread safety: no global state but timing statistics; the context is
+ * allocated per call.
+ *
+ * Timing: <name>_c('__ipc_prof__') returns and resets the time spent per
+ * part of the calls since the last such call (input conversion, the
+ * converted code, MATLAB's random stream, output conversion, values
+ * created); <name>_c('__ipc_bench__') times malloc/free and small mrt
+ * values on this machine.
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 199309L      /* clock_gettime */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +65,96 @@ int IPC_ENTRY(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in);
 
 #define STR2(x) #x
 #define STR(x) STR2(x)
+
+/* ---- timing statistics ------------------------------------------------------ */
+#ifdef _WIN32
+__declspec(dllimport) int __stdcall QueryPerformanceCounter(long long *c);
+__declspec(dllimport) int __stdcall QueryPerformanceFrequency(long long *f);
+static double now_us(void)
+{
+    long long c = 0, f = 1;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (double)c * 1e6 / (double)f;
+}
+#else
+#include <time.h>
+static double now_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec * 1e6 + (double)t.tv_nsec * 1e-3;
+}
+#endif
+extern long long mrt__nnew;          /* values created (mrt_core.c) */
+/* calls, total, input, code, rng, output, values created, failed calls */
+static double g_prof[8];
+static const char *const PROF_NAMES[8] = { "calls", "total_us", "in_us", "run_us", "rng_us",
+                                           "out_us", "values", "errors" };
+
+static int prof_request(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
+{
+    char buf[16];
+    int k;
+    if (nrhs != 1 || !mxIsChar(prhs[0]) || mxGetNumberOfElements(prhs[0]) >= sizeof buf ||
+        mxGetString(prhs[0], buf, sizeof buf)) {
+        return 0;
+    }
+    if (!strcmp(buf, "__ipc_prof__")) {
+        plhs[0] = mxCreateStructMatrix(1, 1, 8, (const char **)PROF_NAMES);
+        for (k = 0; k < 8; k++) {
+            mxSetField(plhs[0], 0, PROF_NAMES[k], mxCreateDoubleScalar(g_prof[k]));
+            g_prof[k] = 0.0;
+        }
+        return 1;
+    }
+    if (!strcmp(buf, "__ipc_bench__")) {
+        static const char *const nm[4] = { "malloc_free_ns", "mrt_scalar_ns", "mrt_new_100_ns", "clock_ns" };
+        double t0, t[4];
+        int i, n = 100000;
+        mrt_ctx *c = (mrt_ctx *)malloc(sizeof(mrt_ctx));
+        volatile void *keep;
+        if (!c) {
+            return 0;
+        }
+        mrt_ctx_init(c);
+        t0 = now_us();
+        for (i = 0; i < n; i++) {
+            void *q = malloc(200);
+            keep = q;
+            free(q);
+        }
+        t[0] = (now_us() - t0) * 1e3 / n;
+        t0 = now_us();
+        for (i = 0; i < n; i++) {
+            mrt_val *v = mrt_scalar(c, (double)i);
+            keep = v;
+            mrt_free(v);
+        }
+        t[1] = (now_us() - t0) * 1e3 / n;
+        t0 = now_us();
+        for (i = 0; i < n; i++) {
+            mrt_val *v = mrt_new2(c, MRT_DOUBLE, 0, 10, 10);
+            keep = v;
+            mrt_free(v);
+        }
+        t[2] = (now_us() - t0) * 1e3 / n;
+        t0 = now_us();
+        for (i = 0; i < n; i++) {
+            (void)now_us();
+        }
+        t[3] = (now_us() - t0) * 1e3 / n;
+        (void)keep;
+        free(c);
+        plhs[0] = mxCreateStructMatrix(1, 1, 4, (const char **)nm);
+        for (k = 0; k < 4; k++) {
+            mxSetField(plhs[0], 0, nm[k], mxCreateDoubleScalar(t[k]));
+        }
+        return 1;
+    }
+    (void)nlhs;
+    return 0;
+}
 
 /* MATLAB function call that returns nonzero instead of throwing */
 static int callml(int nlhs, mxArray **plhs, int nrhs, mxArray **prhs, const char *fn)
@@ -768,6 +868,7 @@ static void call_free(call_t *k)
 static void fail(call_t *k)
 {
     char id[128], msg[1024];
+    g_prof[7] += 1.0;
     strcpy(id, k->c ? k->c->errid : "MATLAB:nomem");
     strcpy(msg, k->c ? k->c->errmsg : "Out of memory.");
     call_free(k);
@@ -781,6 +882,13 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
 {
     call_t k;
     int i, rc, nslot;
+    double t0, t1, t2;
+    long long n0 = mrt__nnew;
+    if (nrhs == 1 && mxIsChar(prhs[0]) && prof_request(nlhs, plhs, nrhs, prhs)) {
+        return;
+    }
+    t0 = now_us();
+    g_prof[0] += 1.0;
     memset(&k, 0, sizeof k);
     k.c = (mrt_ctx *)malloc(sizeof(mrt_ctx));
     if (!k.c) {
@@ -814,7 +922,11 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
        written back only then */
     k.c->rng_pull = rng_from_matlab;
 #endif
+    t1 = now_us();
+    g_prof[2] += t1 - t0;
     rc = IPC_ENTRY(k.c, nlhs, k.out, nrhs, k.in);
+    t2 = now_us();
+    g_prof[3] += t2 - t1;
 #ifdef IPC_RNG
     if (k.c->rng_used) {
         /* the stream advances even when the call fails */
@@ -829,7 +941,10 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         strcpy(k.c->errmsg, msg);
     }
 #endif
+    t1 = now_us();
+    g_prof[4] += t1 - t2;
     if (rc) {
+        g_prof[1] += t1 - t0;
         fail(&k);
     }
     for (i = 0; i < nslot; i++) {
@@ -856,4 +971,8 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         fail(&k);
     }
     call_free(&k);
+    t2 = now_us();
+    g_prof[5] += t2 - t1;
+    g_prof[1] += t2 - t0;
+    g_prof[6] += (double)(mrt__nnew - n0);
 }

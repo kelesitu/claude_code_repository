@@ -169,12 +169,16 @@ int mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *di
    multiple of 16, so the data is aligned for any element type) */
 #define HDR ((sizeof(mrt_val) + 15u) & ~(size_t)15u)
 
+/* number of values created (statistics of the MEX gateway) */
+long long mrt__nnew = 0;
+
 mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
 {
     mrt_val *v;
     size_t es, bytes;
     int ndo;
     mrt_int d[MRT_MAXND], n;
+    mrt__nnew++;
     if (mrt__norm_dims(c, nd, dim, &ndo, d, &n)) {
         return NULL;
     }
