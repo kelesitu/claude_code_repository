@@ -1250,8 +1250,13 @@ int mrt_bi_rng(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     mrt_val *prev = NULL;
     mrt_rng tmp;
+    /* rng(seed, type), rng('default') and rng(settings) without an output
+       set the whole state: the host's state is not read first (it is
+       written back after the call) */
+    int fresh = !c->rng_used && nout == 0 && nin >= 1 &&
+                (in[0]->cls == MRT_STRUCT ? nin == 1 : (nin == 2 || mrt_is_string(in[0], "default")));
     MRT_ARGS(0, 2, 1);
-    if (rng_touch(c)) {
+    if (!fresh && rng_touch(c)) {
         return MRT_ERR;
     }
     if (nout >= 1 || nin == 0) {
@@ -1299,6 +1304,9 @@ int mrt_bi_rng(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
             }
             c->rng = tmp;
         }
+    }
+    if (fresh) {
+        c->rng_used = 1;
     }
     if (prev) {
         return mrt__ret(out, prev);

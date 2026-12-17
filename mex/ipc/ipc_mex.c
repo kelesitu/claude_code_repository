@@ -898,6 +898,29 @@ static int rng_push_fast(mrt_ctx *c)
     unsigned int *w;
     int k, ok = 1;
     g_rng_gs = NULL;
+    if (!gs && g_rng_mode >= 0) {
+        /* the code set the whole state (rng(seed, type), ...) without
+           reading MATLAB's: the global stream and its Seed now */
+        mxArray *sd = NULL;
+        gs = global_stream();
+        if (gs && (!prop_is(gs, "Type", "mt19937ar") || !prop_is(gs, "NormalTransform", "Ziggurat") ||
+                   !prop_flag(gs, "Antithetic", 0) || !prop_flag(gs, "FullPrecision", 1))) {
+            mxDestroyArray(gs);
+            gs = NULL;
+        }
+        if (gs) {
+            sd = mxGetProperty(gs, 0, "Seed");
+            if (!sd || !mxIsUint32(sd) || mxGetNumberOfElements(sd) != 1) {
+                mxDestroyArray(gs);
+                gs = NULL;
+            } else {
+                g_rng_seed = (double)*(const unsigned int *)mxGetData(sd);
+            }
+        }
+        if (sd) {
+            mxDestroyArray(sd);
+        }
+    }
     if (!gs) {
         return 1;
     }

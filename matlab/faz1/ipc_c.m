@@ -423,7 +423,8 @@ G = struct('X', X, 'vars', {vars}, 'nt', 0, 'maxt', 0, 'nl', 0, 'maxl', 0, ...
     'ins', {{}}, 'outs', {{}}, 'anon', false, 'nfn', 0, 'ncv', 0, 'dynout', '', ...
     'ty', false, 'S', struct(), 'loops', {{}}, 'noubox', false, 'nds', 0, 'nbs', 0, ...
     'dop', struct('sid', {}, 'kind', {}, 'nf', {}, 'ln', {}), 'forstk', zeros(0, 2), 'spec', struct(), ...
-    'dlab', struct('sid', {}, 'kind', {}, 'nf', {}, 'ln', {}), 'dres', {{}}, 'sv', false, 'svbad', false);
+    'dlab', struct('sid', {}, 'kind', {}, 'nf', {}, 'ln', {}), 'dres', {{}}, 'sv', false, 'svbad', false, ...
+    'gok', false, 'gsid', 0, 'gln', 0);
 end
 
 function [L, useful] = decls(G, body)
@@ -592,6 +593,13 @@ if lb
     L = [L, {sprintf('DB_%d:', s.sid), '    ;'}];
     G.dres{end + 1} = {s.sid, 'B', G.forstk(:, 2)'};
 end
+gok = G.gok;
+G.gok = G.ty && ~G.anon && ~G.noubox && strcmp(s.k, 'assign') && isfield(s, 'sid') && rerunnable(s, G);
+G.gsid = 0;
+if G.gok
+    G.gsid = s.sid;
+    G.gln = s.ln;
+end
 switch s.k
     case 'expr'
         [Ls, G] = st_expr(s, G);
@@ -657,6 +665,7 @@ switch s.k
     otherwise
         err(s, ['desteklenmeyen deyim: ' s.k]);
 end
+G.gok = gok;
 L = [L, indent(Ls)];
 if la
     % the typed version hands over after this statement
@@ -3742,7 +3751,8 @@ switch op
     case {'^', '.^'}
         okexp = intlit(e.a{2});
         okbase = nonneglit(e.a{1});
-        if sa && sb && (okexp || okbase)
+        if sa && sb && (okexp || okbase || G.gok)
+            % (G.gok: a complex power hands the statement over, guarded)
             t = 'd';
         elseif (sa || a == 'D') && (sb || b == 'D') && (okexp || (okbase && strcmp(op, '.^')))
             t = 'D';
@@ -3846,6 +3856,10 @@ switch name
             t = 'd';
         elseif D1
             t = 'D';
+        end
+    case guarded_fns()
+        if d1 && G.gok
+            t = 'd';   % a complex value hands the statement over (guarded)
         end
     case {'mod', 'rem', 'atan2', 'hypot'}
         if n == 2 && all(at == 'd')
@@ -4041,7 +4055,7 @@ switch e.k
         ok = isvar(b.s, G) || any(strcmp(b.s, {'abs', 'floor', 'ceil', 'fix', 'round', 'sign', 'exp', ...
             'sin', 'cos', 'tan', 'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'mod', 'rem', 'atan2', 'hypot', ...
             'max', 'min', 'isnan', 'isinf', 'isfinite', 'double', 'numel', 'length', 'ndims', 'isempty', ...
-            'size', 'eps'})) || ucall_s(e, G);
+            'size', 'eps'})) || ucall_s(e, G) || (G.gok && any(strcmp(b.s, guarded_fns())));
     otherwise
         ok = false;
 end
@@ -4252,7 +4266,13 @@ switch op
     case {'\', '.\'}
         [x, G] = cdiv(B, A, G);
     case {'^', '.^'}
-        x = ['mrt_k_pow(' A ', ' B ')'];
+        if intlit(e.a{2}) || nonneglit(e.a{1}) || ~G.gok
+            x = ['mrt_k_pow(' A ', ' B ')'];
+        else
+            [x, G] = newds(G);
+            [Lg, G] = guard(sprintf('mrt_k_rpow(%s, %s, &%s)', A, B, x), G);
+            L = [L, Lg];
+        end
     case {'==', '<', '<=', '>', '>='}
         x = ['(' A ' ' op ' ' B ')'];
     case '~='
@@ -4381,8 +4401,86 @@ switch name
         x = ['(' name '(' xs{1} ') != 0)'];
     case 'double'
         x = dval(xs{1}, ts(1));
+    case guarded_fns()
+        [x, G] = newds(G);
+        [Lg, G] = guard(sprintf('mrt_k_real1(MRT_K_%s, %s, &%s)', upper(name), dval(xs{1}, ts(1)), x), G);
+        L = [L, Lg];
     otherwise
         error('ipc:c:tip', 'fonksiyon %s', name);
+end
+end
+
+function f = guarded_fns()
+% scalar functions whose value is complex for some real arguments: typed
+% with a guard (guard) in a statement that can run again (rerunnable)
+f = {'sqrt', 'log', 'log2', 'log10', 'log1p', 'asin', 'acos', 'acosh', 'atanh'};
+end
+
+function [L, G] = guard(cond, G)
+% cond (C, true when the value is real) or the generic code from the
+% start of the statement: as Coder, the typed code computes real values;
+% a complex one (rare) is left to the generic code
+[Ld, G] = deopt_point(G.gsid, 'B', G, G.gln);
+L = [{sprintf('if (!%s) {', cond)}, indent(Ld), {'}'}];
+end
+
+function ok = rerunnable(s, G)
+% the statement has no effect before its value is assigned (it calls no
+% function but those of pure math and indexes no value that may be a
+% function handle): the generic code can run it again from its start
+ok = pure_node(s.a{2}, G);
+lhs = s.a{1};
+while ok && any(strcmp(lhs.k, {'index', 'field', 'dynfield'}))
+    for i = 2:numel(lhs.a)
+        ok = ok && pure_node(lhs.a{i}, G);
+    end
+    lhs = lhs.a{1};
+end
+ok = ok && strcmp(lhs.k, 'id');
+end
+
+function ok = pure_node(e, G)
+ok = true;
+if ~isstruct(e)
+    return;
+end
+switch e.k
+    case 'index'
+        b = e.a{1};
+        if strcmp(b.k, 'id')
+            if isvar(b.s, G)
+                ok = ~strcmp(e.s, '()') || (isstruct(G.S) && isfield(G.S, b.s) && any(G.S.(b.s) == 'dDbeu'));
+            else
+                ok = ~any(strcmp({G.X.U.name}, b.s)) && any(strcmp(b.s, [guarded_fns(), {'abs', 'floor', ...
+                    'ceil', 'fix', 'round', 'sign', 'exp', 'sin', 'cos', 'tan', 'atan', 'sinh', 'cosh', 'tanh', ...
+                    'asinh', 'mod', 'rem', 'atan2', 'hypot', 'max', 'min', 'eps', 'isnan', 'isinf', 'isfinite', ...
+                    'double', 'numel', 'length', 'ndims', 'isempty', 'size', 'sum', 'prod', 'norm', 'mean', ...
+                    'zeros', 'ones', 'power', 'times', 'plus', 'minus', 'rdivide', 'mtimes', 'mpower', ...
+                    'exp', 'real', 'imag', 'conj', 'transpose', 'ctranspose'}]));
+            end
+        else
+            ok = pure_node(b, G);
+        end
+        for i = 2:numel(e.a)
+            ok = ok && pure_node(e.a{i}, G);
+        end
+    case 'id'
+        ok = isvar(e.s, G) || any(strcmp(e.s, {'pi', 'eps', 'Inf', 'inf', 'NaN', 'nan', 'true', 'false', ...
+            'end', 'nargin', 'nargout'}));
+    case {'num', 'str', 'colon', 'end'}
+        ok = true;
+    case {'binop', 'unop', 'postfix', 'paren', 'range', 'matrix', 'cell', 'row', 'field', 'dynfield'}
+        for i = 1:numel(e.a)
+            if iscell(e.a{i})
+                for j = 1:numel(e.a{i})
+                    ok = ok && pure_node(e.a{i}{j}, G);
+                end
+            else
+                ok = ok && pure_node(e.a{i}, G);
+            end
+        end
+    otherwise
+        ok = false;
 end
 end
 

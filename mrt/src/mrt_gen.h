@@ -353,6 +353,13 @@ double mrt_k_sign(double x);
 double mrt_k_max(double a, double b);
 double mrt_k_min(double a, double b);
 double mrt_k_eps(double x);
+/* functions whose value leaves the real line for some real arguments: 1
+   and the real value in *r, or 0 when the value is complex (the typed code
+   then hands the statement over to the generic code) */
+enum { MRT_K_SQRT, MRT_K_LOG, MRT_K_LOG2, MRT_K_LOG10, MRT_K_LOG1P, MRT_K_ASIN, MRT_K_ACOS, MRT_K_ACOSH,
+       MRT_K_ATANH };
+int mrt_k_real1(int op, double x, double *r);
+int mrt_k_rpow(double x, double y, double *r);
 
 /* typed code handing over to the generic code (deopt): a note for tests
    (built with MRT_DEOPT_TRACE), nothing otherwise */

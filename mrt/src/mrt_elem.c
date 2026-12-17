@@ -978,6 +978,20 @@ int mrt__pow_real(double x, double y, double *r)
     return !cx;
 }
 
+int mrt_k_rpow(double x, double y, double *r)
+{
+    return mrt__pow_real(x, y, r);
+}
+
+int mrt_k_real1(int op, double x, double *r)
+{
+    static const int u[] = { U_SQRT, U_LOG, U_LOG2, U_LOG10, U_LOG1P, U_ASIN, U_ACOS, U_ACOSH, U_ATANH };
+    int cx = 0;
+    mrt_z zr = { 0.0, 0.0 };
+    *r = ureal(u[op], x, &cx, &zr);
+    return !cx;
+}
+
 double mrt_k_mod(double x, double y) { return mod_r(x, y); }
 double mrt_k_rem(double x, double y) { return rem_r(x, y); }
 double mrt_k_atan2(double y, double x) { return atan2_r(y, x); }
