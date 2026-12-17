@@ -100,7 +100,7 @@ struct mrt_val {
                           element-major: element i field j at i*nf + j) /
                           mrt_fhandle (func) / mrt_object (object) */
     int nf;            /* struct: number of fields */
-    int pool;          /* 1: the block comes from the small-value pool */
+    int pool;          /* 1, 2: the block comes from the small or medium value pool */
     char **fn;         /* struct: field names (owned) */
 };
 

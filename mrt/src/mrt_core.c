@@ -178,6 +178,11 @@ int mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *di
    malloc/free pair, which costs 3-10 times more on Windows' heap. */
 #define POOL_SZ (HDR + 64u)
 #define POOL_MAX 4096
+/* a second pool for medium values (up to 512 bytes of data: an 8x8 double
+   matrix, a 64-element vector), which otherwise go to the heap at every
+   step of a loop */
+#define POOL2_SZ (HDR + 512u)
+#define POOL2_MAX 1024
 #if defined(__SANITIZE_ADDRESS__) || defined(MRT_NO_POOL)
 #define USE_POOL 0
 #else
@@ -190,6 +195,8 @@ int mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *di
 #endif
 static MRT_TLS void *g_pool = NULL;
 static MRT_TLS int g_npool = 0;
+static MRT_TLS void *g_pool2 = NULL;
+static MRT_TLS int g_npool2 = 0;
 
 static mrt_val *pool_get(void)
 {
@@ -202,8 +209,30 @@ static mrt_val *pool_get(void)
     return (mrt_val *)malloc(POOL_SZ);
 }
 
+static mrt_val *pool2_get(void)
+{
+    void *b = g_pool2;
+    if (b) {
+        g_pool2 = *(void **)b;
+        g_npool2--;
+        return (mrt_val *)b;
+    }
+    return (mrt_val *)malloc(POOL2_SZ);
+}
+
+/* a block back to its pool (v->pool: 1 small, 2 medium) */
 static void pool_put(mrt_val *v)
 {
+    if (v->pool == 2) {
+        if (g_npool2 >= POOL2_MAX) {
+            free(v);
+            return;
+        }
+        *(void **)v = g_pool2;
+        g_pool2 = v;
+        g_npool2++;
+        return;
+    }
     if (g_npool >= POOL_MAX) {
         free(v);
         return;
@@ -221,6 +250,12 @@ void mrt_pool_trim(void)
         free(b);
     }
     g_npool = 0;
+    while (g_pool2) {
+        void *b = g_pool2;
+        g_pool2 = *(void **)b;
+        free(b);
+    }
+    g_npool2 = 0;
 }
 
 /* usable size of a malloc block (0: unknown, then every growth asks
@@ -264,7 +299,7 @@ int mrt__grow_lin(mrt_val **a, int nd, const mrt_int *dim)
     need = HDR + (size_t)(n1 > 0 ? n1 : 1) * es;
     old = HDR + (size_t)(n0 > 0 ? n0 : 1) * es;
     if (v->pool) {
-        if (need > POOL_SZ) {
+        if (need > (v->pool == 2 ? POOL2_SZ : POOL_SZ)) {
             mrt_val *w = (mrt_val *)malloc(need + need / 2);
             if (!w) {
                 return 1;
@@ -382,6 +417,12 @@ static MRT_NOINL mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd,
             if (v) {
                 memset(v, 0, HDR + nb);
                 v->pool = 1;
+            }
+        } else if (USE_POOL && HDR + nb <= POOL2_SZ) {
+            v = pool2_get();
+            if (v) {
+                memset(v, 0, HDR + nb);
+                v->pool = 2;
             }
         } else {
             v = (mrt_val *)calloc(1, HDR + nb);

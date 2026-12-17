@@ -146,7 +146,10 @@ int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mr
     } else if (!h->anon || h->ncap == 0) {
         rc = h->fn(c, nout, out, nin, in);
     } else {
-        args = (mrt_val **)malloc((size_t)(h->ncap + nin) * sizeof(mrt_val *));
+        /* captured values, then the arguments (on the stack for the usual
+           few: an anonymous function is often called in a loop) */
+        mrt_val *buf[16];
+        args = h->ncap + nin <= 16 ? buf : (mrt_val **)malloc((size_t)(h->ncap + nin) * sizeof(mrt_val *));
         if (!args) {
             return mrt_error(c, "MATLAB:nomem", "Out of memory.");
         }
@@ -157,7 +160,9 @@ int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mr
             args[h->ncap + k] = in[k];
         }
         rc = h->fn(c, nout, out, h->ncap + nin, args);
-        free(args);
+        if (args != buf) {
+            free(args);
+        }
     }
     if (rc) {
         for (k = 0; k < nout; k++) {

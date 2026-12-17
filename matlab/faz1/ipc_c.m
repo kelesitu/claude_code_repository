@@ -2355,6 +2355,8 @@ end
 At = {};
 inD = {};
 inS = {};
+svcap = [];   % captured arrays that select the scalar version
+Asv = {};
 H0 = newctx(G.X, avars, G.file);
 H0.vars = avars;
 if G.X.tip && ~iscallnode(body, H0) && ~isvarparen(body, H0) && ~any(strcmp(params, 'varargin'))
@@ -2404,6 +2406,47 @@ if G.X.tip && ~iscallnode(body, H0) && ~isvarparen(body, H0) && ~any(strcmp(para
         else
             At = {};
         end
+        % captured values of unknown type that the body uses as real
+        % doubles
+        capA = cap(ct == 'A');
+        [cD, cS] = assumed_inputs(body, capA, avars);
+        numA = ismember(cap, [cD, cS]) & ct == 'A';
+        if useful && any(ct == 'D' | numA)
+            % a second typed version for handles made while those captured
+            % values (and the captured arrays) are real double scalars
+            % (chosen where the handle is made): the body is then scalar C
+            ct2 = ct;
+            ct2(ct2 == 'D' | numA) = 'd';
+            H2 = newctx(G.X, avars, G.file);
+            H2.fname = G.fname;
+            H2.anon = true;
+            H2.vars = avars;
+            H2.ty = true;
+            S2 = S;
+            for i = 1:numel(cap)
+                S2.(cap{i}) = ct2(i);
+            end
+            H2.S = S2;
+            ok2 = false;
+            try
+                [Lb2, rb2, H2] = ex(body, H2);
+                if isempty(inD) && isempty(inS)
+                    n2 = sprintf('a_%d_s', k);
+                else
+                    n2 = sprintf('t_a_%d_s', k);
+                end
+                [Asv, ok2] = anon_fn(n2, H2, cap, params, ct2, inS, Lb2, ...
+                    {sprintf('out[0] = mrt_ref(%s);', rb2)}, false, e);
+            catch me
+                if G.X.tipstrict
+                    rethrow(me);
+                end
+            end
+            if ok2
+                G.X = H2.X;
+                svcap = find(ct == 'D' | numA);
+            end
+        end
     end
 end
 if isempty(G.X.anon{k})
@@ -2444,8 +2487,20 @@ if isempty(G.X.anon{k})
             sprintf('    if (%s) {', strjoin(conds, ' && ')), ...
             sprintf('        return t_a_%d(c, nout, out, nin, in);', k), '    }', ...
             sprintf('    return g_a_%d(c, nout, out, nin, in);', k), '}'}];
+        if ~isempty(svcap)
+            A = [A, {''}, Asv, {''}, ...
+                {sprintf('static int a_%d_s(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)', k), '{', ...
+                sprintf('    if (%s) {', strjoin(conds, ' && ')), ...
+                sprintf('        return t_a_%d_s(c, nout, out, nin, in);', k), '    }', ...
+                sprintf('    return g_a_%d(c, nout, out, nin, in);', k), '}'}];
+        end
     end
     G.X.anon{k} = A;
+elseif ~isempty(svcap)
+    G.X.anon{k} = [G.X.anon{k}, {''}, Asv];
+end
+if ~isempty(svcap)
+    G.X.svproto{end + 1} = sprintf('static int a_%d_s(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in);', k);
 end
 % creation: capture the current values
 [t, G] = newtemp(G);
@@ -2478,7 +2533,12 @@ if ~isempty(cap)
     for i = 1:numel(cap)
         L{end + 1} = sprintf('    C_[%d] = %s;', i - 1, capref{i}); %#ok<AGROW>
     end
-    L{end + 1} = sprintf('    if (mrt_g_anon(c, "%s", a_%d, %d, C_, &%s)) {', q, k, numel(cap), t);
+    fnm = sprintf('a_%d', k);
+    if ~isempty(svcap)
+        sc = arrayfun(@(i) sprintf('C_[%d] && mrt_g_isrds(C_[%d])', i - 1, i - 1), svcap, 'UniformOutput', false);
+        fnm = sprintf('((%s) ? a_%d_s : a_%d)', strjoin(sc, ' && '), k, k);
+    end
+    L{end + 1} = sprintf('    if (mrt_g_anon(c, "%s", %s, %d, C_, &%s)) {', q, fnm, numel(cap), t);
 else
     L{end + 1} = sprintf('    if (mrt_g_anon(c, "%s", a_%d, 0, NULL, &%s)) {', q, k, t);
 end

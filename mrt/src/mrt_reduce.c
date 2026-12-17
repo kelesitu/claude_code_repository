@@ -192,6 +192,23 @@ static int sum_prod(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
     mrt_int i, k, q;
     MRT_ARGS(1, 4, 1);
     x = in[0];
+    if (nin == 1 && x->cls == MRT_DOUBLE && !x->cplx && x->nd == 2 && x->n >= 1 &&
+        (x->dim[0] == 1 || x->dim[1] == 1)) {
+        /* a real double vector: the same sequence of operations as below */
+        const double *p = (const double *)x->data;
+        double s = p[0];
+        if (prod) {
+            for (k = 1; k < x->n; k++) {
+                s *= p[k];
+            }
+        } else {
+            for (k = 1; k < x->n; k++) {
+                s += p[k];
+            }
+        }
+        y = mrt_scalar(c, s);
+        return y ? mrt__ret(out, y) : MRT_ERR;
+    }
     if (!num_like(x)) {
         return undefined_for(c, prod ? "prod" : "sum", x);
     }
@@ -783,6 +800,48 @@ static int minmax2(mrt_ctx *c, mrt_val **out, const mrt_val *a, const mrt_val *b
 
 static int minmax_red(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in, int ismax, int at);
 
+/* max(x) / min(x) of a real double vector: the scalar without the
+   general reduction (NaN skipped unless all are NaN; the first of equal
+   values, as minmax_red); 1 when not such a call */
+static int minmax_vec(mrt_ctx *c, int nout, mrt_val **out, const mrt_val *x, int ismax)
+{
+    const double *p;
+    mrt_int k, best = -1, firstnan = -1;
+    double bv = NAN;
+    if (x->cls != MRT_DOUBLE || x->cplx || x->nd != 2 || x->n < 1 || (x->dim[0] != 1 && x->dim[1] != 1)) {
+        return 1;
+    }
+    p = (const double *)x->data;
+    for (k = 0; k < x->n; k++) {
+        double v = p[k];
+        if (isnan(v)) {
+            if (firstnan < 0) {
+                firstnan = k;
+            }
+        } else if (best < 0 || (ismax ? v > bv : v < bv)) {
+            best = k;
+            bv = v;
+        }
+    }
+    if (best < 0) {
+        best = firstnan;
+        bv = p[firstnan];
+    }
+    out[0] = mrt_scalar(c, bv);
+    if (!out[0]) {
+        return MRT_ERR;
+    }
+    if (nout > 1) {
+        out[1] = mrt_scalar(c, (double)(best + 1));
+        if (!out[1]) {
+            mrt_free(out[0]);
+            out[0] = NULL;
+            return MRT_ERR;
+        }
+    }
+    return 0;
+}
+
 static int minmax(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in, int ismax)
 {
     const mrt_val *x;
@@ -790,6 +849,12 @@ static int minmax(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
     const char *fn = ismax ? "max" : "min";
     MRT_ARGS(1, 4, 2);
     x = in[0];
+    if (nin == 1) {
+        int r = minmax_vec(c, nout, out, x, ismax);
+        if (r != 1) {
+            return r;
+        }
+    }
     if (!num_like(x)) {
         return undefined_for(c, fn, x);
     }

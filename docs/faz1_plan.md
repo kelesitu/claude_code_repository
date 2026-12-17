@@ -223,6 +223,11 @@ R = ipc_c({'dosya1.m', 'dosya2.m'}, 'Out', 'uretilen.c');
   - Kütüphane: `interpn` (ve onu kullanan `interp2`/`interp3`) kübik ve 2-B/3-B lineer yollarında küçük dizi ve özyineleme olmadan yazıldı; işlem sırası aynı kaldığı için sonuçlar eskisiyle bit bit aynı (Octave'da 540 vaka).
   - Yeni dönüştürücü denemeleri: `cv_skaler.m` (skaler sürümler) ve `cv_aralik.m` (aralık döngüleri, döngü içinde devir, paylaşılan diziye atama).
   - Ölçülen etki (Linux, 3 vaka, tipli): km_optim 2.11 → 1.34 ms, km_ode 2.21 → 1.88 ms, km_ara2 0.79 → 0.50 ms, km_fourier 0.32 → 0.29 ms, km_integral 0.24 → 0.23 ms.
+  - Orta boy değer havuzu: 512 bayta kadar veri tutan değerler (8x8 matris, 64 elemanlı vektör) de iş parçacığına özel bir havuzdan alınır; döngüde her adımda yığın (heap) çağrısı yapılmaz.
+  - `x(:)` bir sütun vektöründe aynı değeri döndürür (kopya yok). Tek girdili `max`/`min`/`sum`/`prod`, gerçel double vektörde genel indirgeme yolunu kullanmaz; işlem sırası, NaN kuralı ve eşit değerlerde ilk indis aynıdır.
+  - Anonim fonksiyon çağrısında yakalanan değerler ve argümanlar (16'ya kadar) yığında toplanır, her çağrıda bellek ayrılmaz.
+  - Anonim fonksiyonun ikinci tipli sürümü: yakalanan değerlerden gövdede gerçel double kullanılanlar (örnek: `@(t,y) [y(2); -w^2*y(1)]` içindeki `w`) tutamaç oluşturulurken gerçel double skaler ise, gövdesi bu değerleri C double alan sürüm seçilir. Seçim tutamaç oluşturulurken bir kez yapılır (yakalanan değerler sonra değişmez).
+  - Ölçülen etki (Linux, 3 vaka, tipli): km_ode 1.82 → 1.67 ms (değer sayısı 36110 → 32663), km_optim 1.27 → 1.14 ms, km_integral 0.21 → 0.20 ms. Sonuçlar km/kg takımlarında, ref_temel, ref_obj, rasgele ve dönüştürücü listesinde (103 vaka, MATLAB verisi) aynı; ASan temiz.
 
 **MEX olarak derleme:** `ipc_build` dosyaları dönüştürür ve her dosya için bir MEX dosyası derler (`amac.m` → `amac_c.mexw64`). MEX dosyası özgün fonksiyonla aynı biçimde çağrılır:
 

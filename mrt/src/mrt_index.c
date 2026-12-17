@@ -392,6 +392,12 @@ int mrt_index_paren(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt
     if (a->cls == MRT_OBJECT) {
         return mrt__obj_index(c, a, ns, s, out);
     }
+    if (ns == 1 && a->nd == 2 && a->dim[1] == 1 && s[0]->cls == MRT_CHAR && s[0]->n == 1 &&
+        mrt_ch(s[0])[0] == ':') {
+        /* x(:) of a column (or an empty n-by-1): the same value */
+        *out = mrt_ref((mrt_val *)a);
+        return 0;
+    }
     k = paren_fast(c, a, ns, s, out);
     if (k != 1) {
         return k;
