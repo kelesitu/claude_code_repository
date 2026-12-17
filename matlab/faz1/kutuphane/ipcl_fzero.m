@@ -1,5 +1,7 @@
-function [b, fval, exitflag, output] = fzero(FunFcn, x, options)
-%FZERO  Scalar root finding, Brent/Dekker as in MATLAB fzero (mrt library).
+function [b, fval, exitflag, output] = ipcl_fzero(FunFcn, x, options)
+%IPCL_FZERO  Scalar root finding, Brent/Dekker as in MATLAB fzero (mrt library).
+%   fzero is a C builtin of mrt (mrt_optim.c) with the same steps; it runs
+%   this file for the inputs it does not take (not real double, ...).
 if nargin < 3
     options = [];
 end

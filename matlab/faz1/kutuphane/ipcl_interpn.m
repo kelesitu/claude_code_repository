@@ -1,5 +1,7 @@
-function Vq = interpn(varargin)
-%INTERPN  N-D interpolation on a grid given by vectors (mrt library).
+function Vq = ipcl_interpn(varargin)
+%IPCL_INTERPN  N-D interpolation on a grid given by vectors (mrt library).
+%   interpn is a C builtin of mrt (mrt_interpn.c) with the same steps; it
+%   runs this file for the inputs it does not take (not real double, ...).
 %   Vq = interpn(X1, ..., Xn, V, Xq1, ..., Xqn [, method [, extrapval]])
 %   method: 'linear' (default), 'nearest', 'cubic' (Keys' cubic
 %   convolution on equally spaced grids). Queries outside the grid give

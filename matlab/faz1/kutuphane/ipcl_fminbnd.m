@@ -1,5 +1,7 @@
-function [xf, fval, exitflag, output] = fminbnd(funfcn, ax, bx, options)
-%FMINBND  Bounded scalar minimisation, golden section + parabolic (mrt library).
+function [xf, fval, exitflag, output] = ipcl_fminbnd(funfcn, ax, bx, options)
+%IPCL_FMINBND  Bounded scalar minimisation, golden section + parabolic (mrt library).
+%   fminbnd is a C builtin of mrt (mrt_optim.c) with the same steps; it runs
+%   this file for the inputs it does not take (not real double, ...).
 if nargin < 4
     options = [];
 end

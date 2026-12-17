@@ -762,6 +762,12 @@ static mrt_fn find_fn(mrt_ctx *c, const char *name)
 int mrt_g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     int k;
+    if (fn == mrt_bi_feval && nin >= 1 && in[0]->cls == MRT_FUNC) {
+        /* feval(handle, ...): feval takes objects, single and integer
+           arguments as they are, so this is mrt_bi_feval without the
+           argument scans */
+        return mrt_feval(c, in[0], nout, out, nin - 1, in + 1);
+    }
     for (k = 0; k < nin; k++) {
         if (in[k]->cls == MRT_OBJECT) {
             const char *name = mrt__builtin_of(fn);
