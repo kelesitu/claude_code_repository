@@ -20,6 +20,7 @@ here = fileparts(mfilename('fullpath'));
 root = fileparts(fileparts(fileparts(here)));
 addpath(here);
 addpath(fullfile(root, 'matlab', 'faz1'));
+ipc_kutuphane_disari();   % kutuphane must not shadow MATLAB functions
 outdir = fullfile(root, 'build_mex', 'kg_test');
 if ~exist(outdir, 'dir')
     mkdir(outdir);

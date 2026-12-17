@@ -63,6 +63,7 @@ end
 here = fileparts(mfilename('fullpath'));
 root = fileparts(fileparts(here));
 addpath(here);
+ipc_kutuphane_disari();   % kutuphane must not shadow MATLAB functions
 outdir = fullfile(root, 'build_mex', 'hiz_dogruluk');
 if ~exist(outdir, 'dir')
     mkdir(outdir);

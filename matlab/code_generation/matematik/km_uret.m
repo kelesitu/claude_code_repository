@@ -26,6 +26,8 @@ if nargin < 1 || isempty(cikti)
     cikti = fullfile(burada, 'out');
 end
 addpath(burada);
+addpath(fullfile(fileparts(fileparts(burada)), 'faz1'));
+ipc_kutuphane_disari();   % kutuphane must not shadow MATLAB functions
 if ~exist(cikti, 'dir')
     mkdir(cikti);
 end

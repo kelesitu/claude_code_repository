@@ -17,6 +17,7 @@ function S = ipc_mex_test(varargin)
 
 here = fileparts(mfilename('fullpath'));
 root = fileparts(fileparts(here));
+ipc_kutuphane_disari();   % kutuphane must not shadow MATLAB functions
 conv = fullfile(root, 'tests', 'm', 'conv');
 addpath(conv);
 addpath(fullfile(root, 'matlab', 'ref'));

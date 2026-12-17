@@ -51,6 +51,7 @@ if ~iscell(girdiler) || (~isempty(girdiler) && ~iscell(girdiler{1}))
     girdiler = {girdiler};          % a single argument list
 end
 
+ipc_kutuphane_disari();   % kutuphane must not shadow MATLAB functions
 dosya = which(dosya);
 [klasor, ad] = fileparts(dosya);
 fM = str2func(ad);

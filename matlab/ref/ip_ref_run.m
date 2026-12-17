@@ -39,6 +39,8 @@ function summary = ip_ref_run(varargin)
 
 here = fileparts(mfilename('fullpath'));
 addpath(here);
+addpath(fullfile(fileparts(fileparts(here)), 'matlab', 'faz1'));
+ipc_kutuphane_disari();   % kutuphane must not shadow MATLAB functions
 outdir = fullfile(here, 'out');
 if ~exist(outdir, 'dir')
     mkdir(outdir);

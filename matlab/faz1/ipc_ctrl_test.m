@@ -24,6 +24,7 @@ here = fileparts(mfilename('fullpath'));
 root = fileparts(fileparts(here));
 conv = fullfile(root, 'tests', 'm', 'conv_ctrl');
 addpath(here);
+ipc_kutuphane_disari();   % kutuphane must not shadow MATLAB functions
 addpath(conv);
 outdir = fullfile(root, 'build_mex', 'ipc_ctrl_test');
 if ~exist(outdir, 'dir')
