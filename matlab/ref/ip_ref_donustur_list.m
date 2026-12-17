@@ -139,5 +139,7 @@ C = {
     'gorunum/2', 'cv_gorunum', {2}, 1
     'secenek/5', 'cv_secenek', {5}, 1
     'secenek/2', 'cv_secenek', {2}, 1
+    'sinif/5', 'cv_sinif', {5}, 1
+    'sinif/2', 'cv_sinif', {2}, 1
     };
 end

@@ -194,7 +194,7 @@ int mrt_bi_cell(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
     mrt_cls cls;
     MRT_ARGS(0, -1, 1);
     for (k = 0; k < nin; k++) {
-        if (in[k]->cls != MRT_DOUBLE && in[k]->cls != MRT_LOGICAL) {
+        if (!MRT_IS_NUM(in[k]->cls) && in[k]->cls != MRT_LOGICAL) {
             return mrt_error(c, "MATLAB:cell:invalidInput", "Input must be a numeric scalar or vector.");
         }
     }
@@ -1232,7 +1232,7 @@ static int apply_core(mrt_ctx *c, const applyopt *o, int nd, const mrt_int *dim,
                 res[j] = NULL;
                 continue;
             }
-            if (r->n != 1 || (r->cls != MRT_DOUBLE && r->cls != MRT_LOGICAL && r->cls != MRT_CHAR &&
+            if (r->n != 1 || (!MRT_IS_NUM(r->cls) && r->cls != MRT_LOGICAL && r->cls != MRT_CHAR &&
                               r->cls != MRT_CELL)) {
                 mrt_error(c, o->who[0] == 'c'   ? "MATLAB:cellfun:NotAScalarOutput"
                              : o->who[0] == 'a' ? "MATLAB:arrayfun:NotAScalarOutput"
@@ -1259,8 +1259,7 @@ static int apply_core(mrt_ctx *c, const applyopt *o, int nd, const mrt_int *dim,
                 goto done;
             }
             if (acc[j]->cplx) {
-                mrt_cx(acc[j])[2 * i] = mrt__getd(r, 0);
-                mrt_cx(acc[j])[2 * i + 1] = mrt__geti(r, 0);
+                mrt__setd(acc[j], i, mrt__getd(r, 0), mrt__geti(r, 0));
             } else {
                 mrt__elcpy(acc[j], i, r, 0, 1);
             }

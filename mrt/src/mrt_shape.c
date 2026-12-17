@@ -584,7 +584,7 @@ int mrt_bi_find(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
     int last = 0, j;
     MRT_ARGS(1, 3, 3);
     x = in[0];
-    if (!num_like(x)) {
+    if (!num_like(x) && !MRT_IS_NUM(x->cls)) {
         return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function 'find' for input arguments of type '%s'.",
                          mrt_class_name(x));
     }
