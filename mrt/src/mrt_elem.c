@@ -551,12 +551,61 @@ static int unary(mrt_ctx *c, int op, int nout, mrt_val **out, int nin, mrt_val *
         double *re = mrt_re(y);
         int cx = 0;
         mrt_z zr = { 0.0, 0.0 };
-        for (k = 0; k < n; k++) {
-            double v = ureal(op, mrt__getd(x, k), &cx, &zr);
-            if (cx) {
+        k = 0;
+        if (x->cls == MRT_DOUBLE) {
+            /* real double input: read directly, and the common functions
+               without the per-element dispatch (the calls and rules of
+               ureal; a loop stops where ureal leaves the real line) */
+            const double *xs = (const double *)x->data;
+            switch (op) {
+            case U_ABS:
+                for (; k < n; k++) {
+                    re[k] = fabs(xs[k]);
+                }
+                break;
+            case U_EXP:
+                for (; k < n; k++) {
+                    re[k] = exp(xs[k]);
+                }
+                break;
+            case U_SIN:
+                for (; k < n; k++) {
+                    re[k] = sin(xs[k]);
+                }
+                break;
+            case U_COS:
+                for (; k < n; k++) {
+                    re[k] = cos(xs[k]);
+                }
+                break;
+            case U_LOG:
+                for (; k < n && !(xs[k] < 0.0); k++) {
+                    re[k] = log(xs[k]);
+                }
+                break;
+            case U_SQRT:
+                for (; k < n && !(xs[k] < 0.0); k++) {
+                    re[k] = xs[k] == 0.0 ? 0.0 : sqrt(xs[k]);
+                }
+                break;
+            default:
+                for (; k < n; k++) {
+                    double v = ureal(op, xs[k], &cx, &zr);
+                    if (cx) {
+                        break;
+                    }
+                    re[k] = v;
+                }
                 break;
             }
-            re[k] = v;
+        } else {
+            for (; k < n; k++) {
+                double v = ureal(op, mrt__getd(x, k), &cx, &zr);
+                if (cx) {
+                    break;
+                }
+                re[k] = v;
+            }
         }
         if (k < n && op != U_REALSQRT && op != U_REALLOG) {
             /* the result leaves the real line: complex storage from here */

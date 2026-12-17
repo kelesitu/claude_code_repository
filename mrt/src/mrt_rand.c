@@ -1236,6 +1236,9 @@ static int rng_restore(mrt_ctx *c, const mrt_val *s)
 /* first use of the generator in this context: the host's state first */
 static int rng_touch(mrt_ctx *c)
 {
+    if (c->rng_mark && mrt__rng_save(c)) {
+        return MRT_ERR;
+    }
     if (!c->rng_used) {
         c->rng_used = 1;
         if (c->rng_pull && c->rng_pull(c)) {
@@ -1256,7 +1259,7 @@ int mrt_bi_rng(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
     int fresh = !c->rng_used && nout == 0 && nin >= 1 &&
                 (in[0]->cls == MRT_STRUCT ? nin == 1 : (nin == 2 || mrt_is_string(in[0], "default")));
     MRT_ARGS(0, 2, 1);
-    if (!fresh && rng_touch(c)) {
+    if (fresh ? c->rng_mark && mrt__rng_save(c) : rng_touch(c)) {
         return MRT_ERR;
     }
     if (nout >= 1 || nin == 0) {

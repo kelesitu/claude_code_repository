@@ -226,12 +226,17 @@ const mrt_val *mrt__opt_get(const mrt_val *o, const char *name);
 /* call the library function lib (converted code) for builtin name */
 int mrt__lib_call(mrt_ctx *c, const char *name, const char *lib, int nout, mrt_val **out, int nin,
                   mrt_val *const *in);
-/* the random stream before a call that may be run again from the start */
-typedef struct {
-    mrt_rng *rng;
+/* the random stream before a call that may be run again from the start.
+   A mark is pending from mrt__rng_mark to mrt__rng_back (marks nest); the
+   state is copied into it only when the stream changes in between
+   (mrt__rng_save, called by the generator before every change) */
+typedef struct mrt_rng_mark {
+    mrt_rng *rng;                 /* the stream at the mark; NULL: unchanged since */
     int used;
+    struct mrt_rng_mark *prev;    /* the enclosing pending mark */
 } mrt_rng_mark;
 int mrt__rng_mark(mrt_ctx *c, mrt_rng_mark *m);
-void mrt__rng_back(mrt_ctx *c, mrt_rng_mark *m, int restore);   /* frees the mark */
+void mrt__rng_back(mrt_ctx *c, mrt_rng_mark *m, int restore);   /* ends the mark */
+int mrt__rng_save(mrt_ctx *c);
 
 #endif

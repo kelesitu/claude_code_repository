@@ -1,7 +1,12 @@
-function [q, errbnd] = quadgk(FUN, a, b, varargin)
-%QUADGK  Adaptive Gauss-Kronrod (7,15) quadrature as in MATLAB quadgk
+function [q, errbnd] = ipcl_quadgk(FUN, a, b, varargin)
+%IPCL_QUADGK  Adaptive Gauss-Kronrod (7,15) quadrature as in MATLAB quadgk
 %   (mrt library). Real limits; options RelTol, AbsTol,
 %   MaxIntervalCount, Waypoints.
+%   quadgk is a C builtin of mrt (mrt_quadgk.c) with the same steps; it
+%   runs this file for the inputs it does not take (limits, options or
+%   waypoints that are not real double, NaN limits, waypoints that are
+%   not finite or map to complex points) and, from the start, when FUN
+%   gives a value that is not a real double row of its argument's size.
 rtol = 1e-6;
 atol = 1e-10;
 maxIntervalCount = 650;

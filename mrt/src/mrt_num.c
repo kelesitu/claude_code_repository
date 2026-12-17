@@ -1339,6 +1339,7 @@ static const num_entry TABLE[] = {
     { "plus", K_OWN, 1, 0 },
     { "power", K_OWN, 1, 0 },
     { "prod", K_OWN, 1, 0 },
+    { "quadgk", K_SHAPE, 0, 0 },
     { "rand", K_SHAPE, 0, 0 },
     { "randn", K_SHAPE, 0, 0 },
     { "rdivide", K_OWN, 1, 0 },

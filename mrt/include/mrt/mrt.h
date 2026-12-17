@@ -151,6 +151,10 @@ struct mrt_ctx {
        the state must be written back */
     int (*rng_pull)(mrt_ctx *c);
     int rng_used;
+    /* the innermost pending mark of a builtin that may run its library
+       file from the start (mrt__rng_mark); the stream is copied into the
+       marks when it is first changed after them */
+    void *rng_mark;
 };
 
 /* ---- small-value pool ---------------------------------------------------

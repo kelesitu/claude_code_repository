@@ -259,19 +259,34 @@ int mrt__lib_call(mrt_ctx *c, const char *name, const char *lib, int nout, mrt_v
 
 int mrt__rng_mark(mrt_ctx *c, mrt_rng_mark *m)
 {
+    m->rng = NULL;
     m->used = c->rng_used;
-    m->rng = (mrt_rng *)malloc(sizeof(mrt_rng));
-    if (!m->rng) {
-        return mrt_error(c, "MATLAB:nomem", "Out of memory.");
-    }
-    *m->rng = c->rng;
+    m->prev = (mrt_rng_mark *)c->rng_mark;
+    c->rng_mark = m;
     return 0;
 }
 
-/* restore: the stream as at the mark (a host's stream is read again
-   when it had not been read then) */
+/* the stream is about to change: the pending marks without a copy (the
+   innermost ones; an enclosing mark with a copy has its older state) take
+   the state as it is now */
+int mrt__rng_save(mrt_ctx *c)
+{
+    mrt_rng_mark *m;
+    for (m = (mrt_rng_mark *)c->rng_mark; m && !m->rng; m = m->prev) {
+        m->rng = (mrt_rng *)malloc(sizeof(mrt_rng));
+        if (!m->rng) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        *m->rng = c->rng;
+    }
+    return 0;
+}
+
+/* end the mark; restore: the stream as at the mark (a host's stream is
+   read again when it had not been read then) */
 void mrt__rng_back(mrt_ctx *c, mrt_rng_mark *m, int restore)
 {
+    c->rng_mark = m->prev;
     if (restore && m->rng) {
         c->rng = *m->rng;
         c->rng_used = m->used;
