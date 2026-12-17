@@ -726,7 +726,7 @@ int mrt_g_anon(mrt_ctx *c, const char *text, mrt_fn fn, int ncap, mrt_val *const
 
 /* the ':' of a subscript: one shared value that is never freed */
 static mrt_char g_colon_ch[1] = { ':' };
-static mrt_val g_colon = { -1, MRT_CHAR, 0, 2, 1, { 1, 1, 1, 1, 1, 1, 1, 1 }, g_colon_ch, 0, 0, NULL };
+static mrt_val g_colon = { -1, MRT_CHAR, 0, 2, 1, { 1, 1, 1, 1, 1, 1, 1, 1 }, g_colon_ch, 0, 0, NULL, 0 };
 
 int mrt_g_paren(mrt_ctx *c, const mrt_val *a, int nout, mrt_val **out, int ns, mrt_val *const *s)
 {

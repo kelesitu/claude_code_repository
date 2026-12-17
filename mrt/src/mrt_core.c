@@ -87,7 +87,7 @@ void mrt_clear_error(mrt_ctx *c)
 
 /* the shared [] (0x0 double): immortal, never written; new cells and
    struct fields start out holding it */
-static mrt_val g_empty = { -1, MRT_DOUBLE, 0, 2, 0, { 0, 0, 1, 1, 1, 1, 1, 1 }, NULL, 0, 0, NULL };
+static mrt_val g_empty = { -1, MRT_DOUBLE, 0, 2, 0, { 0, 0, 1, 1, 1, 1, 1, 1 }, NULL, 0, 0, NULL, 0 };
 
 mrt_val *mrt_empty(void)
 {
@@ -96,7 +96,7 @@ mrt_val *mrt_empty(void)
 
 /* the literal [] on the right of x(...) = []: MATLAB deletes elements only
    for that syntax (a variable holding [] is assigned, a size error) */
-static mrt_val g_null = { -1, MRT_DOUBLE, 0, 2, 0, { 0, 0, 1, 1, 1, 1, 1, 1 }, NULL, 0, 0, NULL };
+static mrt_val g_null = { -1, MRT_DOUBLE, 0, 2, 0, { 0, 0, 1, 1, 1, 1, 1, 1 }, NULL, 0, 0, NULL, 0 };
 
 mrt_val *mrt_null(void)
 {
@@ -372,6 +372,7 @@ static mrt_val *new_small2(mrt_cls cls, int cx, mrt_int m, mrt_int n2)
     v->nf = 0;
     v->pool = 1;
     v->fn = NULL;
+    v->fcap = 0;
     /* the block always holds POOL_SZ bytes: clearing all of its data part
        with a constant size compiles to a few stores */
     memset(v->data, 0, POOL_SZ - HDR);
@@ -575,6 +576,7 @@ mrt_val *mrt_new_struct(mrt_ctx *c, int nd, const mrt_int *dim, int nf, const ch
     v->nf = nf;
     v->fn = (char **)calloc((size_t)(nf > 0 ? nf : 1), sizeof(char *));
     v->data = calloc((size_t)(v->n * nf > 0 ? v->n * nf : 1), sizeof(mrt_val *));
+    v->fcap = v->n == 1 && nf > 0 ? nf : (v->n == 1 ? 1 : 0);
     if (!v->fn || !v->data) {
         mrt_free(v);
         mrt_error(c, "MATLAB:nomem", "Out of memory.");

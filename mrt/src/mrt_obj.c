@@ -132,7 +132,7 @@ static const char *const NATIVE[] = {
     "isscalar", "isvector", "ismatrix", "isrow", "iscolumn", "is_function_handle",
     "feval", "cellfun", "arrayfun", "deal", "struct", "cell", "func2str", "strcmp", "strcmpi",
     "strncmp", "strncmpi", "subsref", "subsasgn", "ctrl_onew", "ctrl_odata", "ctrl_mex",
-    "error", "warning", "num2cell", "repmat", "isempty_value", "ode45", "ode23", "fminsearch", "interpn", "fzero", "fminbnd", "filter", NULL
+    "error", "warning", "num2cell", "repmat", "isempty_value", "ode45", "ode23", "fminsearch", "interpn", "fzero", "fminbnd", "filter", "conv2", NULL
 };
 
 static int is_native(const char *name)

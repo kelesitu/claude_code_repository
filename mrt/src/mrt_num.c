@@ -1232,6 +1232,7 @@ static const num_entry TABLE[] = {
     { "class", K_SHAPE, 0, 0 },
     { "colon", K_KEEP, 1, 0 },
     { "conj", K_OWN, 1, 0 },
+    { "conv2", K_SHAPE, 0, 0 },
     { "ctranspose", K_SHAPE, 0, 0 },
     { "cummax", K_KEEP, 1, 1 },
     { "cummin", K_KEEP, 1, 1 },

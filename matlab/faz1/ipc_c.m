@@ -2064,7 +2064,7 @@ if isempty(k)
     k = numel(G.X.kvbits);
     G.X.consts{end + 1} = sprintf('static mrt_g_dbl KU_%d = { 0x%sULL };', k, bits);
     G.X.consts{end + 1} = sprintf(['static mrt_val KV_%d = { -1, MRT_DOUBLE, 0, 2, 1, ' ...
-        '{ 1, 1, 1, 1, 1, 1, 1, 1 }, &KU_%d, 0, 0, NULL };'], k, k);
+        '{ 1, 1, 1, 1, 1, 1, 1, 1 }, &KU_%d, 0, 0, NULL, 0 };'], k, k);
 end
 r = sprintf('(&KV_%d)', k);
 end
@@ -2096,7 +2096,7 @@ if ~isempty(codes)
         G.X.consts{end + 1} = sprintf('static mrt_char KC_%d[%d] = { %s };', k, numel(codes), ...
             strjoin(arrayfun(@(v) sprintf('%d', v), codes, 'UniformOutput', false), ', '));
         G.X.consts{end + 1} = sprintf(['static mrt_val KW_%d = { -1, MRT_CHAR, 0, 2, %d, ' ...
-            '{ 1, %d, 1, 1, 1, 1, 1, 1 }, KC_%d, 0, 0, NULL };'], k, numel(codes), numel(codes), k);
+            '{ 1, %d, 1, 1, 1, 1, 1, 1 }, KC_%d, 0, 0, NULL, 0 };'], k, numel(codes), numel(codes), k);
     end
     L = {};
     r = sprintf('(&KW_%d)', k);

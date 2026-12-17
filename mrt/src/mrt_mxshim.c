@@ -445,6 +445,7 @@ int mrt_mx_AddField(mxArray *a, const char *name)
     a->fn = fn;
     a->data = d;
     a->nf = nf;
+    a->fcap = a->n == 1 ? nf : 0;
     return nf - 1;
 }
 

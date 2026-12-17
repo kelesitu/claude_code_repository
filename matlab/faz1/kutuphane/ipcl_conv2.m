@@ -1,6 +1,9 @@
-function C = conv2(varargin)
-%CONV2  Two-dimensional convolution (mrt library):
+function C = ipcl_conv2(varargin)
+%IPCL_CONV2  Two-dimensional convolution (mrt library):
 %   conv2(A, B [, shape]) and conv2(u, v, A [, shape]).
+%   conv2 is a C builtin of mrt (mrt_conv2.c) with the same steps; it
+%   runs this file for the inputs it does not take (complex or other
+%   classes, empty or N-D arrays, other shapes).
 shape = 'full';
 args = varargin;
 if ischar(args{end})

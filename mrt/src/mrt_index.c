@@ -449,11 +449,22 @@ int mrt_index_paren(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt
 }
 
 /* ---- class of an assignment ------------------------------------------------- */
+/* exact name equality, inline (field names are short; most differ in the
+   first characters) */
+static int name_eq(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
 static int field_index(const mrt_val *s, const char *name)
 {
     int j;
     for (j = 0; j < s->nf; j++) {
-        if (strcmp(s->fn[j], name) == 0) {
+        if (name_eq(s->fn[j], name)) {
             return j;
         }
     }
@@ -1124,18 +1135,26 @@ int mrt_field_set(mrt_ctx *c, mrt_val **a, const char *name, const mrt_val *b)
         /* a new field of an unshared scalar struct: grown in place (no copy
            of the other fields; o.a = ..; o.b = ..; stays linear) */
         size_t ln = strlen(name);
-        char **fn = (char **)realloc(A->fn, (size_t)(A->nf + 1) * sizeof(char *));
+        char **fn;
         mrt_val **d;
         char *nm;
-        if (!fn) {
-            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        if (A->nf + 1 > A->fcap) {
+            /* room for more fields than this one (doubling) */
+            int cap = A->nf < 4 ? 8 : 2 * A->nf;
+            fn = (char **)realloc(A->fn, (size_t)cap * sizeof(char *));
+            if (!fn) {
+                return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+            }
+            A->fn = fn;
+            d = (mrt_val **)realloc(A->data, (size_t)cap * sizeof(mrt_val *));
+            if (!d) {
+                return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+            }
+            A->data = d;
+            A->fcap = cap;
         }
-        A->fn = fn;
-        d = (mrt_val **)realloc(A->data, (size_t)(A->nf + 1) * sizeof(mrt_val *));
-        if (!d) {
-            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
-        }
-        A->data = d;
+        fn = A->fn;
+        d = (mrt_val **)A->data;
         nm = (char *)malloc(ln + 1);
         if (!nm) {
             return mrt_error(c, "MATLAB:nomem", "Out of memory.");
@@ -1146,35 +1165,42 @@ int mrt_field_set(mrt_ctx *c, mrt_val **a, const char *name, const mrt_val *b)
         A->nf++;
         return 0;
     }
-    if (j < 0) {
-        const char **names = (const char **)malloc((size_t)(A->nf + 1) * sizeof(char *));
-        mrt_val *y;
-        int k;
-        if (!names) {
-            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
-        }
-        for (k = 0; k < A->nf; k++) {
-            names[k] = A->fn[k];
-        }
-        names[A->nf] = name;
-        y = mrt_new_struct(c, A->nd, A->dim, A->nf + 1, names);
-        free(names);
-        if (!y) {
+    {
+        /* b is held before *a is released or copied: b may be *a itself
+           (x.f = x stores the old x; holding it first also makes
+           mrt_unshare copy *a, so x does not end up holding itself) */
+        mrt_val *t = mrt_ref((mrt_val *)b);
+        mrt_val **slot;
+        if (j < 0) {
+            const char **names = (const char **)malloc((size_t)(A->nf + 1) * sizeof(char *));
+            mrt_val *y;
+            int k;
+            if (!names) {
+                mrt_free(t);
+                return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+            }
+            for (k = 0; k < A->nf; k++) {
+                names[k] = A->fn[k];
+            }
+            names[A->nf] = name;
+            y = mrt_new_struct(c, A->nd, A->dim, A->nf + 1, names);
+            free(names);
+            if (!y) {
+                mrt_free(t);
+                return MRT_ERR;
+            }
+            for (k = 0; k < A->nf; k++) {
+                ((mrt_val **)y->data)[k] = mrt_ref(((mrt_val **)A->data)[k]);
+            }
+            mrt_free(*a);
+            *a = A = y;
+            j = A->nf - 1;
+        } else if (mrt_unshare(c, a)) {
+            mrt_free(t);
             return MRT_ERR;
         }
-        for (k = 0; k < A->nf; k++) {
-            ((mrt_val **)y->data)[k] = mrt_ref(((mrt_val **)A->data)[k]);
-        }
-        mrt_free(*a);
-        *a = A = y;
-        j = A->nf - 1;
-    } else if (mrt_unshare(c, a)) {
-        return MRT_ERR;
-    }
-    A = *a;
-    {
-        mrt_val **slot = (mrt_val **)A->data + j;
-        mrt_val *t = mrt_ref((mrt_val *)b);
+        A = *a;
+        slot = (mrt_val **)A->data + j;
         mrt_free(*slot);
         *slot = t;
     }

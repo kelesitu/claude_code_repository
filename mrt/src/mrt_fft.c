@@ -152,8 +152,14 @@ static void fft_rec(const cpx *x, mrt_int n, mrt_int s, cpx *y, cpx *tmp, const 
     }
     p = smallest_factor(n);
     m = n / p;
-    for (r = 0; r < p; r++) {
-        fft_rec(x + r * s, m, s * p, y + r * m, tmp, w, N, wstep * p, sign);
+    if (m == 1) {
+        for (r = 0; r < p; r++) {
+            y[r] = x[r * s];
+        }
+    } else {
+        for (r = 0; r < p; r++) {
+            fft_rec(x + r * s, m, s * p, y + r * m, tmp, w, N, wstep * p, sign);
+        }
     }
     tt = p <= 64 ? t : (cpx *)malloc((size_t)p * sizeof(cpx));
     if (!tt) {
@@ -163,7 +169,7 @@ static void fft_rec(const cpx *x, mrt_int n, mrt_int s, cpx *y, cpx *tmp, const 
     for (k = 0; k < m; k++) {
         for (r = 0; r < p; r++) {
             cpx a = y[r * m + k];
-            mrt_int e = (mrt_int)((long long)r * k % n);
+            mrt_int e = r * k;      /* < n: r < p, k < m */
             tt[r] = e == 0 ? a : cmul(a, w[e * wstep]);
         }
         small_dft(tt, p, tmp + k, m, sign, w, N);
@@ -174,35 +180,106 @@ static void fft_rec(const cpx *x, mrt_int n, mrt_int s, cpx *y, cpx *tmp, const 
     memcpy(y, tmp, (size_t)n * sizeof(cpx));
 }
 
-/* transform of one vector of length n in place; sign -1 forward, +1 inverse */
-static int fft_vec(mrt_ctx *c, cpx *v, mrt_int n, int sign)
-{
+/* work space for transforms of length n: the n roots of unity with the
+   transform's sign and two buffers. The roots of the last few lengths are
+   kept per thread (the same values, computed once), so repeated
+   transforms of one length do not compute them again. */
+typedef struct {
+    mrt_int n;
     cpx *w, *y, *tmp;
+    int owned;
+} fft_plan;
+
+#if defined(_MSC_VER)
+#define FFT_TLS __declspec(thread)
+#else
+#define FFT_TLS __thread
+#endif
+#define PLAN_SLOTS 4
+#define PLAN_MAXN 4096
+typedef struct {
+    mrt_int n, cap;
+    int sign;
+    cpx *buf;
+} plan_slot;
+static FFT_TLS plan_slot g_plan[PLAN_SLOTS];
+static FFT_TLS int g_plan_next = 0;
+
+static void roots(cpx *w, mrt_int n, int sign)
+{
     mrt_int j;
-    if (n <= 1) {
-        return 0;
-    }
-    w = (cpx *)malloc((size_t)n * sizeof(cpx));
-    y = (cpx *)malloc((size_t)n * sizeof(cpx));
-    tmp = (cpx *)malloc((size_t)n * sizeof(cpx));
-    if (!w || !y || !tmp) {
-        free(w);
-        free(y);
-        free(tmp);
-        return mrt_error(c, "MATLAB:nomem", "Out of memory.");
-    }
     for (j = 0; j < n; j++) {
         double co, si;
         cs_pi(2.0 * (double)j / (double)n, &co, &si);
         w[j].re = co;
         w[j].im = sign * si;
     }
-    fft_rec(v, n, 1, y, tmp, w, n, 1, sign);
-    memcpy(v, y, (size_t)n * sizeof(cpx));
-    free(w);
-    free(y);
-    free(tmp);
+}
+
+static int plan_make(mrt_ctx *c, fft_plan *P, mrt_int n, int sign)
+{
+    cpx *buf;
+    P->n = n;
+    P->w = P->y = P->tmp = NULL;
+    P->owned = 0;
+    if (n <= 1) {
+        return 0;
+    }
+    if (n <= PLAN_MAXN) {
+        int k;
+        plan_slot *S;
+        for (k = 0; k < PLAN_SLOTS; k++) {
+            if (g_plan[k].buf && g_plan[k].n == n && g_plan[k].sign == sign) {
+                break;
+            }
+        }
+        if (k == PLAN_SLOTS) {
+            k = g_plan_next;
+            g_plan_next = (g_plan_next + 1) % PLAN_SLOTS;
+            S = &g_plan[k];
+            if (S->cap < 3 * n) {
+                buf = (cpx *)realloc(S->buf, (size_t)3 * (size_t)n * sizeof(cpx));
+                if (!buf) {
+                    return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+                }
+                S->buf = buf;
+                S->cap = 3 * n;
+            }
+            S->n = 0;
+            roots(S->buf, n, sign);
+            S->n = n;
+            S->sign = sign;
+        }
+        buf = g_plan[k].buf;
+    } else {
+        buf = (cpx *)malloc((size_t)3 * (size_t)n * sizeof(cpx));
+        if (!buf) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        roots(buf, n, sign);
+        P->owned = 1;
+    }
+    P->w = buf;
+    P->y = buf + n;
+    P->tmp = P->y + n;
     return 0;
+}
+
+static void plan_done(fft_plan *P)
+{
+    if (P->owned) {
+        free(P->w);
+    }
+}
+
+/* transform of one vector of length P->n in place; sign -1 forward, +1 inverse */
+static void fft_vec(const fft_plan *P, cpx *v, int sign)
+{
+    if (P->n <= 1) {
+        return;
+    }
+    fft_rec(v, P->n, 1, P->y, P->tmp, P->w, P->n, 1, sign);
+    memcpy(v, P->y, (size_t)P->n * sizeof(cpx));
 }
 
 /* complex double copy of x (any numeric class through double) */
@@ -213,6 +290,13 @@ static cpx *to_cpx(mrt_ctx *c, const mrt_val *x)
     if (!z) {
         mrt_error(c, "MATLAB:nomem", "Out of memory.");
         return NULL;
+    }
+    if (x->cls == MRT_DOUBLE && !x->cplx) {
+        const double *xr = mrt_re(x);
+        for (k = 0; k < x->n; k++) {
+            z[k].re = xr[k];
+        }
+        return z;
     }
     for (k = 0; k < x->n; k++) {
         if (x->cplx && x->cls == MRT_DOUBLE) {
@@ -232,6 +316,7 @@ static int along(mrt_ctx *c, cpx **data, int *pnd, mrt_int *d, int dim, mrt_int 
     mrt_int inner = 1, outer = 1, len, i, o, k, total;
     int nd = *pnd, j;
     cpx *src = *data, *dst, *v;
+    fft_plan P;
     while (nd <= dim) {
         d[nd++] = 1;
     }
@@ -250,6 +335,11 @@ static int along(mrt_ctx *c, cpx **data, int *pnd, mrt_int *d, int dim, mrt_int 
         free(dst);
         free(v);
         return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+    }
+    if (plan_make(c, &P, n, sign)) {
+        free(dst);
+        free(v);
+        return MRT_ERR;
     }
     for (o = 0; o < outer; o++) {
         for (i = 0; i < inner; i++) {
@@ -276,11 +366,7 @@ static int along(mrt_ctx *c, cpx **data, int *pnd, mrt_int *d, int dim, mrt_int 
                     *allsym = 0;
                 }
             }
-            if (fft_vec(c, v, n, sign)) {
-                free(dst);
-                free(v);
-                return MRT_ERR;
-            }
+            fft_vec(&P, v, sign);
             if (real_in && n > 1) {
                 /* real data: exact conjugate symmetry of the transform */
                 v[0].im = 0.0;
@@ -301,6 +387,7 @@ static int along(mrt_ctx *c, cpx **data, int *pnd, mrt_int *d, int dim, mrt_int 
             }
         }
     }
+    plan_done(&P);
     free(v);
     free(src);
     d[dim] = n;

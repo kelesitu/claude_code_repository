@@ -102,6 +102,8 @@ struct mrt_val {
     int nf;            /* struct: number of fields */
     int pool;          /* 1, 2: the block comes from the small or medium value pool */
     char **fn;         /* struct: field names (owned) */
+    int fcap;          /* struct: slots allocated in fn, and in data when n == 1
+                          (a scalar struct grows by doubling, not field by field) */
 };
 
 /* random stream state (mrt_rand.c) */
