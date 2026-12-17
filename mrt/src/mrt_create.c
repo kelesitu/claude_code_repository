@@ -494,24 +494,33 @@ static int colon_operand(mrt_ctx *c, const mrt_val *v, double *x, int *empty)
     return 0;
 }
 
-/* a:d:b as doubles; the published colonop algorithm */
-int mrt__colon(mrt_ctx *c, double a, double d, double b, mrt_val **out)
+/* the elements of a:d:b as doubles (the published colonop algorithm):
+   q->m + 1 of them (q->m == -1: none); element k is q->a + k*q->d in the
+   first half, q->ce - (q->m - k)*q->d in the second, q->mid in the middle */
+int mrt__colon_q(mrt_ctx *c, double a, double d, double b, mrt_crange *q)
 {
     double n, cend, tol = 0.0;
-    mrt_int k, m;
-    mrt_val *y;
+    q->a = a;
+    q->d = d;
     if (isnan(a) || isnan(d) || isnan(b)) {
-        y = mrt_scalar(c, NAN);
-        return mrt__ret(out, y);
+        q->a = q->ce = q->mid = NAN;
+        q->d = 0.0;
+        q->m = 0;
+        return 0;
     }
     if (d == 0.0 || (a < b && d < 0.0) || (a > b && d > 0.0)) {
-        return mrt__ret(out, mrt_new2(c, MRT_DOUBLE, 0, 1, 0));
+        q->ce = q->mid = 0.0;
+        q->m = -1;
+        return 0;
     }
     if (isinf(a) || isinf(b)) {
         return mrt_error(c, "MATLAB:pmaxsize", "Maximum variable size allowed by the program is exceeded.");
     }
     if (isinf(d)) {
-        return mrt__ret(out, mrt_scalar(c, a));
+        q->ce = q->mid = a;
+        q->d = 0.0;
+        q->m = 0;
+        return 0;
     }
     if (a == floor(a) && d == 1.0) {
         n = floor(b) - a;
@@ -534,19 +543,34 @@ int mrt__colon(mrt_ctx *c, double a, double d, double b, mrt_val **out)
     if (!(n + 1.0 <= 281474976710655.0)) {
         return mrt_error(c, "MATLAB:pmaxsize", "Maximum variable size allowed by the program is exceeded.");
     }
-    m = (mrt_int)n;
-    y = mrt_new2(c, MRT_DOUBLE, 0, 1, m + 1);
+    q->m = (mrt_int)n;
+    q->ce = cend;
+    q->mid = (a + cend) / 2.0;   /* the middle element of an odd count */
+    return 0;
+}
+
+/* the row of the elements of q (a 1x0 empty when there are none) */
+int mrt__colon_val(mrt_ctx *c, const mrt_crange *q, mrt_val **out)
+{
+    mrt_int k, m = q->m;
+    mrt_val *y = mrt_new2(c, MRT_DOUBLE, 0, 1, m + 1);
     if (!y) {
         return MRT_ERR;
     }
-    for (k = 0; k <= m / 2; k++) {
-        mrt_re(y)[k] = a + (double)k * d;
-        mrt_re(y)[m - k] = cend - (double)k * d;
-    }
-    if (m % 2 == 0) {
-        mrt_re(y)[m / 2] = (a + cend) / 2.0;
+    for (k = 0; k <= m; k++) {
+        mrt_re(y)[k] = mrt__colon_el(q, k);
     }
     return mrt__ret(out, y);
+}
+
+/* a:d:b as doubles */
+int mrt__colon(mrt_ctx *c, double a, double d, double b, mrt_val **out)
+{
+    mrt_crange q;
+    if (mrt__colon_q(c, a, d, b, &q)) {
+        return MRT_ERR;
+    }
+    return mrt__colon_val(c, &q, out);
 }
 
 int mrt_bi_colon(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)

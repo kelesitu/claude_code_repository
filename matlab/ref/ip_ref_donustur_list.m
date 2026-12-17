@@ -109,5 +109,13 @@ C = {
     'yokla/fazla_cikti', 'cv_yokla', {1}, 3
     'deopt/5', 'cv_deopt', {5}, 1
     'deopt/2', 'cv_deopt', {2}, 1
+    'dilim/4', 'cv_dilim', {4}, 1
+    'dilim/2', 'cv_dilim', {2}, 1
+    'ewfn/5', 'cv_ewfn', {5}, 1
+    'ewfn/1', 'cv_ewfn', {1}, 1
+    'skaler/4', 'cv_skaler', {4}, 1
+    'skaler/2', 'cv_skaler', {2}, 1
+    'aralik/4', 'cv_aralik', {4}, 1
+    'aralik/6', 'cv_aralik', {6}, 1
     };
 end

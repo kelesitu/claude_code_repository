@@ -1605,9 +1605,32 @@ int mrt_g_get2_slow(mrt_ctx *c, const mrt_val *a, double i, double j, double *x)
 
 static int set_slow(mrt_ctx *c, mrt_val **a, int ns, const double *k, double x)
 {
-    mrt_val *s[2] = { NULL, NULL }, *b;
+    mrt_val *s[2] = { NULL, NULL }, *b, *v = *a;
     mrt_level lv;
     int j, rc;
+    if (v && v->refs != 1 && v->cls == MRT_DOUBLE && !v->cplx) {
+        /* a shared real double array, the element within its bounds: copied
+           (as the assignment would copy it), then set in place */
+        mrt_int p = -1;
+        if (ns == 1) {
+            if (k[0] >= 1.0 && k[0] <= (double)v->n && k[0] == floor(k[0])) {
+                p = (mrt_int)k[0] - 1;
+            }
+        } else {
+            mrt_int d0 = v->dim[0], d1 = v->n / (d0 > 0 ? d0 : 1);
+            if (k[0] >= 1.0 && k[1] >= 1.0 && k[0] <= (double)d0 && k[1] <= (double)d1 && k[0] == floor(k[0]) &&
+                k[1] == floor(k[1])) {
+                p = ((mrt_int)k[0] - 1) + ((mrt_int)k[1] - 1) * d0;
+            }
+        }
+        if (p >= 0) {
+            if (mrt_unshare(c, a)) {
+                return MRT_ERR;
+            }
+            ((double *)(*a)->data)[p] = x;
+            return 0;
+        }
+    }
     if (!*a) {
         *a = mrt_empty();
     }
@@ -1668,6 +1691,31 @@ double mrt_g_endd(const mrt_val *a, int k, int n)
 int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out)
 {
     return mrt__colon(c, a, s, b, out);
+}
+
+/* for v = a:s:b without the range's array: q gives the count (q->m + 1)
+   and the elements (mrt_g_range_el); the array itself only when the loop
+   hands over to the generic code (mrt_g_range_val) */
+int mrt_g_range(mrt_ctx *c, double a, double s, double b, mrt_crange *q)
+{
+    return mrt__colon_q(c, a, s, b, q);
+}
+
+int mrt_g_range_val(mrt_ctx *c, const mrt_crange *q, mrt_val **out)
+{
+    if (*out) {
+        return 0;
+    }
+    return mrt__colon_val(c, q, out);
+}
+
+/* the loop variable after a loop over an empty double range: [] */
+int mrt_g_for_empty_d(mrt_ctx *c, mrt_val **v)
+{
+    mrt_int d[2] = { 0, 0 };
+    mrt_free(*v);
+    *v = mrt_new(c, MRT_DOUBLE, 0, 2, d);
+    return *v ? 0 : MRT_ERR;
 }
 
 /* max(a, b) / min(a, b) of two reals: NaN is ignored, a wins a tie */
@@ -1790,4 +1838,187 @@ static mrt_val g_colon = { -1, MRT_CHAR, 0, 2, 1, { 1, 1, 1, 1, 1, 1, 1, 1 }, g_
 mrt_val *mrt_g_colon(void)
 {
     return &g_colon;
+}
+
+static int slice_subs(mrt_ctx *c, int ns, unsigned col, unsigned rng, const double *ab, mrt_val **s);
+
+/* x(s1) or x(s1, s2) where each subscript is ':' (bit k of col) or the
+   integers a..b of ab[2k], ab[2k + 1] (bit k of rng: written as the range
+   a:b, else as the scalar a == b). A real numeric, logical or char matrix
+   with every subscript within its bounds and a <= b: the elements are
+   copied (no subscript values, no generic indexing). Anything else: the
+   subscripts as the values the code would have made (colon(a, b), a
+   scalar, ':') and the generic indexing, which also gives MATLAB's
+   errors */
+int mrt_g_slice(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng, const double *ab,
+                mrt_val **out)
+{
+    mrt_val *s[2] = { NULL, NULL }, *y;
+    mrt_int lo[2] = { 0, 0 }, cnt[2] = { 0, 0 }, d[2], j;
+    int k, rc, fast;
+    fast = (ns == 1 || ns == 2) && x->cls != MRT_CELL && x->cls != MRT_STRUCT && x->cls != MRT_FUNC &&
+           x->cls != MRT_OBJECT && !x->cplx && x->nd == 2;
+    for (k = 0; fast && k < ns; k++) {
+        mrt_int ext = ns == 1 ? x->n : x->dim[k];
+        double a = ab[2 * k], b = ab[2 * k + 1];
+        if ((col >> k) & 1u) {
+            lo[k] = 0;
+            cnt[k] = ext;
+        } else if (a >= 1.0 && a <= b && b <= (double)ext && a == floor(a) && b == floor(b)) {
+            lo[k] = (mrt_int)a - 1;
+            cnt[k] = (mrt_int)(b - a) + 1;
+        } else {
+            fast = 0;
+        }
+    }
+    if (fast) {
+        if (ns == 2) {
+            d[0] = cnt[0];
+            d[1] = cnt[1];
+        } else if (col & 1u) {
+            d[0] = x->n;
+            d[1] = 1;
+        } else if (x->dim[1] == 1 && x->dim[0] != 1) {
+            /* a column: the elements as a column */
+            d[0] = cnt[0];
+            d[1] = 1;
+        } else {
+            /* a row or a matrix: the shape of the subscript (a row) */
+            d[0] = 1;
+            d[1] = cnt[0];
+        }
+        if (d[0] == x->dim[0] && d[1] == x->dim[1]) {
+            /* all of x, in its shape: x itself */
+            *out = mrt_ref((mrt_val *)x);
+            return 0;
+        }
+        y = mrt_new(c, x->cls, 0, 2, d);
+        if (!y) {
+            return MRT_ERR;
+        }
+        if (ns == 1) {
+            mrt__elcpy(y, 0, x, lo[0], cnt[0]);
+        } else if (cnt[0] == x->dim[0]) {
+            mrt__elcpy(y, 0, x, lo[1] * x->dim[0], cnt[0] * cnt[1]);
+        } else {
+            for (j = 0; j < cnt[1]; j++) {
+                mrt__elcpy(y, j * cnt[0], x, lo[0] + (lo[1] + j) * x->dim[0], cnt[0]);
+            }
+        }
+        *out = y;
+        return 0;
+    }
+    rc = slice_subs(c, ns, col, rng, ab, s);
+    if (!rc) {
+        rc = mrt_g_paren(c, x, 1, out, ns, s);
+    }
+    mrt_free(s[0]);
+    mrt_free(s[1]);
+    return rc;
+}
+
+/* the subscripts of mrt_g_slice as values: s[k] for k < ns */
+static int slice_subs(mrt_ctx *c, int ns, unsigned col, unsigned rng, const double *ab, mrt_val **s)
+{
+    int k;
+    for (k = 0; k < ns; k++) {
+        if ((col >> k) & 1u) {
+            s[k] = mrt_g_colon();
+        } else if ((rng >> k) & 1u) {
+            mrt_val *e[2];
+            int rc;
+            e[0] = mrt_scalar(c, ab[2 * k]);
+            e[1] = mrt_scalar(c, ab[2 * k + 1]);
+            rc = !e[0] || !e[1] || mrt_bi_colon(c, 1, &s[k], 2, e);
+            mrt_free(e[0]);
+            mrt_free(e[1]);
+            if (rc) {
+                return MRT_ERR;
+            }
+        } else {
+            s[k] = mrt_scalar(c, ab[2 * k]);
+            if (!s[k]) {
+                return MRT_ERR;
+            }
+        }
+    }
+    return 0;
+}
+
+/* x(s1) = v or x(s1, s2) = v with the subscripts of mrt_g_slice: the
+   elements stored in place (x copied first when shared) when x is a real
+   double matrix, v a
+   real double scalar or the selection's size (a vector for a vector
+   selection) and every subscript within the bounds; else the generic
+   assignment on the subscripts as values (growth, deletion, conversions,
+   MATLAB's errors) */
+int mrt_g_slice_set(mrt_ctx *c, mrt_val **x, int ns, unsigned col, unsigned rng, const double *ab,
+                    const mrt_val *v)
+{
+    mrt_val *X = *x, *s[2] = { NULL, NULL };
+    mrt_level lv;
+    mrt_int lo[2] = { 0, 0 }, cnt[2] = { 1, 1 }, j, i;
+    int k, rc, fast;
+    fast = X && (ns == 1 || ns == 2) && X->cls == MRT_DOUBLE && !X->cplx && X->nd == 2 &&
+           v->cls == MRT_DOUBLE && !v->cplx && v->nd == 2;
+    for (k = 0; fast && k < ns; k++) {
+        mrt_int ext = ns == 1 ? X->n : X->dim[k];
+        double a = ab[2 * k], b = ab[2 * k + 1];
+        if ((col >> k) & 1u) {
+            lo[k] = 0;
+            cnt[k] = ext;
+        } else if (a >= 1.0 && a <= b && b <= (double)ext && a == floor(a) && b == floor(b)) {
+            lo[k] = (mrt_int)a - 1;
+            cnt[k] = (mrt_int)(b - a) + 1;
+        } else {
+            fast = 0;
+        }
+    }
+    if (fast) {
+        mrt_int n = cnt[0] * cnt[1];
+        int vvec = v->dim[0] == 1 || v->dim[1] == 1;
+        int svec = ns == 1 || cnt[0] == 1 || cnt[1] == 1;
+        fast = n > 0 && (v->n == 1 || (v->n == n && ((svec && vvec) ||
+                                                    (ns == 2 && v->dim[0] == cnt[0] && v->dim[1] == cnt[1]))));
+    }
+    if (fast && X->refs != 1) {
+        /* shared: copied first, as the assignment would copy it (v may be
+           X's old storage: it stays alive while v refers to it) */
+        if (mrt_unshare(c, x)) {
+            return MRT_ERR;
+        }
+        X = *x;
+    }
+    if (fast) {
+        double *d = (double *)X->data;
+        const double *p = (const double *)v->data;
+        mrt_int st = v->n == 1 ? 0 : 1, q = 0;
+        if (ns == 1) {
+            for (i = 0; i < cnt[0]; i++, q += st) {
+                d[lo[0] + i] = p[q];
+            }
+        } else {
+            for (j = 0; j < cnt[1]; j++) {
+                double *dc = d + (lo[1] + j) * X->dim[0] + lo[0];
+                for (i = 0; i < cnt[0]; i++, q += st) {
+                    dc[i] = p[q];
+                }
+            }
+        }
+        return 0;
+    }
+    if (!X) {
+        *x = mrt_empty();
+    }
+    rc = slice_subs(c, ns, col, rng, ab, s);
+    if (!rc) {
+        lv.kind = MRT_LV_PAREN;
+        lv.ns = ns;
+        lv.s = s;
+        lv.field = NULL;
+        rc = mrt_subsasgn_chain(c, x, 1, &lv, (mrt_val *)v);
+    }
+    mrt_free(s[0]);
+    mrt_free(s[1]);
+    return rc;
 }

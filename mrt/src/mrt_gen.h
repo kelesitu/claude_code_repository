@@ -302,6 +302,10 @@ int mrt_g_nanlog(mrt_ctx *c);
 
 /* for k = a:b / a:s:b with double scalars: the range (colon) */
 int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out);
+int mrt_g_range(mrt_ctx *c, double a, double s, double b, mrt_crange *q);
+int mrt_g_range_val(mrt_ctx *c, const mrt_crange *q, mrt_val **out);
+int mrt_g_for_empty_d(mrt_ctx *c, mrt_val **v);
+#define mrt_g_range_el(q, k) mrt__colon_el(q, k)
 
 /* x = [x, a1, ..., an] (x defined, n <= MRT_G_HCAT_MAX): x's storage
    grows in place when it can, else the builtin horzcat; 0 or MRT_ERR */
@@ -320,6 +324,10 @@ int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...);
 
 /* the ':' subscript (an immortal char value) */
 mrt_val *mrt_g_colon(void);
+int mrt_g_slice(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng, const double *ab,
+                mrt_val **out);
+int mrt_g_slice_set(mrt_ctx *c, mrt_val **x, int ns, unsigned col, unsigned rng, const double *ab,
+                    const mrt_val *v);
 
 /* scalar functions as the element-wise builtins compute them (real
    arguments; mrt_k_pow only where the result is real) */

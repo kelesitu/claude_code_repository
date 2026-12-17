@@ -129,7 +129,20 @@ int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsi
                    mrt_cls *cls, int *cplx);
 
 /* a:d:b on doubles (mrt_create.c) */
+/* a:d:b as doubles without the array: see mrt__colon_q */
+typedef struct {
+    double a, d, ce, mid;
+    mrt_int m;
+} mrt_crange;
+int mrt__colon_q(mrt_ctx *c, double a, double d, double b, mrt_crange *q);
+int mrt__colon_val(mrt_ctx *c, const mrt_crange *q, mrt_val **out);
 int mrt__colon(mrt_ctx *c, double a, double d, double b, mrt_val **out);
+/* element k (0 <= k <= q->m) of the range q, as mrt__colon stores it */
+static MRT_INLINE double mrt__colon_el(const mrt_crange *q, mrt_int k)
+{
+    mrt_int t = 2 * k - q->m;
+    return t < 0 ? q->a + (double)k * q->d : t > 0 ? q->ce - (double)(q->m - k) * q->d : q->mid;
+}
 /* values an lhs chain takes in a multiple assignment (mrt_index.c) */
 int mrt__lhs_count(mrt_ctx *c, const mrt_val *a, int nlev, const mrt_level *lev, mrt_int *n);
 

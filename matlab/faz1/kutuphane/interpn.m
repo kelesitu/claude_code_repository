@@ -76,6 +76,10 @@ for k = 1:numel(q{1})
         Vq(k) = V(lind(sz, cell2mat(idx)));
     elseif strcmp(method, 'cubic')
         Vq(k) = cub(V, sz, s, t, nd);
+    elseif nd == 2
+        Vq(k) = lin2(V, sz(1), s(1), s(2), t(1), t(2));
+    elseif nd == 3
+        Vq(k) = lin3(V, sz(1), sz(2), s(1), s(2), s(3), t(1), t(2), t(3));
     else
         Vq(k) = lin(V, sz, s, t, nd, zeros(1, nd));
     end
@@ -117,28 +121,70 @@ r1 = lin(V, sz, s, t, d - 1, off1);
 r = (1 - t(d)) * r0 + t(d) * r1;
 end
 
+function r = lin2(V, n1, s1, s2, t1, t2)
+% lin for two dimensions (the same operations)
+b = s1 + (s2 - 1) * n1;
+r0 = (1 - t1) * V(b) + t1 * V(b + 1);
+r1 = (1 - t1) * V(b + n1) + t1 * V(b + n1 + 1);
+r = (1 - t2) * r0 + t2 * r1;
+end
+
+function r = lin3(V, n1, n2, s1, s2, s3, t1, t2, t3)
+% lin for three dimensions (the same operations)
+m = n1 * n2;
+b = s1 + (s2 - 1) * n1 + (s3 - 1) * m;
+r00 = (1 - t1) * V(b) + t1 * V(b + 1);
+r01 = (1 - t1) * V(b + n1) + t1 * V(b + n1 + 1);
+r0 = (1 - t2) * r00 + t2 * r01;
+r10 = (1 - t1) * V(b + m) + t1 * V(b + m + 1);
+r11 = (1 - t1) * V(b + m + n1) + t1 * V(b + m + n1 + 1);
+r1 = (1 - t2) * r10 + t2 * r11;
+r = (1 - t3) * r0 + t3 * r1;
+end
+
 function r = cub(V, sz, s, t, nd)
-% Keys' cubic convolution (a = -0.5) with the boundary extension
+% Keys' cubic convolution (a = -0.5) with the boundary extension; the grid
+% values inside the grid read directly
 if nd == 2
+    n1 = sz(1);
+    n2 = sz(2);
     r = 0;
     for j = -1:2
         wx = keys(t(2) - j);
+        jj = s(2) + j;
         acc = 0;
         for i = -1:2
-            acc = acc + keys(t(1) - i) * vext(V, sz, [s(1) + i, s(2) + j]);
+            ii = s(1) + i;
+            if ii >= 1 && ii <= n1 && jj >= 1 && jj <= n2
+                v = V(ii + (jj - 1) * n1);
+            else
+                v = vext(V, sz, [ii, jj]);
+            end
+            acc = acc + keys(t(1) - i) * v;
         end
         r = r + wx * acc;
     end
 elseif nd == 3
+    n1 = sz(1);
+    n2 = sz(2);
+    n3 = sz(3);
     r = 0;
     for l = -1:2
         wz = keys(t(3) - l);
+        ll = s(3) + l;
         accz = 0;
         for j = -1:2
             wx = keys(t(2) - j);
+            jj = s(2) + j;
             acc = 0;
             for i = -1:2
-                acc = acc + keys(t(1) - i) * vext(V, sz, [s(1) + i, s(2) + j, s(3) + l]);
+                ii = s(1) + i;
+                if ii >= 1 && ii <= n1 && jj >= 1 && jj <= n2 && ll >= 1 && ll <= n3
+                    v = V(ii + (jj - 1) * n1 + (ll - 1) * (n1 * n2));
+                else
+                    v = vext(V, sz, [ii, jj, ll]);
+                end
+                acc = acc + keys(t(1) - i) * v;
             end
             accz = accz + wx * acc;
         end

@@ -276,6 +276,81 @@ static int fast_sel(const mrt_val *a, int ns, mrt_val *const *s, mrt_int *at, mr
     return 0;
 }
 
+/* subscript v of extent ext for paren_gather: ':' (*ix NULL, *n ext) or a
+   non-empty real double matrix of integers 1..ext (*ix its values); 1 for
+   anything else (the general code) */
+static int gather_sub(const mrt_val *v, mrt_int ext, const double **ix, mrt_int *n)
+{
+    mrt_int k;
+    if (v->cls == MRT_CHAR && v->n == 1 && mrt_ch(v)[0] == ':') {
+        *ix = NULL;
+        *n = ext;
+        return 0;
+    }
+    if (v->cls != MRT_DOUBLE || v->cplx || v->n < 1 || v->nd != 2) {
+        return 1;
+    }
+    *ix = (const double *)v->data;
+    for (k = 0; k < v->n; k++) {
+        double x = (*ix)[k];
+        if (!(x >= 1.0 && x <= (double)ext && x == floor(x))) {
+            return 1;
+        }
+    }
+    *n = v->n;
+    return 0;
+}
+
+/* a(I), a(I, J) of a real double array with subscripts of gather_sub
+   (index vectors, sort orders, ...): the elements gathered without the
+   general code's index lists; 1 when the general code handles it */
+static int paren_gather(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_val **out)
+{
+    const double *i0, *i1 = NULL;
+    mrt_int e0, e1, n0, n1 = 1, i, j, d[2];
+    const double *p = (const double *)a->data;
+    double *q;
+    mrt_val *y;
+    if (ns < 1 || ns > 2 || a->cls != MRT_DOUBLE || a->cplx) {
+        return 1;
+    }
+    fast_ext(a, ns, &e0, &e1);
+    if (gather_sub(s[0], e0, &i0, &n0) || (ns == 2 && gather_sub(s[1], e1, &i1, &n1))) {
+        return 1;
+    }
+    if (ns == 2) {
+        d[0] = n0;
+        d[1] = n1;
+    } else if (!i0) {
+        d[0] = a->n;
+        d[1] = 1;
+    } else if (is_vec(a->nd, a->dim) && a->n != 1 && is_vec(s[0]->nd, s[0]->dim)) {
+        d[0] = a->dim[0] == 1 ? 1 : n0;
+        d[1] = a->dim[0] == 1 ? n0 : 1;
+    } else {
+        d[0] = s[0]->dim[0];
+        d[1] = s[0]->dim[1];
+    }
+    y = mrt_new(c, MRT_DOUBLE, 0, 2, d);
+    if (!y) {
+        return MRT_ERR;
+    }
+    q = (double *)y->data;
+    for (j = 0; j < n1; j++) {
+        const double *col = p + (i1 ? (mrt_int)i1[j] - 1 : j) * e0;
+        if (i0) {
+            for (i = 0; i < n0; i++) {
+                q[i] = col[(mrt_int)i0[i] - 1];
+            }
+        } else {
+            memcpy(q, col, (size_t)n0 * sizeof(double));
+        }
+        q += n0;
+    }
+    *out = y;
+    return 0;
+}
+
 static int paren_fast(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_val **out)
 {
     mrt_int at, cnt, step, k;
@@ -284,7 +359,7 @@ static int paren_fast(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, m
     const double *p;
     double *q;
     if (fast_sel(a, ns, s, &at, &cnt, &step, &row)) {
-        return 1;
+        return paren_gather(c, a, ns, s, out);
     }
     y = row ? mrt_new2(c, MRT_DOUBLE, 0, 1, cnt) : mrt_new2(c, MRT_DOUBLE, 0, cnt, 1);
     if (!y) {

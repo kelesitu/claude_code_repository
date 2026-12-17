@@ -335,6 +335,51 @@ static int dim_arg(mrt_ctx *c, const mrt_val *d, int *dim)
     return 0;
 }
 
+/* the order of key_cmp for real doubles: u before w */
+static int dless(double u, double w, int desc)
+{
+    int un = isnan(u), wn = isnan(w);
+    if (un || wn) {
+        return desc ? un && !wn : wn && !un;
+    }
+    return desc ? u > w : u < w;
+}
+
+/* sort of a real double vector of at most 64 elements: the same stable
+   order as msort (insertion sort, no work arrays) */
+static int sort_small(mrt_ctx *c, int nout, mrt_val **out, const mrt_val *x, mrt_int len, int desc)
+{
+    mrt_int idx[64], k, j;
+    const double *p = (const double *)x->data;
+    mrt_val *y, *ix = NULL;
+    for (k = 0; k < len; k++) {
+        for (j = k; j > 0 && dless(p[k], p[idx[j - 1]], desc); j--) {
+            idx[j] = idx[j - 1];
+        }
+        idx[j] = k;
+    }
+    y = mrt_new(c, MRT_DOUBLE, 0, x->nd, x->dim);
+    if (nout > 1) {
+        ix = mrt_new(c, MRT_DOUBLE, 0, x->nd, x->dim);
+    }
+    if (!y || (nout > 1 && !ix)) {
+        mrt_free(y);
+        mrt_free(ix);
+        return MRT_ERR;
+    }
+    for (k = 0; k < len; k++) {
+        mrt_re(y)[k] = p[idx[k]];
+        if (ix) {
+            mrt_re(ix)[k] = (double)(idx[k] + 1);
+        }
+    }
+    out[0] = y;
+    if (nout > 1) {
+        out[1] = ix;
+    }
+    return 0;
+}
+
 int mrt_bi_sort(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     const mrt_val *x;
@@ -383,6 +428,9 @@ int mrt_bi_sort(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
         }
     }
     len = dim < x->nd ? x->dim[dim] : 1;
+    if (x->cls == MRT_DOUBLE && !x->cplx && method != M_ABS && inner == 1 && outer == 1 && len <= 64) {
+        return sort_small(c, nout, out, x, len, desc);
+    }
     cplx = x->cplx;
     y = mrt__new_as(c, x, cplx, x->nd, x->dim);
     if (nout > 1) {
