@@ -1250,6 +1250,12 @@ if G.ty
     t = etype(e, G);
     if any(t == 'db') && isnat(e, G)
         [L, x, G] = exs(e, G);
+        if t == 'd'
+            [r, G] = kval_c(x, G);
+            if ~isempty(r)
+                return;
+            end
+        end
         [r, G] = newtemp(G);
         if t == 'b'
             L{end + 1} = sprintf('%s = mrt_bool_scalar(c, %s);', r, x);
@@ -1390,13 +1396,18 @@ for i = 1:n
     end
     L = [L, Li]; %#ok<AGROW>
 end
-[r, G] = newtemp(G);
 [x, ~, G] = ew_cexpr(e, G, names, kinds, 0);
 if isempty(iD)
-    % scalars only (literals in untyped code)
+    % scalars only (literals in untyped code): a constant is a static value
+    [r, G] = kval_c(x, G);
+    if ~isempty(r)
+        return;
+    end
+    [r, G] = newtemp(G);
     L = [L, {sprintf('%s = mrt_scalar(c, %s);', r, x), sprintf('if (!%s) {', r), ['    ' gofail(G)], '}'}];
     return;
 end
+[r, G] = newtemp(G);
 mask = sum(2 .^ (find(req(iD)) - 1));
 args = strjoin(names(iD), ', ');
 [Lg, ~, G] = ew_generic(e, G, names, kinds, 0, r);
@@ -1470,6 +1481,11 @@ if ewkind(e, G) ~= 'o'
     if kinds(j) == 'D'
         L = {};
         r = names{j};
+        return;
+    end
+    [r, G] = kval_c(names{j}, G);
+    if ~isempty(r)
+        L = {};
         return;
     end
     [r, G] = newtemp(G);
@@ -1587,18 +1603,9 @@ end
 x = str2double(s);
 bits = lower(num2hex(x));
 if ~im
-    % a real literal: a static value that is never freed (refs < 0), so
-    % evaluating it allocates nothing; a write to it copies it first
-    k = find(strcmp(G.X.kvbits, bits), 1);
-    if isempty(k)
-        G.X.kvbits{end + 1} = bits;
-        k = numel(G.X.kvbits);
-        G.X.consts{end + 1} = sprintf('static mrt_g_dbl KU_%d = { 0x%sULL }; /* %s */', k, bits, e.s);
-        G.X.consts{end + 1} = sprintf(['static mrt_val KV_%d = { -1, MRT_DOUBLE, 0, 2, 1, ' ...
-            '{ 1, 1, 1, 1, 1, 1, 1, 1 }, &KU_%d, 0, 0, NULL };'], k, k);
-    end
+    % a real literal: a static value (kval)
+    [r, G] = kval(bits, G);
     L = {};
-    r = sprintf('(&KV_%d)', k);
     return;
 end
 [t, G] = newtemp(G);
@@ -1607,6 +1614,35 @@ L{end + 1} = sprintf('if (!%s) {', t);
 L{end + 1} = ['    ' gofail(G)];
 L{end + 1} = '}';
 r = t;
+end
+
+function [r, G] = kval(bits, G)
+% the static 1-by-1 double of the given bits (hex): never freed (refs < 0),
+% so using it allocates nothing; a write to it copies it first
+k = find(strcmp(G.X.kvbits, bits), 1);
+if isempty(k)
+    G.X.kvbits{end + 1} = bits;
+    k = numel(G.X.kvbits);
+    G.X.consts{end + 1} = sprintf('static mrt_g_dbl KU_%d = { 0x%sULL };', k, bits);
+    G.X.consts{end + 1} = sprintf(['static mrt_val KV_%d = { -1, MRT_DOUBLE, 0, 2, 1, ' ...
+        '{ 1, 1, 1, 1, 1, 1, 1, 1 }, &KU_%d, 0, 0, NULL };'], k, k);
+end
+r = sprintf('(&KV_%d)', k);
+end
+
+function [r, G] = kval_c(x, G)
+% the static value of C double constant x when it is one (a literal such as
+% 2.0 or (-1.0), or a constant K_k.d of dconst); '' otherwise
+r = '';
+t = regexp(x, '^\(?(-?\d+\.\d+)\)?$', 'tokens', 'once');
+if ~isempty(t)
+    [r, G] = kval(lower(num2hex(str2double(t{1}))), G);   % (-0.0) is -0
+    return;
+end
+t = regexp(x, '^K_(\d+)\.d$', 'tokens', 'once');
+if ~isempty(t)
+    [r, G] = kval(G.X.kbits{str2double(t{1})}, G);
+end
 end
 
 function [L, r, G] = ex_str(s, G)

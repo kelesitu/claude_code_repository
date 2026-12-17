@@ -197,11 +197,11 @@ R = ipc_c({'dosya1.m', 'dosya2.m'}, 'Out', 'uretilen.c');
   - `:` her kullanımda yeniden oluşturulmaz.
   - Eşit boyutlu (ya da skaler) gerçel double işlemler genel yineleyici kullanmaz.
   - Küçük 2-B değerler havuzdan başlık sıfırlanmadan alınır.
-  - Sayı ve metin sabitleri dosya düzeyinde statik değerlerdir (`refs < 0`, hiç serbest bırakılmaz). Döngüde sabit kullanmak bellek ayırmaz; sabite yazılırsa önce kopyalanır.
+  - Sayı ve metin sabitleri (tipli kodda sabit skaler ifadeler de) dosya düzeyinde statik değerlerdir (`refs < 0`, hiç serbest bırakılmaz). Döngüde sabit kullanmak bellek ayırmaz; sabite yazılırsa önce kopyalanır.
   - Üretilen kodda referans sayma (`mrt_g_ref`, `mrt_g_rel`, `mrt_g_tfree`) satır içidir. Yalnız son referans `mrt_free` çağırır.
   - `x = <eleman eleman ifade>`: x'in değerini başka bir şey tutmuyorsa ve boyutu sonucunkiyle aynıysa sonuç x'in belleğine yazılır.
   - `x(end + 1) = v`, `x(:, end + 1) = ...` ve `x = [x, a, ...]`: elemanların doğrusal yeri değişmiyorsa (vektör uzaması, sütun ekleme) x yerinde büyür. Blok dolunca yarısı kadar büyütülür, bu yüzden döngüde büyüyen dizi her elemanı O(1) kez kopyalar (önceden her adımda tüm dizi kopyalanıyordu).
-  - Ölçülen etki (Linux, 3 vaka toplamı, tipli): km_ode 17.9 → 3.5 ms, km_aritmetik 0.67 → 0.23 ms, km_optim 6.3 → 3.0 ms, kg_matris 1.23 → 0.25 ms (yapıya alan eklemek artık yerinde).
+  - Ölçülen etki (Linux, 3 vaka toplamı, tipli): km_ode 17.9 → 3.0 ms, km_aritmetik 0.67 → 0.18 ms, km_optim 6.3 → 2.8 ms, kg_matris 1.23 → 0.25 ms (yapıya alan eklemek artık yerinde).
 
 **MEX olarak derleme:** `ipc_build` dosyaları dönüştürür ve her dosya için bir MEX dosyası derler (`amac.m` → `amac_c.mexw64`). MEX dosyası özgün fonksiyonla aynı biçimde çağrılır:
 
