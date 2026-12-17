@@ -1,5 +1,11 @@
-ipc_mex_test  2026-12-14 01:23:07  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
+ipc_mex_test  2026-12-17 13:34:37  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
 compiler: Microsoft Visual C++ 2017 (C) 15.0
-build: 24.5 s, 15 MEX files, rng 0, missing: qqq_tanimsiz
-cases: 103 same, 0 different
-one pass over the list: MATLAB 42.35 ms, MEX 17.60 ms
+build: 258.4 s, 20 MEX files, rng 0, missing: qqq_tanimsiz
+cases: 107 same, 6 different
+one pass over the list: MATLAB 220.02 ms, MEX 27.00 ms
+FARK dilim/4: output 1: {5} {1} class double vs char
+FARK dilim/2: output 1: {5} {1} class double vs char
+FARK ewfn/5: output 1: {1} element 2: 3.8000000000000003 vs 3.7999999999999998
+FARK ewfn/1: output 1: {10} element 2: 2.788592263888841 vs 2.7885922638888414
+FARK aralik/4: output 1: {2} element 7: 0.60000000000000009 vs 0.59999999999999998
+FARK aralik/6: output 1: {2} element 7: 0.60000000000000009 vs 0.59999999999999998
