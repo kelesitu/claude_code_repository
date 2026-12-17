@@ -1,6 +1,8 @@
-function [tout, yout] = ode23(odeFcn, tspan, y0, options)
-%ODE23  Bogacki-Shampine (2,3) pair as in MATLAB ode23 (mrt library).
+function [tout, yout] = ipcl_ode23(odeFcn, tspan, y0, options)
+%IPCL_ODE23  Bogacki-Shampine (2,3) pair as in MATLAB ode23 (mrt library).
 %   Supports RelTol, AbsTol, MaxStep, InitialStep, Refine.
+%   ode23 is a C builtin of mrt (mrt_ode.c) with the same steps; it runs
+%   this file for the inputs it does not take (not real double, ...).
 if nargin < 4
     options = [];
 end

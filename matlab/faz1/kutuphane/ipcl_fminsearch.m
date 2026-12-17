@@ -1,5 +1,7 @@
-function [x, fval, exitflag, output] = fminsearch(funfcn, x, options)
-%FMINSEARCH  Nelder-Mead simplex as in MATLAB fminsearch (mrt library).
+function [x, fval, exitflag, output] = ipcl_fminsearch(funfcn, x, options)
+%IPCL_FMINSEARCH  Nelder-Mead simplex as in MATLAB fminsearch (mrt library).
+%   fminsearch is a C builtin of mrt (mrt_optim.c) with the same steps; it
+%   runs this file for the inputs it does not take (not real double, ...).
 if nargin < 3
     options = [];
 end

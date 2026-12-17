@@ -218,4 +218,20 @@ int mrt__obj_end(mrt_ctx *c, const mrt_val *a, int k, int n, mrt_val **out);
 const char *mrt__builtin_of(mrt_fn fn);
 int mrt__table_check(void);   /* 0: builtin tables sorted (self test) */
 
+/* builtins written in C after a library file (mrt_ode.c, mrt_optim.c):
+   the file runs the inputs the C code does not take */
+#define MRT_LIB 1   /* return code: run the library file */
+/* odeget/optimget(o, name): the value, NULL for the default */
+const mrt_val *mrt__opt_get(const mrt_val *o, const char *name);
+/* call the library function lib (converted code) for builtin name */
+int mrt__lib_call(mrt_ctx *c, const char *name, const char *lib, int nout, mrt_val **out, int nin,
+                  mrt_val *const *in);
+/* the random stream before a call that may be run again from the start */
+typedef struct {
+    mrt_rng *rng;
+    int used;
+} mrt_rng_mark;
+int mrt__rng_mark(mrt_ctx *c, mrt_rng_mark *m);
+void mrt__rng_back(mrt_ctx *c, mrt_rng_mark *m, int restore);   /* frees the mark */
+
 #endif

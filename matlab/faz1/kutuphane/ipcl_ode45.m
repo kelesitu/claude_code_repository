@@ -1,6 +1,8 @@
-function [tout, yout] = ode45(odeFcn, tspan, y0, options)
-%ODE45  Dormand-Prince (4,5) pair as in MATLAB ode45 (mrt library).
+function [tout, yout] = ipcl_ode45(odeFcn, tspan, y0, options)
+%IPCL_ODE45  Dormand-Prince (4,5) pair as in MATLAB ode45 (mrt library).
 %   Supports RelTol, AbsTol, MaxStep, InitialStep, Refine.
+%   ode45 is a C builtin of mrt (mrt_ode.c) with the same steps; it runs
+%   this file for the inputs it does not take (not real double, ...).
 if nargin < 4
     options = [];
 end

@@ -69,6 +69,15 @@ while true
             add{end + 1} = lf; %#ok<AGROW>
         end
     end
+    % builtins written in C with a library file for the inputs they do
+    % not take (ode45 -> ipcl_ode45.m)
+    cn = unique(X.calls);
+    for k = 1:numel(cn)
+        lf = fullfile(libdir, ['ipcl_' cn{k} '.m']);
+        if exist(lf, 'file') && ~any(strcmp(files, lf)) && ~any(strcmp(add, lf))
+            add{end + 1} = lf; %#ok<AGROW>
+        end
+    end
     if isempty(add)
         break;
     end
@@ -1765,9 +1774,26 @@ switch e.k
             case {'./', '/'}
                 [x, G] = cdiv(a, b, G);   % (a literal zero divisor: by its bits, MSVC C2124)
             case {'.^', '^'}
-                x = ['mrt_k_pow(' a ', ' b ')'];
+                x = cpow(a, b, e.a{2});
         end
 end
+end
+
+function x = cpow(a, b, eb)
+% a ^ b in C: x^2 is x*x (MATLAB, Coder; mrt_k_pow does the same)
+if is2lit(eb) && ~isempty(regexp(a, '^[A-Za-z_]\w*(\[\w+\])?$', 'once'))
+    x = ['(' a ' * ' a ')'];
+else
+    x = ['mrt_k_pow(' a ', ' b ')'];
+end
+end
+
+function ok = is2lit(e)
+% the literal 2
+while strcmp(e.k, 'paren')
+    e = e.a{1};
+end
+ok = strcmp(e.k, 'num') && ~any(lower(e.s(end)) == 'ij') && str2double(e.s) == 2;
 end
 
 function [L, r, G, j] = ew_generic(e, G, names, kinds, j, target)
@@ -2413,6 +2439,9 @@ if ~isempty(k)
     L = {sprintf('if (mrt_g_fhandle(c, "%s", %s, &%s)) {', e.s, G.X.U(k).cname, t)};
 else
     L = {sprintf('if (mrt_g_fhandle(c, "%s", NULL, &%s)) {', e.s, t)};
+    if any(strcmp(G.X.B.names, e.s))
+        G.X.calls{end + 1} = e.s;   % a builtin (rng use, library files)
+    end
 end
 L{end + 1} = ['    ' gofail(G)];
 L{end + 1} = '}';
@@ -4267,7 +4296,7 @@ switch op
         [x, G] = cdiv(B, A, G);
     case {'^', '.^'}
         if intlit(e.a{2}) || nonneglit(e.a{1}) || ~G.gok
-            x = ['mrt_k_pow(' A ', ' B ')'];
+            x = cpow(A, B, e.a{2});
         else
             [x, G] = newds(G);
             [Lg, G] = guard(sprintf('mrt_k_rpow(%s, %s, &%s)', A, B, x), G);

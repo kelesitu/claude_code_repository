@@ -925,6 +925,9 @@ static double pow_r(double x, double y, int *cx, mrt_z *zr)
     if (y == 0.5 && x > 0.0) {
         return sqrt(x);          /* MATLAB: x^0.5 is sqrt(x) ((-0)^0.5 is +0) */
     }
+    if (y == 2.0) {
+        return x * x;            /* MATLAB (and Coder): x^2 is x*x */
+    }
     return pow(x, y);
 }
 
