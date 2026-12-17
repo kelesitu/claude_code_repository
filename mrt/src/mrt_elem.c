@@ -913,14 +913,17 @@ static double sinpi_r(double t)
 static double pow_r(double x, double y, int *cx, mrt_z *zr)
 {
     *cx = 0;
-    if (isnan(y) || (isnan(x) && y != 0.0)) {
-        return NAN;              /* MATLAB: 1^NaN is NaN */
+    if (isnan(x) || isnan(y)) {
+        return NAN;              /* MATLAB: 1^NaN and NaN^0 are NaN */
     }
     if (x < 0.0 && isfinite(y) && y != floor(y)) {
         /* MATLAB: exp(y*log(x)) on the complex plane (sqrt for y = 0.5) */
         *cx = 1;
         *zr = y == 0.5 ? mrt_z_sqrt(mrt_z_make(x, 0.0)) : mrt_z_pow(mrt_z_make(x, 0.0), mrt_z_make(y, 0.0));
         return 0.0;
+    }
+    if (y == 0.5 && x > 0.0) {
+        return sqrt(x);          /* MATLAB: x^0.5 is sqrt(x) ((-0)^0.5 is +0) */
     }
     return pow(x, y);
 }

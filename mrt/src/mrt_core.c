@@ -94,6 +94,15 @@ mrt_val *mrt_empty(void)
     return &g_empty;
 }
 
+/* the literal [] on the right of x(...) = []: MATLAB deletes elements only
+   for that syntax (a variable holding [] is assigned, a size error) */
+static mrt_val g_null = { -1, MRT_DOUBLE, 0, 2, 0, { 0, 0, 1, 1, 1, 1, 1, 1 }, NULL, 0, 0, NULL };
+
+mrt_val *mrt_null(void)
+{
+    return &g_null;
+}
+
 static size_t elem_size(mrt_cls cls, int cplx)
 {
     switch (cls) {

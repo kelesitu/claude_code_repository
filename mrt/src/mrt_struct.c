@@ -919,8 +919,9 @@ static int option_name_is(mrt_ctx *c, const char *fn, const mrt_val *v, int *hit
 
 /* v = optimget(o, name, def): the first field of the structure o whose
    name is name ignoring case, unless it is empty; else def ([] if
-   omitted). Not a structure, or empty (as MATLAB's []): def. A field of
-   a structure array is read as o.(name) is (an error). */
+   omitted). Not a structure, or empty (as MATLAB's []): def. A
+   structure array gives its first element's field, as MATLAB's
+   value = o.(name) does. */
 static int option_get(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     const mrt_val *o;
@@ -935,12 +936,9 @@ static int option_get(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *con
                 return MRT_ERR;
             }
             if (hit) {
+                /* MATLAB reads value = options.(name): the first element
+                   of a structure array */
                 const mrt_val *w = mrt_cells(o)[j];
-                if (o->n > 1) {
-                    return mrt_error(c, "MATLAB:index:expected_one_output_from_expression",
-                                     "Expected one output from a curly brace or dot indexing expression, "
-                                     "but there were %ld results.", (long)o->n);
-                }
                 return mrt__ret(out, mrt_ref((mrt_val *)(w->n == 0 ? def : w)));
             }
         }

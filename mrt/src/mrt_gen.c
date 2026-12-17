@@ -724,9 +724,21 @@ int mrt_g_anon(mrt_ctx *c, const char *text, mrt_fn fn, int ncap, mrt_val *const
     return 0;
 }
 
+/* the ':' of a subscript: one shared value that is never freed */
+static mrt_char g_colon_ch[1] = { ':' };
+static mrt_val g_colon = { -1, MRT_CHAR, 0, 2, 1, { 1, 1, 1, 1, 1, 1, 1, 1 }, g_colon_ch, 0, 0, NULL };
+
 int mrt_g_paren(mrt_ctx *c, const mrt_val *a, int nout, mrt_val **out, int ns, mrt_val *const *s)
 {
     if (a->cls == MRT_FUNC) {
+        int k;
+        for (k = 0; k < ns; k++) {
+            if (s[k] == &g_colon) {
+                /* f(:) of a function handle (MATLAB) */
+                return mrt_error(c, "mrt:colonInput", "Input arguments to function include colon operator. "
+                                 "To input the colon character, use ':' instead.");
+            }
+        }
         return mrt_feval(c, a, nout, out, ns, s);
     }
     if (nout > 1) {
@@ -1870,16 +1882,62 @@ int mrt_g_hcat_to(mrt_ctx *c, mrt_val **x, int n, ...)
     return 0;
 }
 
-/* the ':' of a subscript: one shared value that is never freed */
-static mrt_char g_colon_ch[1] = { ':' };
-static mrt_val g_colon = { -1, MRT_CHAR, 0, 2, 1, { 1, 1, 1, 1, 1, 1, 1, 1 }, g_colon_ch, 0, 0, NULL };
 
 mrt_val *mrt_g_colon(void)
 {
     return &g_colon;
 }
 
-static int slice_subs(mrt_ctx *c, int ns, unsigned col, unsigned rng, const double *ab, mrt_val **s);
+/* a:b or a:s:b written as a subscript of the value x (NULL: not known).
+   MATLAB rounds the elements to the nearest integers when an operand is
+   not an integer, with the warning MATLAB:colon:nonIntegerIndex (x(1.5:3)
+   is x(2:3)); a range given to a function handle x is passed as is */
+int mrt_g_icolon(mrt_ctx *c, const mrt_val *x, int nin, mrt_val *const *in, mrt_val **out)
+{
+    mrt_val *y;
+    mrt_int k;
+    int frac = 0;
+    if (mrt_g_bi(c, mrt_bi_colon, 1, out, nin, in)) {
+        return MRT_ERR;
+    }
+    if (x && x->cls == MRT_FUNC) {
+        return 0;
+    }
+    for (k = 0; k < nin; k++) {
+        const mrt_val *v = in[k];
+        if ((v->cls == MRT_DOUBLE || v->cls == MRT_SINGLE) && v->n > 0) {
+            double a = mrt__getd(v, 0);
+            if (isfinite(a) && a != floor(a)) {
+                frac = 1;
+            }
+        }
+    }
+    y = *out;
+    if (!frac || !(y->cls == MRT_DOUBLE || y->cls == MRT_SINGLE) || y->cplx) {
+        return 0;
+    }
+    mrt_warning(c, "MATLAB:colon:nonIntegerIndex", "Integer operands are required for colon operator when used as index.");
+    if (y->refs != 1) {
+        mrt_val *z = mrt__like(c, y, y->cls, 0);
+        if (!z) {
+            return MRT_ERR;
+        }
+        mrt__elcpy(z, 0, y, 0, y->n);
+        mrt_free(y);
+        *out = y = z;
+    }
+    for (k = 0; k < y->n; k++) {
+        if (y->cls == MRT_DOUBLE) {
+            mrt_re(y)[k] = round(mrt_re(y)[k]);
+        } else {
+            ((float *)y->data)[k] = (float)round((double)((float *)y->data)[k]);
+        }
+    }
+    return 0;
+}
+
+static int slice_subs(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng, const double *ab,
+                      mrt_val **s);
 
 /* x(s1) or x(s1, s2) where each subscript is ':' (bit k of col) or the
    integers a..b of ab[2k], ab[2k + 1] (bit k of rng: written as the range
@@ -1947,7 +2005,7 @@ int mrt_g_slice(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng
         *out = y;
         return 0;
     }
-    rc = slice_subs(c, ns, col, rng, ab, s);
+    rc = slice_subs(c, x, ns, col, rng, ab, s);
     if (!rc) {
         rc = mrt_g_paren(c, x, 1, out, ns, s);
     }
@@ -2039,7 +2097,8 @@ int mrt_g_unview(mrt_ctx *c, mrt_val *vw, mrt_val **tmp, mrt_val **out)
 }
 
 /* the subscripts of mrt_g_slice as values: s[k] for k < ns */
-static int slice_subs(mrt_ctx *c, int ns, unsigned col, unsigned rng, const double *ab, mrt_val **s)
+static int slice_subs(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng, const double *ab,
+                      mrt_val **s)
 {
     int k;
     for (k = 0; k < ns; k++) {
@@ -2050,7 +2109,7 @@ static int slice_subs(mrt_ctx *c, int ns, unsigned col, unsigned rng, const doub
             int rc;
             e[0] = mrt_scalar(c, ab[2 * k]);
             e[1] = mrt_scalar(c, ab[2 * k + 1]);
-            rc = !e[0] || !e[1] || mrt_bi_colon(c, 1, &s[k], 2, e);
+            rc = !e[0] || !e[1] || mrt_g_icolon(c, x, 2, e, &s[k]);
             mrt_free(e[0]);
             mrt_free(e[1]);
             if (rc) {
@@ -2131,7 +2190,7 @@ int mrt_g_slice_set(mrt_ctx *c, mrt_val **x, int ns, unsigned col, unsigned rng,
     if (!X) {
         *x = mrt_empty();
     }
-    rc = slice_subs(c, ns, col, rng, ab, s);
+    rc = slice_subs(c, X ? X : *x, ns, col, rng, ab, s);
     if (!rc) {
         lv.kind = MRT_LV_PAREN;
         lv.ns = ns;

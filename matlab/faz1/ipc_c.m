@@ -766,9 +766,13 @@ if ~done
         end
     else
         if strcmp(rhs.k, 'matrix') && isempty(rhs.a)
-            % x(...) = []: deletion (or x = [])
+            % x(...) = []: deletion (the literal only: a value [] is
+            % assigned); x = [], s.f = [], c{k} = []: the value []
             L = {};
             r = 'mrt_empty()';
+            if strcmp(lhs.k, 'index') && strcmp(lhs.s, '()')
+                r = 'mrt_null()';
+            end
         elseif strcmp(lhs.k, 'id') && any(strcmp(rhs.k, {'binop', 'unop', 'paren', 'index'})) && ...
                 ewkind(rhs, G) == 'o' && (~G.ty || (isfield(G.S, lhs.s) && ...
                 any(G.S.(lhs.s) == 'DA') && ~(any(etype(rhs, G) == 'db') && isnat(rhs, G))))
@@ -1863,7 +1867,11 @@ switch e.k
         end
         [L, r, G] = call_builtin(f, e.a(1), G, e);
     case 'range'
-        [L, r, G] = call_builtin('colon', e.a, G, e);
+        if isfield(e, 'isub')
+            [L, r, G] = ex_icolon(e, G);
+        else
+            [L, r, G] = call_builtin('colon', e.a, G, e);
+        end
     case 'paren'
         [L, r, G] = ex(e.a{1}, G);
     case {'index', 'field', 'dynfield'}
@@ -2112,6 +2120,41 @@ end
 [Lc, G] = emit_call(cf, 1, {t}, refs, G);
 L = [L, Lc];
 r = t;
+end
+
+function a = isubnode(a)
+% a subscript of indexing: written as a:b or a:s:b, MATLAB rounds the
+% elements of non-integer ranges (x(1.5:3) is x(2:3), with a warning)
+if strcmp(a.k, 'range')
+    a.isub = true;
+end
+end
+
+function [L, r, G] = ex_icolon(e, G)
+% a:b or a:s:b as a subscript (isubnode): mrt_g_icolon, given the value
+% indexed when known (a function handle gets the range as is)
+G.X.calls{end + 1} = 'colon';
+base = 'NULL';
+if ~isempty(G.endctx) && ~isempty(G.endctx{end}{1})
+    base = G.endctx{end}{1};
+end
+L = {};
+n = numel(e.a);
+refs = cell(1, n);
+for i = 1:n
+    [Li, refs{i}, G] = ex(e.a{i}, G);
+    L = [L, Li]; %#ok<AGROW>
+end
+[r, G] = newtemp(G);
+L{end + 1} = '{';
+L{end + 1} = sprintf('    mrt_val *A_[%d];', n);
+for i = 1:n
+    L{end + 1} = sprintf('    A_[%d] = %s;', i - 1, refs{i}); %#ok<AGROW>
+end
+L{end + 1} = sprintf('    if (mrt_g_icolon(c, %s, %d, A_, &%s)) {', base, n, r);
+L{end + 1} = ['        ' gofail(G)];
+L{end + 1} = '    }';
+L{end + 1} = '}';
 end
 
 function [cf, G] = builtin_cfun(f, G, e) %#ok<INUSD>
@@ -2799,7 +2842,7 @@ if uselist
     [lst, G] = newlist(G);
     for j = 1:nsub
         G.endctx{end + 1} = {cur, j - 1, nsub, bt};
-        [Lj, G] = add_arg(subs{j}, lst, G);
+        [Lj, G] = add_arg(isubnode(subs{j}), lst, G);
         G.endctx(end) = [];
         L = [L, Lj]; %#ok<AGROW>
     end
@@ -2807,7 +2850,7 @@ else
     refs = cell(1, nsub);
     for j = 1:nsub
         G.endctx{end + 1} = {cur, j - 1, nsub, bt};
-        [Lj, refs{j}, G] = ex(subs{j}, G);
+        [Lj, refs{j}, G] = ex(isubnode(subs{j}), G);
         G.endctx(end) = [];
         L = [L, Lj]; %#ok<AGROW>
     end
@@ -2934,7 +2977,7 @@ for i = 1:numel(lev)
                 [lst, G] = newlist(G);
                 for j = 1:nsub
                     G.endctx{end + 1} = {cur, j - 1, nsub, bt};
-                    [Lj, G] = add_arg(subs{j}, lst, G);
+                    [Lj, G] = add_arg(isubnode(subs{j}), lst, G);
                     G.endctx(end) = [];
                     L = [L, Lj]; %#ok<AGROW>
                 end
@@ -2945,7 +2988,7 @@ for i = 1:numel(lev)
                 refs = cell(1, nsub);
                 for j = 1:nsub
                     G.endctx{end + 1} = {cur, j - 1, nsub, bt};
-                    [Lj, refs{j}, G] = ex(subs{j}, G);
+                    [Lj, refs{j}, G] = ex(isubnode(subs{j}), G);
                     G.endctx(end) = [];
                     L = [L, Lj]; %#ok<AGROW>
                 end
@@ -3050,7 +3093,7 @@ for i = 1:n
                 L = [L, Lp]; %#ok<AGROW>
             end
             G.endctx{end + 1} = {cur, j - 1, nsub, bt};
-            [Lj, refs{j}, G] = ex(lv.a{j + 1}, G);
+            [Lj, refs{j}, G] = ex(isubnode(lv.a{j + 1}), G);
             G.endctx(end) = [];
             L = [L, Lj]; %#ok<AGROW>
         end

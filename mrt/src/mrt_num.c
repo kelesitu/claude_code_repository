@@ -316,7 +316,7 @@ static double arith_d(int op, double a, double b)
     case OP_TIMES: return a * b;
     case OP_RDIV: return a / b;
     case OP_LDIV: return b / a;
-    default: return pow(a, b);
+    default: return isnan(a) || isnan(b) ? NAN : pow(a, b);   /* MATLAB: NaN^0 is NaN */
     }
 }
 
@@ -392,6 +392,9 @@ static int arith(mrt_ctx *c, int op, mrt_val **out, const mrt_val *a, const mrt_
     if (arith_cls(c, 2, ab, &cls)) {
         return MRT_ERR;
     }
+    if (MRT_IS_INT(cls) && ((a->cls == MRT_DOUBLE && a->n != 1) || (b->cls == MRT_DOUBLE && b->n != 1))) {
+        return mixed_error(c);   /* MATLAB: a double combined with integers must be a scalar */
+    }
     if (cls == MRT_SINGLE || a->cplx || b->cplx) {
         /* computed in double, rounded to single */
         static const char *const names[] = { "plus", "minus", "times", "rdivide", "ldivide", "power" };
@@ -437,6 +440,11 @@ static int matrix_op(mrt_ctx *c, const char *name, int op, int nout, mrt_val **o
     }
     if (op == OP_TIMES ? (is_scalar(a) || is_scalar(b)) : op == OP_RDIV ? is_scalar(b) : is_scalar(a)) {
         return arith(c, op, out, a, b);
+    }
+    if (op == OP_TIMES) {
+        /* MATLAB's message (R2019b); the identifier is not known */
+        return mrt_error(c, "MATLAB:mixedClasses", "MTIMES (*) is not fully supported for integer classes. "
+                         "At least one argument must be scalar.");
     }
     return mrt_error(c, "MATLAB:mixedClasses",
                      "Integers can only be combined with integers of the same class, or scalar doubles.");
@@ -498,7 +506,7 @@ static int64_t idiv64(int64_t a, int64_t b, int mode)
     int64_t q, r;
     if (mode == DIV_MOD || mode == DIV_REM) {
         if (b == 0) {
-            return a;
+            return mode == DIV_MOD ? a : 0;   /* rem(x, 0): NaN, 0 in an integer class */
         }
         if (b == -1) {
             return 0;
@@ -534,7 +542,8 @@ static int64_t idiv64(int64_t a, int64_t b, int mode)
 static uint64_t udiv64(uint64_t a, uint64_t b, int mode)
 {
     if (mode == DIV_MOD || mode == DIV_REM) {
-        return b == 0 ? a : a % b;
+        /* MATLAB: mod(x, 0) is x, rem(x, 0) is NaN (0 in an integer class) */
+        return b == 0 ? (mode == DIV_MOD ? a : 0) : a % b;
     }
     if (b == 0) {
         return a ? UINT64_MAX : 0;
@@ -671,8 +680,8 @@ static int accumulate(mrt_ctx *c, const char *name, mrt_fn fn, int nout, mrt_val
             rest[nr++] = in[k];
         }
     }
-    (void)name;
-    if (native) {
+    if (native || (!dbl && strncmp(name, "cum", 3) == 0)) {
+        /* cumsum and cumprod keep an integer class (MATLAB) */
         res = MRT_IS_XNUM(cls) ? cls : (cls == MRT_LOGICAL ? MRT_LOGICAL : MRT_DOUBLE);
     } else if (dbl) {
         res = MRT_DOUBLE;
@@ -1489,8 +1498,8 @@ int mrt__num_call(mrt_ctx *c, const char *name, mrt_fn fn, int nout, mrt_val **o
         for (k = 0; k < nin; k++) {
             if (MRT_IS_INT(in[k]->cls)) {
                 return mrt_error(c, "MATLAB:UndefinedFunction",
-                                 "Check for incorrect argument data type or missing argument in call to function '%s'.",
-                                 name);
+                                 "Undefined function '%s' for input arguments of type '%s'.", name,
+                                 mrt_class_name(in[k]));
             }
         }
         return via_double(c, fn, ~0u, MRT_SINGLE, nout, out, nin, in);

@@ -180,6 +180,7 @@ mrt_val *mrt_new_object(mrt_ctx *c, const char *cls, mrt_val *p, mrt_val *meta);
 /* the shared [] (0x0 double, immortal). New cells and struct fields hold
    it, so cell and struct elements are never NULL. */
 mrt_val *mrt_empty(void);
+mrt_val *mrt_null(void);   /* the literal [] of x(...) = [] (deletion) */
 
 mrt_val *mrt_ref(mrt_val *v);       /* +1 reference (immortal: no-op) */
 void     mrt_free(mrt_val *v);      /* -1 reference, frees at 0 (NULL ok) */

@@ -327,6 +327,7 @@ int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...);
 
 /* the ':' subscript (an immortal char value) */
 mrt_val *mrt_g_colon(void);
+int mrt_g_icolon(mrt_ctx *c, const mrt_val *x, int nin, mrt_val *const *in, mrt_val **out);
 int mrt_g_slice(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng, const double *ab,
                 mrt_val **out);
 int mrt_g_slice_set(mrt_ctx *c, mrt_val **x, int ns, unsigned col, unsigned rng, const double *ab,

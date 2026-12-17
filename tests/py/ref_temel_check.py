@@ -648,6 +648,8 @@ def main():
                     'them call ipc_<op> there')
     ap.add_argument('--noerrid', action='store_true', help='compare only that an error occurred (references '
                     'made with Octave)')
+    ap.add_argument('--each', action='store_true', help='a cell output that differs: list every element '
+                    'that differs, not only the first')
     a = ap.parse_args()
 
     lib = load_lib(a.lib)
@@ -730,6 +732,14 @@ def main():
                     ref = pack_value(x.out)
                     got = ('cell', ref[1], [rt.read(outarr[i]) for i in range(nout)])
                 verdict, worst, msg = compare(ref, got, a.ulp * COND.get(op, 1))
+                if not verdict and a.each and nout == 1 and ref[0] == 'cell' and got[0] == 'cell' and \
+                        len(ref[2]) == len(got[2]):
+                    bad = []
+                    for i, (r1, g1) in enumerate(zip(ref[2], got[2])):
+                        v1, _, m1 = compare(r1, g1, a.ulp * COND.get(op, 1), 'out{%d}' % (i + 1))
+                        if not v1:
+                            bad.append(m1)
+                    msg = '%d elements differ: %s' % (len(bad), ' | '.join(bad))
                 if not verdict and op in LINALG:
                     rw = s_(x.warnid)
                     lin = ''

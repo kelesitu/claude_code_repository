@@ -505,6 +505,15 @@ static int is_e00(const mrt_val *v)
     return v->cls == MRT_DOUBLE && v->nd == 2 && v->dim[0] == 0 && v->dim[1] == 0;
 }
 
+static int class_mismatch(mrt_ctx *c, const mrt_val *A, const mrt_val *b)
+{
+    if (A->cls == MRT_STRUCT) {
+        return mrt_error(c, "MATLAB:invalidConversion", "Assignment between unlike types is not allowed.");
+    }
+    return mrt_error(c, "MATLAB:invalidConversion", "Conversion to %s from %s is not possible.", mrt_class_name(A),
+                     mrt_class_name(b));
+}
+
 /* bring *a and b to a common class for a(...) = b: *bb receives b
    converted to the class of *a (which may change: [] takes the class of a
    cell/struct right side, a double array becomes complex). */
@@ -522,9 +531,13 @@ static int asgn_classes(mrt_ctx *c, mrt_val **a, const mrt_val *b, mrt_val **bb)
     }
     if (A->cls == MRT_CELL || A->cls == MRT_STRUCT || A->cls == MRT_FUNC ||
         b->cls == MRT_CELL || b->cls == MRT_STRUCT || b->cls == MRT_FUNC) {
+        if (A->cls != b->cls && A->cls != MRT_STRUCT && is_e00(b)) {
+            /* a [] value into a cell or handle: the sizes decide (MATLAB's size error) */
+            *bb = mrt_ref((mrt_val *)b);
+            return 0;
+        }
         if (A->cls != b->cls) {
-            return mrt_error(c, "MATLAB:invalidConversion", "Conversion to %s from %s is not possible.",
-                             mrt_class_name(A), mrt_class_name(b));
+            return class_mismatch(c, A, b);
         }
         if (A->cls == MRT_STRUCT) {
             if (A->n == 0 && A->nf == 0) {
@@ -545,13 +558,50 @@ static int asgn_classes(mrt_ctx *c, mrt_val **a, const mrt_val *b, mrt_val **bb)
         *bb = mrt_ref((mrt_val *)b);
         return 0;
     }
-    if (A->cls == MRT_DOUBLE && b->cplx && !A->cplx) {
-        if (mrt_unshare(c, a) || mrt_to_complex(c, a)) {
-            return MRT_ERR;
+    if ((A->cls == MRT_DOUBLE || A->cls == MRT_SINGLE) && b->cplx && !A->cplx) {
+        if (A->cls == MRT_DOUBLE) {
+            if (mrt_unshare(c, a) || mrt_to_complex(c, a)) {
+                return MRT_ERR;
+            }
+        } else {
+            mrt_val *w;
+            if (mrt__convert(c, A, MRT_SINGLE, 1, &w)) {
+                return MRT_ERR;
+            }
+            mrt_free(*a);
+            *a = w;
         }
         A = *a;
     }
+    if (A->cls == MRT_LOGICAL && b->cls == MRT_CHAR) {
+        /* a(...) = 'text' of a logical a: the codes as logicals (MATLAB) */
+        mrt_val *y = mrt_new(c, MRT_LOGICAL, 0, b->nd, b->dim);
+        mrt_int k;
+        if (!y) {
+            return MRT_ERR;
+        }
+        for (k = 0; k < b->n; k++) {
+            mrt_lg(y)[k] = (mrt_bool)(mrt_ch(b)[k] != 0);
+        }
+        *bb = y;
+        return 0;
+    }
     return mrt__convert(c, b, A->cls, A->cplx, bb);
+}
+
+/* the class check of a(...) = b made before the subscripts are checked
+   (MATLAB reports a class mismatch first) */
+static int asgn_class_check(mrt_ctx *c, const mrt_val *A, const mrt_val *b)
+{
+    if (A->cls == MRT_DOUBLE && A->n == 0) {
+        return 0;
+    }
+    if ((A->cls == MRT_CELL || A->cls == MRT_STRUCT || A->cls == MRT_FUNC ||
+         b->cls == MRT_CELL || b->cls == MRT_STRUCT || b->cls == MRT_FUNC) && A->cls != b->cls &&
+        (A->cls == MRT_STRUCT || !is_e00(b))) {
+        return class_mismatch(c, A, b);
+    }
+    return 0;
 }
 
 /* copy of a with size nd/dim, the old elements at the same subscripts */
@@ -921,10 +971,13 @@ int mrt_index_paren_asgn(mrt_ctx *c, mrt_val **a, int ns, mrt_val *const *s, con
             return 0;
         }
     }
+    if (b != mrt_null() && asgn_class_check(c, *a, b)) {
+        return MRT_ERR;
+    }
     if (subs_make(c, ns, s, sb)) {
         return MRT_ERR;
     }
-    if (b->cls == MRT_DOUBLE && is_e00(b)) {
+    if (b == mrt_null()) {
         rc = delete_elems(c, a, ns, sb);
     } else {
         rc = assign(c, a, ns, sb, b);
@@ -1506,7 +1559,8 @@ int mrt_bi_subsasgn(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
         return MRT_ERR;
     }
     a = mrt_ref(in[0]);
-    rc = mrt_subsasgn_chain(c, &a, nlev, lev, in[2]);
+    /* subsasgn(a, S, []) deletes, as the indexed assignment with [] does */
+    rc = mrt_subsasgn_chain(c, &a, nlev, lev, is_e00(in[2]) ? mrt_null() : in[2]);
     free(lev);
     free(store);
     if (rc) {
