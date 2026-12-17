@@ -2,10 +2,11 @@
  * mrt_struct.c - structures, cell arrays and functions applied over them:
  * struct, cell, fieldnames, isfield, getfield, setfield, rmfield,
  * orderfields, struct2cell, cell2struct, num2cell, cell2mat, deal,
- * cellfun, arrayfun, structfun, isa, cast, iscellstr.
+ * cellfun, arrayfun, structfun, isa, cast, iscellstr, optimget, odeget.
  */
 #include "mrt_internal.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -869,6 +870,92 @@ int mrt_bi_deal(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
         out[k] = mrt_ref((mrt_val *)in[nin == 1 ? 0 : k]);
     }
     return 0;
+}
+
+/* ---- optimget, odeget --------------------------------------------------------------- */
+/* is the field name fn equal to the name argument v, ignoring case, as
+   strcmpi(fn, v) in a condition: a char row, or any other value through
+   strcmpi (true when the result is non-empty and all true) */
+static int option_name_is(mrt_ctx *c, const char *fn, const mrt_val *v, int *hit)
+{
+    mrt_val *args[2], *r = NULL;
+    mrt_int k;
+    int rc;
+    *hit = 0;
+    if (v->cls == MRT_CHAR && v->nd == 2 && v->dim[0] == 1) {
+        size_t n = strlen(fn);
+        if ((size_t)v->n != n) {
+            return 0;
+        }
+        for (k = 0; k < v->n; k++) {
+            mrt_char ch = mrt_ch(v)[k];
+            int a = (unsigned char)fn[k];
+            if (ch >= 128 || tolower(a) != tolower((int)ch)) {
+                return 0;
+            }
+        }
+        *hit = 1;
+        return 0;
+    }
+    args[0] = mrt_str(c, fn);
+    if (!args[0]) {
+        return MRT_ERR;
+    }
+    args[1] = (mrt_val *)v;
+    rc = mrt_bi_strcmpi(c, 1, &r, 2, args);
+    mrt_free(args[0]);
+    if (rc) {
+        return MRT_ERR;
+    }
+    *hit = r->n > 0;
+    for (k = 0; k < r->n; k++) {
+        if (!mrt_lg(r)[k]) {
+            *hit = 0;
+        }
+    }
+    mrt_free(r);
+    return 0;
+}
+
+/* v = optimget(o, name, def): the first field of the structure o whose
+   name is name ignoring case, unless it is empty; else def ([] if
+   omitted). Not a structure, or empty (as MATLAB's []): def. A field of
+   a structure array is read as o.(name) is (an error). */
+static int option_get(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    const mrt_val *o;
+    mrt_val *def;
+    int j, hit;
+    MRT_ARGS(2, 3, 1);
+    o = in[0];
+    def = nin > 2 ? in[2] : mrt_empty();
+    if (o->cls == MRT_STRUCT && o->n > 0) {
+        for (j = 0; j < o->nf; j++) {
+            if (option_name_is(c, o->fn[j], in[1], &hit)) {
+                return MRT_ERR;
+            }
+            if (hit) {
+                const mrt_val *w = mrt_cells(o)[j];
+                if (o->n > 1) {
+                    return mrt_error(c, "MATLAB:index:expected_one_output_from_expression",
+                                     "Expected one output from a curly brace or dot indexing expression, "
+                                     "but there were %ld results.", (long)o->n);
+                }
+                return mrt__ret(out, mrt_ref((mrt_val *)(w->n == 0 ? def : w)));
+            }
+        }
+    }
+    return mrt__ret(out, mrt_ref(def));
+}
+
+int mrt_bi_optimget(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    return option_get(c, nout, out, nin, in);
+}
+
+int mrt_bi_odeget(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    return option_get(c, nout, out, nin, in);
 }
 
 /* ---- class queries and conversions ------------------------------------------------- */
