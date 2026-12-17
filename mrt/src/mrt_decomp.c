@@ -739,6 +739,15 @@ int mrt_bi_norm(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
     if (in[0]->cls == MRT_LOGICAL || in[0]->cls == MRT_CHAR) {
         return mrt_error(c, "MATLAB:norm:inputType", "First argument must be single or double.");
     }
+    if (in[0]->cls == MRT_DOUBLE && in[0]->nd == 2 && (in[0]->dim[0] == 1 || in[0]->dim[1] == 1) &&
+        !(in[0]->dim[0] == 0 && in[0]->dim[1] == 0)) {
+        /* a vector: read in place (the same layout as a work copy) */
+        A.m = in[0]->dim[0];
+        A.n = in[0]->dim[1];
+        A.cx = in[0]->cplx != 0;
+        A.a = (double *)in[0]->data;
+        return mrt__ret(out, mrt_scalar(c, vnorm(&A, 0, 1, A.m * A.n, p)));
+    }
     if (mrt__lin_arg(c, in[0], "norm", 0, &A)) {
         return MRT_ERR;
     }

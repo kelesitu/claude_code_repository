@@ -966,6 +966,15 @@ double mrt_k_pow(double x, double y)
     return cx ? NAN : v;
 }
 
+/* x^y of real doubles when the result is real (0: complex) */
+int mrt__pow_real(double x, double y, double *r)
+{
+    int cx = 0;
+    mrt_z zr = { 0.0, 0.0 };
+    *r = pow_r(x, y, &cx, &zr);
+    return !cx;
+}
+
 double mrt_k_mod(double x, double y) { return mod_r(x, y); }
 double mrt_k_rem(double x, double y) { return rem_r(x, y); }
 double mrt_k_atan2(double y, double x) { return atan2_r(y, x); }
@@ -1043,8 +1052,18 @@ static int binary_fast(mrt_ctx *c, int op, mrt_val **out, const mrt_val *a, cons
     const double *p, *q;
     mrt_val *y;
     mrt_int k, n, sa, sb;
-    if (a->cls != MRT_DOUBLE || b->cls != MRT_DOUBLE || a->cplx || b->cplx || op == B_POWER || is_logic(op)) {
+    if (a->cls != MRT_DOUBLE || b->cls != MRT_DOUBLE || a->cplx || b->cplx || is_logic(op)) {
         return 1;
+    }
+    if (op == B_POWER) {
+        /* a real scalar power with a real result (x >= 0 or an integer
+           exponent): the general code otherwise */
+        double r;
+        if (a->n != 1 || b->n != 1 || a->nd != 2 || b->nd != 2 ||
+            !mrt__pow_real(((const double *)a->data)[0], ((const double *)b->data)[0], &r)) {
+            return 1;
+        }
+        return mrt__ret(out, mrt_scalar(c, r));
     }
     if (a->n == 1) {
         sh = b;

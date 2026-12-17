@@ -158,6 +158,7 @@ mrt_z mrt_z_div(mrt_z a, mrt_z b);
 double mrt_z_abs(mrt_z a);
 double mrt__hypot(double x, double y);
 double mrt__atan2(double y, double x);
+int mrt__pow_real(double x, double y, double *r);
 mrt_z mrt_z_exp(mrt_z a);
 mrt_z mrt_z_log(mrt_z a);
 mrt_z mrt_z_sqrt(mrt_z a);

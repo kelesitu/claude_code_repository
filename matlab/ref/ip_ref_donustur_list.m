@@ -133,5 +133,7 @@ C = {
     'skaler/2', 'cv_skaler', {2}, 1
     'aralik/4', 'cv_aralik', {4}, 1
     'aralik/6', 'cv_aralik', {6}, 1
+    'ewmat/5', 'cv_ewmat', {5}, 1
+    'ewmat/2', 'cv_ewmat', {2}, 1
     };
 end

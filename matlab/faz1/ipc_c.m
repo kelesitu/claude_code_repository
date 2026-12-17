@@ -1497,8 +1497,23 @@ switch e.k
         end
     case 'binop'
         switch e.s
-            case {'+', '-', '.*', './', '*', '/'}
-                k = 'o';   % (* and / of arrays: the operands that must be scalars, ew_leaves)
+            case {'+', '-', '.*', './'}
+                k = 'o';
+            case '*'
+                % (* and / of arrays: the operands that must be scalars,
+                % ew_leaves). In typed code a product of two plain operands
+                % typed as real double arrays (f * E, f * B(:, 1)) is an
+                % operand of its own (mtimes), so that the rest stays one
+                % loop; compound operands ((a - b) * (c - d), 2 * m * s)
+                % and operands of unknown type stay in the loop (checked
+                % to be scalars when it runs).
+                if ~G.ty || ewscalar(e.a{1}, G) || ewscalar(e.a{2}, G) || ...
+                        ewkind(e.a{1}, G) == 'o' || ewkind(e.a{2}, G) == 'o' || ...
+                        etype(e.a{1}, G) ~= 'D' || etype(e.a{2}, G) ~= 'D'
+                    k = 'o';
+                end
+            case '/'
+                k = 'o';
             case {'.^', '^'}
                 if intlit(e.a{2}) || nonneglit(e.a{1})
                     k = 'o';

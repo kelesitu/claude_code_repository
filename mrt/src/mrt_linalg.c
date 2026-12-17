@@ -902,6 +902,22 @@ int mrt_bi_mtimes(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
         return mrt_error(c, "MATLAB:innerdim",
                          "Incorrect dimensions for matrix multiplication. Check that the number of columns in the first matrix matches the number of rows in the second matrix. To perform elementwise multiplication, use '.*'.");
     }
+    if (in[0]->cls == MRT_DOUBLE && in[1]->cls == MRT_DOUBLE && !in[0]->cplx && !in[1]->cplx) {
+        /* real double matrices: the same dgemm call on the values' own
+           data, written straight into the result (no work copies) */
+        mrt_lint m = in[0]->dim[0], k = in[0]->dim[1], n = in[1]->dim[1];
+        double one = 1.0, zero = 0.0;
+        mrt_val *y = mrt_new2(c, MRT_DOUBLE, 0, (mrt_int)m, (mrt_int)n);
+        if (!y) {
+            return MRT_ERR;
+        }
+        if (m > 0 && n > 0 && k > 0) {
+            MRT_F77(dgemm)("N", "N", &m, &n, &k, &one, (double *)in[0]->data, &m, (double *)in[1]->data, &k, &zero,
+                           (double *)y->data, &m MRT_SL2);
+        }
+        out[0] = y;
+        return 0;
+    }
     if (mrt__lm_from(c, in[0], in[0]->cls == MRT_DOUBLE && in[0]->cplx, &A)) {
         return MRT_ERR;
     }
