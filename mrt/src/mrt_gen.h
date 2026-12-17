@@ -331,6 +331,15 @@ int mrt_g_slice(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng
                 mrt_val **out);
 int mrt_g_slice_set(mrt_ctx *c, mrt_val **x, int ns, unsigned col, unsigned rng, const double *ab,
                     const mrt_val *v);
+/* an operand of a fused element-wise loop: a slice that is one run of
+   more than one element of a real double matrix (not all of it) is read
+   where it is, through the header *vw on the caller's stack (not counted,
+   valid while x is unchanged; *out = vw); else as mrt_g_slice, the new
+   value in *tmp (*out = *tmp). mrt_g_unview: before the builtins get the
+   operand, a view becomes a value of its own (in *tmp). */
+int mrt_g_slice_view(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng, const double *ab,
+                     mrt_val *vw, mrt_val **tmp, mrt_val **out);
+int mrt_g_unview(mrt_ctx *c, mrt_val *vw, mrt_val **tmp, mrt_val **out);
 
 /* scalar functions as the element-wise builtins compute them (real
    arguments; mrt_k_pow only where the result is real) */

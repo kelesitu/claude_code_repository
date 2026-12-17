@@ -135,5 +135,7 @@ C = {
     'aralik/6', 'cv_aralik', {6}, 1
     'ewmat/5', 'cv_ewmat', {5}, 1
     'ewmat/2', 'cv_ewmat', {2}, 1
+    'gorunum/5', 'cv_gorunum', {5}, 1
+    'gorunum/2', 'cv_gorunum', {2}, 1
     };
 end

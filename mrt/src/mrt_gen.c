@@ -1956,6 +1956,88 @@ int mrt_g_slice(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng
     return rc;
 }
 
+int mrt_g_slice_view(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng, const double *ab,
+                     mrt_val *vw, mrt_val **tmp, mrt_val **out)
+{
+    mrt_int lo[2] = { 0, 0 }, cnt[2] = { 0, 0 }, d[2], off;
+    int k, ok;
+    ok = (ns == 1 || ns == 2) && x->cls == MRT_DOUBLE && !x->cplx && x->nd == 2;
+    for (k = 0; ok && k < ns; k++) {
+        mrt_int ext = ns == 1 ? x->n : x->dim[k];
+        double a = ab[2 * k], b = ab[2 * k + 1];
+        if ((col >> k) & 1u) {
+            lo[k] = 0;
+            cnt[k] = ext;
+        } else if (a >= 1.0 && a <= b && b <= (double)ext && a == floor(a) && b == floor(b)) {
+            lo[k] = (mrt_int)a - 1;
+            cnt[k] = (mrt_int)(b - a) + 1;
+        } else {
+            ok = 0;
+        }
+    }
+    if (ok) {
+        /* the shape of the selection, as mrt_g_slice gives it */
+        if (ns == 2) {
+            d[0] = cnt[0];
+            d[1] = cnt[1];
+            off = lo[0] + lo[1] * x->dim[0];
+            /* one run of memory: whole columns, or part of one column */
+            ok = cnt[0] == x->dim[0] || cnt[1] == 1;
+        } else {
+            if (col & 1u) {
+                d[0] = x->n;
+                d[1] = 1;
+            } else if (x->dim[1] == 1 && x->dim[0] != 1) {
+                d[0] = cnt[0];
+                d[1] = 1;
+            } else {
+                d[0] = 1;
+                d[1] = cnt[0];
+            }
+            off = lo[0];
+        }
+        /* more than one element (a one-element operand is read by every
+           element of the loop, which may write into x) and not all of x */
+        ok = ok && d[0] * d[1] > 1 && !(d[0] == x->dim[0] && d[1] == x->dim[1]);
+    }
+    if (!ok) {
+        if (mrt_g_slice(c, x, ns, col, rng, ab, tmp)) {
+            return MRT_ERR;
+        }
+        *out = *tmp;
+        return 0;
+    }
+    memset(vw, 0, sizeof *vw);
+    vw->refs = -1;
+    vw->cls = MRT_DOUBLE;
+    vw->nd = 2;
+    vw->dim[0] = d[0];
+    vw->dim[1] = d[1];
+    for (k = 2; k < MRT_MAXND; k++) {
+        vw->dim[k] = 1;
+    }
+    vw->n = d[0] * d[1];
+    vw->data = (double *)x->data + off;
+    *out = vw;
+    return 0;
+}
+
+int mrt_g_unview(mrt_ctx *c, mrt_val *vw, mrt_val **tmp, mrt_val **out)
+{
+    mrt_val *y;
+    if (*out != vw) {
+        return 0;
+    }
+    y = mrt_new(c, MRT_DOUBLE, 0, 2, vw->dim);
+    if (!y) {
+        return MRT_ERR;
+    }
+    memcpy(y->data, vw->data, (size_t)vw->n * sizeof(double));
+    *tmp = y;
+    *out = y;
+    return 0;
+}
+
 /* the subscripts of mrt_g_slice as values: s[k] for k < ns */
 static int slice_subs(mrt_ctx *c, int ns, unsigned col, unsigned rng, const double *ab, mrt_val **s)
 {

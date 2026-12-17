@@ -1620,10 +1620,28 @@ if numel(iD) > 30
 end
 names = cell(1, n);
 L = {};
+% slices of array variables (f(:, k), x(a:b)) are read where they are
+% (mrt_g_slice_view) when they are one run of memory; the builtins of the
+% generic path get copies (mrt_g_unview)
+views = zeros(1, 0);
+vtmp = cell(1, n);
+vdecl = {};
 for i = 1:n
     if kinds(i) == 'd' && strcmp(lv{i}.k, 'num')
         [names{i}, G] = dconst(str2double(lv{i}.s), G);
         Li = {};
+    elseif kinds(i) == 'D' && strcmp(lv{i}.k, 'index') && slice_ok(lv{i}, G)
+        [Li, cur, G] = ex(lv{i}.a{1}, G);
+        [Ls, ab, col, rng, G] = slice_args(lv{i}, cur, G);
+        [vtmp{i}, G] = newtemp(G);
+        G.X.nview = G.X.nview + 1;
+        vn = sprintf('W%d_', G.X.nview);
+        vdecl = [vdecl, {sprintf('    mrt_val %sv;', vn), sprintf('    mrt_val *%s = NULL;', vn)}]; %#ok<AGROW>
+        Li = [Li, Ls, {'{', sprintf('    const double ab_[4] = { %s };', strjoin(ab, ', ')), ...
+            sprintf('    if (mrt_g_slice_view(c, %s, %d, %du, %du, ab_, &%sv, &%s, &%s)) {', cur, ...
+            numel(lv{i}.a) - 1, col, rng, vn, vtmp{i}, vn), ['        ' gofail(G)], '    }', '}'}]; %#ok<AGROW>
+        names{i} = vn;
+        views(end + 1) = i; %#ok<AGROW>
     elseif kinds(i) == 'd'
         t = etype(lv{i}, G);
         [Li, x, G] = exs(lv{i}, G);
@@ -1670,9 +1688,18 @@ L{end + 1} = '        for (i_ = 0; i_ < n_; i_++) {';
 L{end + 1} = sprintf('            o_[i_] = %s;', x);
 L{end + 1} = '        }';
 L{end + 1} = '    } else {';
+for j = views
+    L{end + 1} = sprintf('        if (mrt_g_unview(c, &%sv, &%s, &%s)) {', names{j}, vtmp{j}, names{j}); %#ok<AGROW>
+    L{end + 1} = ['            ' gofail(G)]; %#ok<AGROW>
+    L{end + 1} = '        }'; %#ok<AGROW>
+end
 L = [L, indent(indent(Lg))];
 L{end + 1} = '    }';
 L{end + 1} = '}';
+if ~isempty(views)
+    % the views' headers live in a block around the whole expression
+    L = [{'{'}, vdecl, indent(L), {'}'}];
+end
 end
 
 function [x, j, G] = ew_cexpr(e, G, names, kinds, j)
@@ -3401,7 +3428,7 @@ end
 X = struct('anon', {{}}, 'nanon', 0, 'consts', {{}}, 'nconst', 0, 'calls', {{}}, 'missing', {{}}, ...
     'U', U, 'B', {B}, 'tip', ~strcmp(tip, 'off'), 'tipstrict', strcmp(tip, 'strict') || ...
     ~isempty(getenv('IPC_TIP_STRICT')), 'kbits', {{}}, 'kvbits', {{}}, 'kstr', {{}}, ...
-    'svdone', {{}}, 'svbody', {{}}, 'svproto', {{}});
+    'svdone', {{}}, 'svbody', {{}}, 'svproto', {{}}, 'nview', 0);
 svcache('reset');
 bodies = {};
 for k = 1:numel(U)
