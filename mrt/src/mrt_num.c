@@ -1313,6 +1313,7 @@ static const num_entry TABLE[] = {
     { "logical", K_OWN, 1, 0 },
     { "lt", K_INDEP, 0, 0 },
     { "mat2str", K_INDEP, 0, 0 },
+    { "matchpairs", K_SHAPE, 0, 0 },
     { "max", K_KEEP, 1, 0 },
     { "mean", K_OWN, 1, 0 },
     { "min", K_KEEP, 1, 0 },

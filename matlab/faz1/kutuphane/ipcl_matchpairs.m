@@ -1,8 +1,13 @@
-function [M, uR, uC] = matchpairs(Cost, costUnmatched, goal)
-%MATCHPAIRS  Linear assignment with unmatched rows and columns (mrt
+function [M, uR, uC] = ipcl_matchpairs(Cost, costUnmatched, goal)
+%IPCL_MATCHPAIRS  Linear assignment with unmatched rows and columns (mrt
 %   library): pairs (row, column) of least total cost, where leaving a row
 %   or a column unmatched costs costUnmatched; goal 'max' maximizes.
 %   M is sorted by column; uR, uC are the unmatched rows and columns.
+%   matchpairs is a C builtin of mrt (mrt_matchpairs.c) with the same
+%   steps; it runs this file for the inputs it does not take (a cost that
+%   is not a real double matrix or is empty, an unmatched cost that is not
+%   a finite real double scalar, a goal that is not 'min' or 'max' as a
+%   char row, a bound for forbidden pairs that is not finite).
 if nargin < 3
     goal = 'min';
 end
