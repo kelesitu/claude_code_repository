@@ -1112,12 +1112,37 @@ for k = 1:nopen
 end
 end
 
+function [L, r, G] = ex_forrange(re, G)
+% the values of for v = a:s:b (MATLAB's loop takes a + k*s, not the
+% elements the colon operator stores)
+L = {};
+rs = cell(1, numel(re.a));
+for i = 1:numel(re.a)
+    [Li, rs{i}, G] = ex(re.a{i}, G);
+    L = [L, Li]; %#ok<AGROW>
+end
+[r, G] = newtemp(G);
+L{end + 1} = '{';
+L{end + 1} = sprintf('    mrt_val *A_[%d];', numel(rs));
+for i = 1:numel(rs)
+    L{end + 1} = sprintf('    A_[%d] = %s;', i - 1, rs{i}); %#ok<AGROW>
+end
+L{end + 1} = sprintf('    if (mrt_g_for_range(c, %d, A_, &%s)) {', numel(rs), r);
+L{end + 1} = ['        ' gofail(G)];
+L{end + 1} = '    }';
+L{end + 1} = '}';
+end
+
 function [L, G] = st_for(s, G)
 var = s.a{1}.s;
 G.nr = G.nr + 1;
 k = G.nr;
 G.rloop(k) = true;
-[L, r, G] = ex(s.a{2}, G);
+if strcmp(s.a{2}.k, 'range')
+    [L, r, G] = ex_forrange(s.a{2}, G);
+else
+    [L, r, G] = ex(s.a{2}, G);
+end
 L{end + 1} = sprintf('mrt_free(R%d);', k);
 L{end + 1} = sprintf('R%d = mrt_ref(%s);', k, r);
 [L, G] = endstmt(L, G);
@@ -4586,7 +4611,7 @@ if strcmp(re.k, 'range') && rangeok(re, G)
         if G.noubox
             L{end + 1} = sprintf('mrt_free(R%d);', k);
             L{end + 1} = sprintf('R%d = NULL;', k);
-            L{end + 1} = sprintf('if (mrt_g_colon_d(c, %s, %s, %s, &R%d)) {', xs{1}, xs{2}, xs{3}, k);
+            L{end + 1} = sprintf('if (mrt_g_for_range_d(c, %s, %s, %s, &R%d)) {', xs{1}, xs{2}, xs{3}, k);
         else
             % the count and the elements without the range's array (made
             % only when the loop hands over to the generic code)
@@ -4596,14 +4621,18 @@ if strcmp(re.k, 'range') && rangeok(re, G)
         L{end + 1} = ['    ' gofail(G)];
         L{end + 1} = '}';
     else
-        [L, r, G] = ex(re, G);
+        [L, r, G] = ex_forrange(re, G);
         L{end + 1} = sprintf('mrt_free(R%d);', k);
         L{end + 1} = sprintf('R%d = mrt_ref(%s);', k, r);
     end
     vt = 'd';
 else
     rt = etype(re, G);
-    [L, r, G] = ex(re, G);
+    if strcmp(re.k, 'range')
+        [L, r, G] = ex_forrange(re, G);
+    else
+        [L, r, G] = ex(re, G);
+    end
     L{end + 1} = sprintf('mrt_free(R%d);', k);
     L{end + 1} = sprintf('R%d = mrt_ref(%s);', k, r);
     vt = 'A';

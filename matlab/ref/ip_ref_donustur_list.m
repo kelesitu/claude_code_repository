@@ -107,6 +107,22 @@ C = {
     'yokla/63', 'cv_yokla', {63}, 1
     'yokla/fazla_girdi', 'cv_yokla', {1, 2}, 1
     'yokla/fazla_cikti', 'cv_yokla', {1}, 3
+    'yokla3/1', 'cv_yokla3', {1}, 2
+    'yokla3/2', 'cv_yokla3', {2}, 2
+    'yokla3/3', 'cv_yokla3', {3}, 2
+    'yokla3/4', 'cv_yokla3', {4}, 2
+    'yokla3/5', 'cv_yokla3', {5}, 2
+    'yokla3/6', 'cv_yokla3', {6}, 2
+    'yokla3/7', 'cv_yokla3', {7}, 2
+    'yokla3/8', 'cv_yokla3', {8}, 2
+    'yokla3/9', 'cv_yokla3', {9}, 2
+    'yokla3/10', 'cv_yokla3', {10}, 2
+    'yokla3/11', 'cv_yokla3', {11}, 2
+    'yokla3/12', 'cv_yokla3', {12}, 2
+    'yokla3/13', 'cv_yokla3', {13}, 2
+    'yokla3/14', 'cv_yokla3', {14}, 2
+    'yokla3/15', 'cv_yokla3', {15}, 2
+    'yokla3/16', 'cv_yokla3', {16}, 2
     'deopt/5', 'cv_deopt', {5}, 1
     'deopt/2', 'cv_deopt', {2}, 1
     'dilim/4', 'cv_dilim', {4}, 1

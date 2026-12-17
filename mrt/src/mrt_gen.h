@@ -304,8 +304,11 @@ int mrt_g_nanlog(mrt_ctx *c);
 int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out);
 int mrt_g_range(mrt_ctx *c, double a, double s, double b, mrt_crange *q);
 int mrt_g_range_val(mrt_ctx *c, const mrt_crange *q, mrt_val **out);
+int mrt_g_for_range_d(mrt_ctx *c, double a, double s, double b, mrt_val **out);
+int mrt_g_for_range(mrt_ctx *c, int nin, mrt_val *const *in, mrt_val **out);
 int mrt_g_for_empty_d(mrt_ctx *c, mrt_val **v);
-#define mrt_g_range_el(q, k) mrt__colon_el(q, k)
+/* loop value k of the range q (mrt_g_range sets d = 0 for one element) */
+#define mrt_g_range_el(q, k) ((q)->a + (double)(k) * (q)->d)
 
 /* x = [x, a1, ..., an] (x defined, n <= MRT_G_HCAT_MAX): x's storage
    grows in place when it can, else the builtin horzcat; 0 or MRT_ERR */

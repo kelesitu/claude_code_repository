@@ -1693,12 +1693,27 @@ int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out)
     return mrt__colon(c, a, s, b, out);
 }
 
-/* for v = a:s:b without the range's array: q gives the count (q->m + 1)
-   and the elements (mrt_g_range_el); the array itself only when the loop
-   hands over to the generic code (mrt_g_range_val) */
+/* for v = a:s:b: MATLAB's loop takes the values a + k*s (k = 0 .. m, the
+   count by the colon rules), not the elements the colon operator stores
+   (computed from both ends). Typed loops use q (mrt_g_range_el) without an
+   array; the array of the loop values is made only for the generic code */
 int mrt_g_range(mrt_ctx *c, double a, double s, double b, mrt_crange *q)
 {
     return mrt__colon_q(c, a, s, b, q);
+}
+
+static int loop_vals(mrt_ctx *c, const mrt_crange *q, mrt_val **out)
+{
+    mrt_int k;
+    mrt_val *y = mrt_new2(c, MRT_DOUBLE, 0, 1, q->m + 1);
+    if (!y) {
+        return MRT_ERR;
+    }
+    for (k = 0; k <= q->m; k++) {
+        mrt_re(y)[k] = mrt_g_range_el(q, k);
+    }
+    *out = y;
+    return 0;
 }
 
 int mrt_g_range_val(mrt_ctx *c, const mrt_crange *q, mrt_val **out)
@@ -1706,7 +1721,31 @@ int mrt_g_range_val(mrt_ctx *c, const mrt_crange *q, mrt_val **out)
     if (*out) {
         return 0;
     }
-    return mrt__colon_val(c, q, out);
+    return loop_vals(c, q, out);
+}
+
+int mrt_g_for_range_d(mrt_ctx *c, double a, double s, double b, mrt_val **out)
+{
+    mrt_crange q;
+    if (mrt__colon_q(c, a, s, b, &q)) {
+        return MRT_ERR;
+    }
+    return loop_vals(c, &q, out);
+}
+
+/* the loop values of for v = in[0]:in[1]:in[2] (or in[0]:in[1]) on boxed
+   operands: real double scalars as mrt_g_for_range_d, anything else as
+   the colon operator gives it */
+int mrt_g_for_range(mrt_ctx *c, int nin, mrt_val *const *in, mrt_val **out)
+{
+    int k;
+    for (k = 0; k < nin; k++) {
+        if (in[k]->cls != MRT_DOUBLE || in[k]->cplx || in[k]->n != 1) {
+            return mrt_bi_colon(c, 1, out, nin, in);
+        }
+    }
+    return mrt_g_for_range_d(c, mrt_re(in[0])[0], nin == 3 ? mrt_re(in[1])[0] : 1.0, mrt_re(in[nin - 1])[0],
+                             out);
 }
 
 /* the loop variable after a loop over an empty double range: [] */

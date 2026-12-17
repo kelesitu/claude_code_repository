@@ -36,7 +36,10 @@
  *     read from MATLAB's global stream when the call first reaches a
  *     random number function and written back after the call, so
  *     rand/randn/... continue MATLAB's own sequence; calls that use no
- *     random numbers do not touch MATLAB's generator (no cost).
+ *     random numbers do not touch MATLAB's generator (no cost). For the
+ *     default generator the state moves as the State property of
+ *     RandStream.getGlobalStream (microseconds), checked against rng once
+ *     per session; otherwise through rng (hundreds of microseconds).
  *
  * Thread safety: no global state but timing statistics; the context is
  * allocated per call.
@@ -727,12 +730,260 @@ static mxArray *num_to_double(const mxArray *a)
     return r;
 }
 
+/* Fast exchange for the default generator. MATLAB's rng function takes a
+   few hundred microseconds per call, so when the global stream is rng's
+   'twister' (mt19937ar, Ziggurat normals, no antithetic or reduced
+   precision draws) its Seed and State are read as properties of
+   RandStream.getGlobalStream and the State is written back the same way
+   (a changed Seed through reset(stream, seed)). The first write of a
+   session is read back from a fresh getGlobalStream; if MATLAB does not
+   show it, or a step is not available in this release, the gateway uses
+   rng from then on. Other generators and a call that changes the
+   generator type always go through rng. */
+#define RNG_MT_WORDS 625
+static int g_rng_mode = 0;          /* 0: not yet checked, 1: checked, -1: rng only */
+static mxArray *g_rng_gs = NULL;    /* the global stream read in this call */
+static double g_rng_seed = 0.0;     /* its Seed */
+
+static int prop_is_char(const mxArray *p, const char *val)
+{
+    char b[32];
+    return mxIsChar(p) && !mxGetString(p, b, sizeof b) && !strcmp(b, val);
+}
+
+static int prop_is(const mxArray *o, const char *name, const char *val)
+{
+    mxArray *p = mxGetProperty(o, 0, name);
+    int r = p && prop_is_char(p, val);
+    if (p) {
+        mxDestroyArray(p);
+    }
+    return r;
+}
+
+static int prop_flag(const mxArray *o, const char *name, int val)
+{
+    mxArray *p = mxGetProperty(o, 0, name);
+    int r = p && mxIsLogical(p) && mxGetNumberOfElements(p) == 1 && (*mxGetLogicals(p) != 0) == val;
+    if (p) {
+        mxDestroyArray(p);
+    }
+    return r;
+}
+
+/* Seed (uint32 scalar) and State (625 uint32) of a twister stream; 0 if
+   they cannot be read */
+static int mt_props(const mxArray *gs, mxArray **seed, mxArray **state)
+{
+    *seed = mxGetProperty(gs, 0, "Seed");
+    *state = mxGetProperty(gs, 0, "State");
+    if (*seed && *state && mxIsUint32(*seed) && mxGetNumberOfElements(*seed) == 1 && mxIsUint32(*state)
+        && mxGetNumberOfElements(*state) == RNG_MT_WORDS) {
+        return 1;
+    }
+    if (*seed) {
+        mxDestroyArray(*seed);
+    }
+    if (*state) {
+        mxDestroyArray(*state);
+    }
+    *seed = *state = NULL;
+    return 0;
+}
+
+/* RandStream.getGlobalStream (directly, or through feval where the
+   release does not call a static method by name); NULL if neither works */
+static mxArray *global_stream(void)
+{
+    mxArray *gs = NULL, *in[1];
+    if (!callml(1, &gs, 0, NULL, "RandStream.getGlobalStream") && gs) {
+        return gs;
+    }
+    gs = NULL;
+    in[0] = mxCreateString("RandStream.getGlobalStream");
+    if (in[0] && (callml(1, &gs, 1, in, "feval") || !gs)) {
+        gs = NULL;
+    }
+    if (in[0]) {
+        mxDestroyArray(in[0]);
+    }
+    return gs;
+}
+
+/* 0: state read, 1: not handled here (use rng), MRT_ERR: error */
+static int rng_pull_fast(mrt_ctx *c)
+{
+    static const char *const fn[3] = { "Type", "Seed", "State" };
+    mxArray *gs = NULL, *sd = NULL, *st = NULL, *t, *d;
+    mrt_val *v = NULL, *in[1];
+    const unsigned int *w;
+    double *x;
+    int k, rc;
+    if (g_rng_mode < 0) {
+        return 1;
+    }
+    gs = global_stream();
+    if (!gs) {
+        g_rng_mode = -1;
+        return 1;
+    }
+    if (!prop_is(gs, "Type", "mt19937ar") || !prop_is(gs, "NormalTransform", "Ziggurat")
+        || !prop_flag(gs, "Antithetic", 0) || !prop_flag(gs, "FullPrecision", 1) || !mt_props(gs, &sd, &st)) {
+        mxDestroyArray(gs);
+        return 1;
+    }
+    if (g_rng_mode == 0) {
+        /* first read of the session: the same as rng's settings? */
+        mxArray *r = NULL, *f, *g;
+        int same = 0;
+        if (!callml(1, &r, 0, NULL, "rng") && r && mxIsStruct(r)) {
+            f = mxGetField(r, 0, "Type");
+            g = mxGetField(r, 0, "State");
+            same = f && prop_is_char(f, "twister") && g && mxIsUint32(g)
+                   && mxGetNumberOfElements(g) == RNG_MT_WORDS
+                   && !memcmp(mxGetData(g), mxGetData(st), RNG_MT_WORDS * sizeof(unsigned int));
+        }
+        if (r) {
+            mxDestroyArray(r);
+        }
+        if (!same) {
+            g_rng_mode = -1;
+            mxDestroyArray(sd);
+            mxDestroyArray(st);
+            mxDestroyArray(gs);
+            return 1;
+        }
+    }
+    t = mxCreateStructMatrix(1, 1, 3, (const char **)fn);
+    d = mxCreateDoubleMatrix(RNG_MT_WORDS, 1, mxREAL);
+    if (!t || !d) {
+        return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+    }
+    w = (const unsigned int *)mxGetData(st);
+    x = mxGetDoubles(d);
+    for (k = 0; k < RNG_MT_WORDS; k++) {
+        x[k] = (double)w[k];
+    }
+    g_rng_seed = (double)*(const unsigned int *)mxGetData(sd);
+    mxSetField(t, 0, "Type", mxCreateString("twister"));
+    mxSetField(t, 0, "Seed", mxCreateDoubleScalar(g_rng_seed));
+    mxSetField(t, 0, "State", d);
+    mxDestroyArray(sd);
+    mxDestroyArray(st);
+    rc = from_mx(c, t, &v);
+    mxDestroyArray(t);
+    if (rc) {
+        mxDestroyArray(gs);
+        return MRT_ERR;
+    }
+    in[0] = v;
+    rc = mrt_call(c, "rng", 0, NULL, 1, in);
+    mrt_free(v);
+    if (rc) {
+        mxDestroyArray(gs);
+        return MRT_ERR;
+    }
+    g_rng_gs = gs;
+    return 0;
+}
+
+/* 0: written, 1: not handled here (use rng), MRT_ERR: error */
+static int rng_push_fast(mrt_ctx *c)
+{
+    mrt_val *s = NULL;
+    mxArray *a = NULL, *f, *u = NULL, *gs = g_rng_gs;
+    char ty[32];
+    double seed;
+    const double *x;
+    unsigned int *w;
+    int k, ok = 1;
+    g_rng_gs = NULL;
+    if (!gs) {
+        return 1;
+    }
+    if (mrt_call(c, "rng", 1, &s, 0, NULL) || to_mx(c, s, &a)) {
+        mrt_free(s);
+        mxDestroyArray(gs);
+        return MRT_ERR;
+    }
+    mrt_free(s);
+    f = mxGetField(a, 0, "Type");
+    if (!f || mxGetString(f, ty, sizeof ty) || strcmp(ty, "twister")) {
+        ok = 0;
+    }
+    f = mxGetField(a, 0, "Seed");
+    if (!f || !mxIsDouble(f) || mxGetNumberOfElements(f) != 1) {
+        ok = 0;
+    }
+    seed = ok ? *mxGetDoubles(f) : 0.0;
+    f = mxGetField(a, 0, "State");
+    if (!f || !mxIsDouble(f) || mxGetNumberOfElements(f) != RNG_MT_WORDS) {
+        ok = 0;
+    }
+    if (ok) {
+        u = mxCreateNumericMatrix(RNG_MT_WORDS, 1, mxUINT32_CLASS, mxREAL);
+        if (!u) {
+            ok = 0;
+        }
+    }
+    if (ok) {
+        x = mxGetDoubles(f);
+        w = (unsigned int *)mxGetData(u);
+        for (k = 0; k < RNG_MT_WORDS; k++) {
+            w[k] = (unsigned int)x[k];
+        }
+    }
+    mxDestroyArray(a);
+    if (ok && seed != g_rng_seed) {
+        /* rng(seed) inside the call: the stream starts over from that seed */
+        mxArray *in[2];
+        in[0] = gs;
+        in[1] = mxCreateNumericMatrix(1, 1, mxUINT32_CLASS, mxREAL);
+        if (!in[1]) {
+            ok = 0;
+        } else {
+            *(unsigned int *)mxGetData(in[1]) = (unsigned int)seed;
+            ok = !callml(0, NULL, 2, in, "reset");
+            mxDestroyArray(in[1]);
+        }
+    }
+    if (ok) {
+        mxSetProperty(gs, 0, "State", u);
+    }
+    if (ok && g_rng_mode == 0) {
+        /* first write of the session: does MATLAB's global stream show it? */
+        mxArray *g2 = NULL, *sd = NULL, *st = NULL;
+        int same = 0;
+        g2 = global_stream();
+        if (g2 && mt_props(g2, &sd, &st)) {
+            same = *(const unsigned int *)mxGetData(sd) == (unsigned int)seed
+                   && !memcmp(mxGetData(st), mxGetData(u), RNG_MT_WORDS * sizeof(unsigned int));
+            mxDestroyArray(sd);
+            mxDestroyArray(st);
+        }
+        if (g2) {
+            mxDestroyArray(g2);
+        }
+        g_rng_mode = same ? 1 : -1;
+        ok = same;
+    }
+    if (u) {
+        mxDestroyArray(u);
+    }
+    mxDestroyArray(gs);
+    return ok ? 0 : 1;
+}
+
 static int rng_from_matlab(mrt_ctx *c)
 {
     mxArray *s = NULL, *t;
     mrt_val *v = NULL, *in[1];
     int rc, j;
     static const char *const conv[2] = { "Seed", "State" };
+    rc = rng_pull_fast(c);
+    if (rc != 1) {
+        return rc;
+    }
     if (callml(1, &s, 0, NULL, "rng") || !s) {
         return mrt_error(c, "ipc:mex:rng", "Could not read MATLAB's random number generator settings.");
     }
@@ -770,6 +1021,10 @@ static int rng_to_matlab(mrt_ctx *c)
     mxArray *a = NULL, *in[1];
     int j;
     static const char *const conv[2] = { "Seed", "State" };
+    j = rng_push_fast(c);
+    if (j != 1) {
+        return j;
+    }
     if (mrt_call(c, "rng", 1, &s, 0, NULL)) {
         return MRT_ERR;
     }
@@ -935,6 +1190,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
        random number function (rand, randn, randi, randperm, rng), and
        written back only then */
     k.c->rng_pull = rng_from_matlab;
+    g_rng_gs = NULL;
 #endif
     t1 = now_us();
     g_prof[2] += t1 - t0;
