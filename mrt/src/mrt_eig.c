@@ -1906,7 +1906,7 @@ int mrt_bi_mpower(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
                          mrt_class_name((a->cls == MRT_DOUBLE || a->cls == MRT_LOGICAL || a->cls == MRT_CHAR) ? p : a));
     }
     if (mrt_is_scalar(a) && mrt_is_scalar(p)) {
-        return mrt_call(c, "power", nout, out, nin, in);
+        return mrt_bi_power(c, nout, out, nin, in);
     }
     if (mrt_is_scalar(p) && a->nd == 2 && a->dim[0] == a->dim[1]) {
         double pr = mrt__getd(p, 0), pi = p->cls == MRT_DOUBLE && p->cplx ? mrt__geti(p, 0) : 0.0;

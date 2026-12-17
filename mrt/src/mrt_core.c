@@ -11,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_MSC_VER) || defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 /* ---- context ------------------------------------------------------------ */
 void mrt_ctx_init(mrt_ctx *c)
@@ -220,16 +223,148 @@ void mrt_pool_trim(void)
     g_npool = 0;
 }
 
+/* usable size of a malloc block (0: unknown, then every growth asks
+   realloc) */
+#if defined(_MSC_VER)
+#define BLOCK_CAP(p) _msize(p)
+#elif defined(__GLIBC__)
+#define BLOCK_CAP(p) malloc_usable_size(p)
+#else
+#define BLOCK_CAP(p) ((size_t)0)
+#endif
+
+/* growth in place of an unshared numeric, logical or char array whose
+   elements keep their linear positions (a vector that gets longer, an
+   array that gets more columns, an empty array): the block grows by half
+   again when it is full, so that a loop of x(end + 1) = v or x = [x, v]
+   copies each element O(1) times. 0 done (*a has size dim, the new
+   elements zero), 1 not possible (*a unchanged) */
+int mrt__grow_lin(mrt_val **a, int nd, const mrt_int *dim)
+{
+    mrt_val *v = *a;
+    mrt_int n0, n1;
+    size_t es, need, old;
+    if (!v || v->refs != 1 || nd != 2 || dim[0] < 0 || dim[1] < 0 || v->cls == MRT_FUNC ||
+        v->cls == MRT_STRUCT || v->cls == MRT_OBJECT || v->cls == MRT_CELL ||
+        v->data != (void *)((char *)v + HDR)) {
+        return 1;
+    }
+    n0 = v->n;
+    if (dim[1] != 0 && dim[0] > PTRDIFF_MAX / dim[1]) {
+        return 1;
+    }
+    n1 = dim[0] * dim[1];
+    if (n1 < n0 || (n0 > 0 && !(v->nd == 2 && (v->dim[0] == dim[0] || (v->dim[1] == 1 && dim[1] == 1))))) {
+        return 1;
+    }
+    es = elem_size(v->cls, v->cplx);
+    if ((size_t)n1 > ((size_t)-1 - HDR) / 2 / es) {
+        return 1;
+    }
+    need = HDR + (size_t)(n1 > 0 ? n1 : 1) * es;
+    old = HDR + (size_t)(n0 > 0 ? n0 : 1) * es;
+    if (v->pool) {
+        if (need > POOL_SZ) {
+            mrt_val *w = (mrt_val *)malloc(need + need / 2);
+            if (!w) {
+                return 1;
+            }
+            memcpy(w, v, old);
+            pool_put(v);
+            v = w;
+            v->pool = 0;
+        }
+    } else if (need > BLOCK_CAP(v)) {
+        mrt_val *w = (mrt_val *)realloc(v, need + need / 2);
+        if (!w) {
+            return 1;
+        }
+        v = w;
+    }
+    v->data = (char *)v + HDR;
+    if (n1 > n0) {
+        memset((char *)v->data + (size_t)n0 * es, 0, (size_t)(n1 - n0) * es);
+    }
+    v->nd = 2;
+    v->dim[0] = dim[0];
+    v->dim[1] = dim[1];
+    v->n = n1;
+    *a = v;
+    return 0;
+}
+
 /* number of values created (statistics of the MEX gateway) */
 long long mrt__nnew = 0;
 
+/* mrt_new for the common case: a 2-D numeric, logical or char array whose
+   header and data fit a pool block (no dims normalisation, no memset of
+   the header) */
+static mrt_val *new_small2(mrt_cls cls, int cx, mrt_int m, mrt_int n2)
+{
+    mrt_int n = m * n2;
+    size_t nb = (size_t)(n > 0 ? n : 1) * elem_size(cls, cx);
+    mrt_val *v;
+    if (HDR + nb > POOL_SZ) {
+        return NULL;
+    }
+    v = pool_get();
+    if (!v) {
+        return NULL;
+    }
+    v->refs = 1;
+    v->cls = cls;
+    v->cplx = cx;
+    v->nd = 2;
+    v->n = n;
+    v->dim[0] = m;
+    v->dim[1] = n2;
+    v->dim[2] = 1;
+    v->dim[3] = 1;
+    v->dim[4] = 1;
+    v->dim[5] = 1;
+    v->dim[6] = 1;
+    v->dim[7] = 1;
+    v->data = (char *)v + HDR;
+    v->nf = 0;
+    v->pool = 1;
+    v->fn = NULL;
+    /* the block always holds POOL_SZ bytes: clearing all of its data part
+       with a constant size compiles to a few stores */
+    memset(v->data, 0, POOL_SZ - HDR);
+    return v;
+}
+
+static mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim);
+
 mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
+{
+    mrt__nnew++;
+    if (USE_POOL && nd == 2 && dim[0] >= 0 && dim[1] >= 0 && dim[0] <= 64 && dim[1] <= 64 &&
+        cls != MRT_FUNC && cls != MRT_STRUCT && cls != MRT_OBJECT && cls != MRT_CELL) {
+        mrt_val *v = new_small2(cls, (cls == MRT_DOUBLE || cls == MRT_SINGLE) ? (cplx != 0) : 0,
+                                dim[0], dim[1]);
+        if (v) {
+            return v;
+        }
+    }
+    return new_general(c, cls, cplx, nd, dim);
+}
+
+/* the general case of mrt_new, kept out of line so that the small-value
+   path above needs no stack frame of its own */
+#if defined(__GNUC__)
+#define MRT_NOINL __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define MRT_NOINL __declspec(noinline)
+#else
+#define MRT_NOINL
+#endif
+static MRT_NOINL mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
 {
     mrt_val *v;
     size_t es, bytes;
     int ndo;
     mrt_int d[MRT_MAXND], n;
-    mrt__nnew++;
     if (mrt__norm_dims(c, nd, dim, &ndo, d, &n)) {
         return NULL;
     }

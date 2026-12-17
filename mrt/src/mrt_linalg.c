@@ -890,7 +890,9 @@ int mrt_bi_mtimes(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
         return undefined_op(c, "*", in[0], in[1]);
     }
     if (mrt_is_scalar(in[0]) || mrt_is_scalar(in[1])) {
-        return mrt_call(c, "times", nout, out, nin, in);
+        /* (no object or single/integer input reaches here: mrt_g_bi and
+           mrt_call dispatch those first) */
+        return mrt_bi_times(c, nout, out, nin, in);
     }
     if (in[0]->nd > 2 || in[1]->nd > 2) {
         return mrt_error(c, "MATLAB:mtimes:inputsMustBe2D",

@@ -74,6 +74,9 @@ int     mrt__warning_enabled(const mrt_ctx *c, const char *id);
 size_t   mrt__esize(const mrt_val *v);
 void     mrt__elcpy(mrt_val *dst, mrt_int j, const mrt_val *src, mrt_int k, mrt_int cnt);
 mrt_val *mrt__new_as(mrt_ctx *c, const mrt_val *proto, int cplx, int nd, const mrt_int *dim);
+/* in-place growth of an unshared array whose elements keep their linear
+   positions (0 done, 1 not possible; mrt_core.c) */
+int mrt__grow_lin(mrt_val **a, int nd, const mrt_int *dim);
 void     mrt__size_str(char *buf, size_t size, int nd, const mrt_int *d);
 int      mrt__convert(mrt_ctx *c, const mrt_val *x, mrt_cls cls, int cplx, mrt_val **out);
 

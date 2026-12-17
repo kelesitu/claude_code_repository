@@ -6,6 +6,7 @@
  */
 #include "mrt_gen.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1690,4 +1691,103 @@ double mrt_k_min(double a, double b)
         return a;
     }
     return a <= b ? a : b;
+}
+
+int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...)
+{
+    va_list ap;
+    const mrt_val *sh = NULL;
+    int i, rc = 0;
+    va_start(ap, n);
+    for (i = 0; i < n; i++) {
+        const mrt_val *v = va_arg(ap, const mrt_val *);
+        if (v->cls != MRT_DOUBLE || v->cplx || ((req >> i) & 1u && v->n != 1)) {
+            rc = 1;
+            break;
+        }
+        if (!sh) {
+            sh = v;
+        } else if (v->n != 1 && (sh->n == 1 || v->nd != sh->nd ||
+                                 memcmp(v->dim, sh->dim, (size_t)v->nd * sizeof(mrt_int)) != 0)) {
+            if (sh->n != 1) {
+                rc = 1;
+                break;
+            }
+            sh = v;
+        }
+    }
+    va_end(ap);
+    if (rc) {
+        return 1;
+    }
+    /* x = <element-wise expression>: the result goes into x's storage when
+       only x holds it and it has the result's class and size (each element
+       of the result reads only the same element of x) */
+    if (dst && dst->refs == 1 && dst->cls == MRT_DOUBLE && !dst->cplx && dst->nd == sh->nd &&
+        memcmp(dst->dim, sh->dim, (size_t)sh->nd * sizeof(mrt_int)) == 0) {
+        dst->refs++;
+        *r = dst;
+        return 0;
+    }
+    *r = mrt_new(c, MRT_DOUBLE, 0, sh->nd, sh->dim);
+    return *r ? 0 : MRT_ERR;
+}
+
+/* x = [x, a1, ..., an] with x defined: the new columns go at the end of
+   x's storage (which grows in place) when x is an unshared non-empty
+   numeric, logical or char matrix and every ai is a matrix of its class
+   and number of rows; else the builtin horzcat */
+int mrt_g_hcat_to(mrt_ctx *c, mrt_val **x, int n, ...)
+{
+    va_list ap;
+    mrt_val *in[MRT_G_HCAT_MAX + 1], *X = *x, *out = NULL;
+    mrt_int cols, dn[2];
+    int i, fast;
+    if (n < 1 || n > MRT_G_HCAT_MAX) {
+        return mrt_error(c, "mrt:internal", "mrt_g_hcat_to: bad argument count.");
+    }
+    in[0] = X;
+    va_start(ap, n);
+    for (i = 1; i <= n; i++) {
+        in[i] = va_arg(ap, mrt_val *);
+    }
+    va_end(ap);
+    fast = X->refs == 1 && X->nd == 2 && X->n > 0 && X->cls != MRT_CELL && X->cls != MRT_STRUCT &&
+           X->cls != MRT_FUNC && X->cls != MRT_OBJECT;
+    cols = X->dim[1];
+    for (i = 1; fast && i <= n; i++) {
+        const mrt_val *a = in[i];
+        fast = a != X && a->nd == 2 && a->cls == X->cls && a->cplx == X->cplx && a->dim[0] == X->dim[0];
+        cols += a->dim[1];
+    }
+    if (fast) {
+        mrt_int at = X->n;
+        dn[0] = X->dim[0];
+        dn[1] = cols;
+        if (mrt__grow_lin(x, 2, dn) == 0) {
+            X = *x;
+            for (i = 1; i <= n; i++) {
+                if (in[i]->n > 0) {
+                    mrt__elcpy(X, at, in[i], 0, in[i]->n);
+                    at += in[i]->n;
+                }
+            }
+            return 0;
+        }
+    }
+    if (mrt_g_bi(c, mrt_bi_horzcat, 1, &out, n + 1, in)) {
+        return MRT_ERR;
+    }
+    mrt_free(*x);
+    *x = out;
+    return 0;
+}
+
+/* the ':' of a subscript: one shared value that is never freed */
+static mrt_char g_colon_ch[1] = { ':' };
+static mrt_val g_colon = { -1, MRT_CHAR, 0, 2, 1, { 1, 1, 1, 1, 1, 1, 1, 1 }, g_colon_ch, 0, 0, NULL };
+
+mrt_val *mrt_g_colon(void)
+{
+    return &g_colon;
 }

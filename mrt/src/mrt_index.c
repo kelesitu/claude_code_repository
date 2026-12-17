@@ -207,6 +207,98 @@ static int is_vec(int nd, const mrt_int *d)
     return nd == 2 && (d[0] == 1 || d[1] == 1);
 }
 
+/* ---- fast paths: a real double array with one or two scalar / ':' subscripts */
+/* subscript v of an extent ext: its 0-based position, -1 for ':', -2 for
+   anything else (other classes, out of range: the general code) */
+static mrt_int fast_sub(const mrt_val *v, mrt_int ext)
+{
+    if (v->n != 1) {
+        return -2;
+    }
+    if (v->cls == MRT_CHAR) {
+        return mrt_ch(v)[0] == ':' ? -1 : -2;
+    }
+    if (v->cls == MRT_DOUBLE && !v->cplx) {
+        double x = ((const double *)v->data)[0];
+        if (x >= 1.0 && x <= (double)ext && x == floor(x)) {
+            return (mrt_int)x - 1;
+        }
+    }
+    return -2;
+}
+
+/* the extents of a for ns (1 or 2) subscripts */
+static void fast_ext(const mrt_val *a, int ns, mrt_int *e0, mrt_int *e1)
+{
+    int k;
+    if (ns == 1) {
+        *e0 = a->n;
+        *e1 = 1;
+        return;
+    }
+    *e0 = a->dim[0];
+    *e1 = 1;
+    for (k = 1; k < a->nd; k++) {
+        *e1 *= a->dim[k];
+    }
+}
+
+/* the selected block: first position, count and step; 1 when the general
+   code handles it */
+static int fast_sel(const mrt_val *a, int ns, mrt_val *const *s, mrt_int *at, mrt_int *cnt, mrt_int *step,
+                    int *row)
+{
+    mrt_int e0, e1, i, j;
+    if (ns < 1 || ns > 2 || a->cls != MRT_DOUBLE || a->cplx) {
+        return 1;
+    }
+    fast_ext(a, ns, &e0, &e1);
+    i = fast_sub(s[0], e0);
+    j = ns == 2 ? fast_sub(s[1], e1) : 0;
+    *row = 0;
+    if (i == -2 || j == -2 || (ns == 1 && i < 0) || (i < 0 && j < 0)) {
+        return 1;
+    }
+    if (i >= 0 && j >= 0) {
+        *at = i + j * e0;
+        *cnt = 1;
+        *step = 1;
+    } else if (i < 0) {
+        *at = j * e0;          /* a(:, j) */
+        *cnt = e0;
+        *step = 1;
+    } else {
+        *at = i;               /* a(i, :) */
+        *cnt = e1;
+        *step = e0;
+        *row = 1;
+    }
+    return 0;
+}
+
+static int paren_fast(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_val **out)
+{
+    mrt_int at, cnt, step, k;
+    int row;
+    mrt_val *y;
+    const double *p;
+    double *q;
+    if (fast_sel(a, ns, s, &at, &cnt, &step, &row)) {
+        return 1;
+    }
+    y = row ? mrt_new2(c, MRT_DOUBLE, 0, 1, cnt) : mrt_new2(c, MRT_DOUBLE, 0, cnt, 1);
+    if (!y) {
+        return MRT_ERR;
+    }
+    p = (const double *)a->data + at;
+    q = (double *)y->data;
+    for (k = 0; k < cnt; k++) {
+        q[k] = p[k * step];
+    }
+    *out = y;
+    return 0;
+}
+
 /* ---- A(subs) ---------------------------------------------------------------- */
 int mrt_index_paren(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_val **out)
 {
@@ -224,6 +316,10 @@ int mrt_index_paren(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt
     }
     if (a->cls == MRT_OBJECT) {
         return mrt__obj_index(c, a, ns, s, out);
+    }
+    k = paren_fast(c, a, ns, s, out);
+    if (k != 1) {
+        return k;
     }
     if (subs_make(c, ns, s, sb)) {
         return MRT_ERR;
@@ -458,7 +554,9 @@ static int assign(mrt_ctx *c, mrt_val **a, int ns, sub_t *sb, const mrt_val *b0)
             }
             grows = 1;
         }
-        if (grows) {
+        if (grows && mrt__grow_lin(a, 2, nd2) == 0) {
+            A = *a;
+        } else if (grows) {
             mrt_val *g = grow(c, A, 2, nd2);
             if (!g) {
                 goto done;
@@ -531,7 +629,9 @@ static int assign(mrt_ctx *c, mrt_val **a, int ns, sub_t *sb, const mrt_val *b0)
                 dn[k] = e[k] > top[k] ? e[k] : top[k];
             }
         }
-        {
+        if (mrt__grow_lin(a, ndn, dn) == 0) {
+            A = *a;
+        } else {
             mrt_val *g = grow(c, A, ndn, dn);
             if (!g) {
                 goto done;
@@ -721,6 +821,25 @@ int mrt_index_paren_asgn(mrt_ctx *c, mrt_val **a, int ns, mrt_val *const *s, con
     if ((*a)->cls == MRT_OBJECT || b->cls == MRT_OBJECT) {
         return mrt_error(c, "ctrl:unsupported", "Indexed assignment of models is not supported.");
     }
+    if (b->cls == MRT_DOUBLE && !b->cplx && b->n >= 1) {
+        /* a real double scalar or vector into a block of a real double
+           array inside its bounds: in place */
+        mrt_int at, cnt, step, k;
+        int row;
+        if (!fast_sel(*a, ns, s, &at, &cnt, &step, &row) &&
+            (b->n == 1 || (b->n == cnt && b->nd == 2 && (b->dim[0] == 1 || b->dim[1] == 1)))) {
+            const double *p = (const double *)b->data;
+            double *q;
+            if ((*a)->refs != 1 && mrt_unshare(c, a)) {
+                return MRT_ERR;
+            }
+            q = (double *)(*a)->data + at;
+            for (k = 0; k < cnt; k++) {
+                q[k * step] = p[b->n == 1 ? 0 : k];
+            }
+            return 0;
+        }
+    }
     if (subs_make(c, ns, s, sb)) {
         return MRT_ERR;
     }
@@ -867,6 +986,32 @@ int mrt_field_set(mrt_ctx *c, mrt_val **a, const char *name, const mrt_val *b)
         }
     }
     j = field_index(A, name);
+    if (j < 0 && A->refs == 1 && b != A) {
+        /* a new field of an unshared scalar struct: grown in place (no copy
+           of the other fields; o.a = ..; o.b = ..; stays linear) */
+        size_t ln = strlen(name);
+        char **fn = (char **)realloc(A->fn, (size_t)(A->nf + 1) * sizeof(char *));
+        mrt_val **d;
+        char *nm;
+        if (!fn) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        A->fn = fn;
+        d = (mrt_val **)realloc(A->data, (size_t)(A->nf + 1) * sizeof(mrt_val *));
+        if (!d) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        A->data = d;
+        nm = (char *)malloc(ln + 1);
+        if (!nm) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        memcpy(nm, name, ln + 1);
+        fn[A->nf] = nm;
+        d[A->nf] = mrt_ref((mrt_val *)b);
+        A->nf++;
+        return 0;
+    }
     if (j < 0) {
         const char **names = (const char **)malloc((size_t)(A->nf + 1) * sizeof(char *));
         mrt_val *y;

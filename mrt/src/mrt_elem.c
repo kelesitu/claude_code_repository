@@ -1034,6 +1034,61 @@ static mrt_z bcplx(int op, mrt_z x, mrt_z y)
 static int is_rel(int op) { return op >= B_EQ && op <= B_GE; }
 static int is_logic(int op) { return op >= B_AND && op <= B_XOR; }
 
+/* real double arrays of one size (or a scalar and an array): the
+   arithmetic and relational operators without the general iteration;
+   1 when the general code handles it */
+static int binary_fast(mrt_ctx *c, int op, mrt_val **out, const mrt_val *a, const mrt_val *b)
+{
+    const mrt_val *sh;
+    const double *p, *q;
+    mrt_val *y;
+    mrt_int k, n, sa, sb;
+    if (a->cls != MRT_DOUBLE || b->cls != MRT_DOUBLE || a->cplx || b->cplx || op == B_POWER || is_logic(op)) {
+        return 1;
+    }
+    if (a->n == 1) {
+        sh = b;
+    } else if (b->n == 1) {
+        sh = a;
+    } else if (a->nd == b->nd && memcmp(a->dim, b->dim, (size_t)a->nd * sizeof(mrt_int)) == 0) {
+        sh = a;
+    } else {
+        return 1;
+    }
+    y = mrt_new(c, is_rel(op) ? MRT_LOGICAL : MRT_DOUBLE, 0, sh->nd, sh->dim);
+    if (!y) {
+        return MRT_ERR;
+    }
+    p = (const double *)a->data;
+    q = (const double *)b->data;
+    sa = a->n != 1;
+    sb = b->n != 1;
+    n = y->n;
+    if (is_rel(op)) {
+        mrt_bool *r = mrt_lg(y);
+        for (k = 0; k < n; k++) {
+            double x = p[k * sa], z = q[k * sb];
+            int v = 0;
+            switch (op) {
+            case B_EQ: v = x == z; break;
+            case B_NE: v = !(x == z); break;
+            case B_LT: v = x < z; break;
+            case B_LE: v = x <= z; break;
+            case B_GT: v = x > z; break;
+            case B_GE: v = x >= z; break;
+            }
+            r[k] = (mrt_bool)v;
+        }
+    } else {
+        double *r = mrt_re(y);
+        for (k = 0; k < n; k++) {
+            r[k] = breal(op, p[k * sa], q[k * sb]);
+        }
+    }
+    *out = y;
+    return 0;
+}
+
 static int binary(mrt_ctx *c, int op, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     const mrt_val *a, *b;
@@ -1044,6 +1099,10 @@ static int binary(mrt_ctx *c, int op, int nout, mrt_val **out, int nin, mrt_val 
     MRT_ARGS(2, 2, 1);
     a = in[0];
     b = in[1];
+    k = binary_fast(c, op, out, a, b);
+    if (k != 1) {
+        return (int)k;
+    }
     if (!is_numlike(a) || !is_numlike(b)) {
         return undefined_for(c, BNAME[op], is_numlike(a) ? b : a);
     }

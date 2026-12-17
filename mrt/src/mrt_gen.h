@@ -126,6 +126,38 @@ typedef union {
 } mrt_g_dbl;
 
 /* real double array: the guard of an input assumed to be one */
+/* reference counting in generated code: the common cases inline (a
+   shared value loses one reference, a static value none), the last
+   reference through mrt_free */
+static MRT_INLINE mrt_val *mrt_g_ref(mrt_val *v)
+{
+    if (v && v->refs > 0) {
+        v->refs++;
+    }
+    return v;
+}
+static MRT_INLINE void mrt_g_rel(mrt_val *v)
+{
+    if (v && v->refs > 0) {
+        if (v->refs > 1) {
+            v->refs--;
+        } else {
+            mrt_free(v);
+        }
+    }
+}
+/* the temps of a statement: released and cleared */
+static MRT_INLINE void mrt_g_tfree(mrt_val **t, int n)
+{
+    int k;
+    for (k = 0; k < n; k++) {
+        if (t[k]) {
+            mrt_g_rel(t[k]);
+            t[k] = NULL;
+        }
+    }
+}
+
 static MRT_INLINE int mrt_g_isrd(const mrt_val *v)
 {
     return v->cls == MRT_DOUBLE && !v->cplx;
@@ -270,6 +302,24 @@ int mrt_g_nanlog(mrt_ctx *c);
 
 /* for k = a:b / a:s:b with double scalars: the range (colon) */
 int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out);
+
+/* x = [x, a1, ..., an] (x defined, n <= MRT_G_HCAT_MAX): x's storage
+   grows in place when it can, else the builtin horzcat; 0 or MRT_ERR */
+#define MRT_G_HCAT_MAX 16
+int mrt_g_hcat_to(mrt_ctx *c, mrt_val **x, int n, ...);
+
+/* a fused element-wise expression on the n values that follow (its
+   array operands): 0 with *r a new real double array of their common
+   size (operands of one element broadcast), 1 when an operand is not a
+   real double array, the sizes differ or an operand k with bit k of req
+   set (an operand of *, / or ^) has not one element (the code then
+   computes it with the builtins), MRT_ERR on error; dst (or NULL): the
+   current value of the assigned variable, whose storage takes the result
+   when nothing else holds it and its size is the result's */
+int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...);
+
+/* the ':' subscript (an immortal char value) */
+mrt_val *mrt_g_colon(void);
 
 /* scalar functions as the element-wise builtins compute them (real
    arguments; mrt_k_pow only where the result is real) */

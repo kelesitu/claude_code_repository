@@ -118,6 +118,10 @@ for k = 1:X.nanon
 end
 all = [H, bodies, A, T, E];
 R.c = sprintf('%s\n', all{:});
+% reference counting through the inline helpers of mrt_gen.h
+R.c = regexprep(R.c, '(?<![\w])mrt_ref\(', 'mrt_g_ref(');
+R.c = regexprep(R.c, '(?<![\w])mrt_free\(', 'mrt_g_rel(');
+R.c = regexprep(R.c, '(?<![\w])mrt_g_free_temps\(', 'mrt_g_tfree(');
 R.entries = {exported.name};
 R.library = {mains([mains.lib]).name};
 R.calls = unique(X.calls);
@@ -339,8 +343,10 @@ for k = 1:G.nfn
     L{end + 1} = sprintf('    char F%d[64];', k); %#ok<AGROW>
 end
 L{end + 1} = '    int cv_ = 0;';
-if nargin > 1 && G.ty
+if nargin > 1
     txt = strjoin(body, char(10));
+end
+if nargin > 1 && G.ty
     for k = 1:numel(G.vars)
         x = G.vars{k};
         if ~isempty(regexp(txt, ['\<d_' x '\>'], 'once'))
@@ -355,6 +361,9 @@ if nargin > 1 && G.ty
             L{end + 1} = sprintf('    int k_%s = 0;', x); %#ok<AGROW>
         end
     end
+end
+if nargin > 1
+    % C doubles / ints of typed expressions and fused operands
     tk = regexp(txt, '\<ds(\d+)\>', 'tokens');
     if ~isempty(tk)
         n = max(cellfun(@(t) str2double(t{1}), tk)) + 1;
@@ -612,14 +621,36 @@ if G.ty
 end
 if ~done
     rt = boxedof(etype(rhs, G));
-    if strcmp(rhs.k, 'matrix') && isempty(rhs.a)
-        % x(...) = []: deletion (or x = [])
-        L = {};
-        r = 'mrt_empty()';
-    else
-        [L, r, G] = ex(rhs, G);
+    hc = false;
+    if ishcatto(lhs, rhs, G)
+        % x = [x, a, ...]: x grows in place when it can
+        [L, G, hc] = st_hcat_to(lhs, rhs, G);
     end
-    [La, G] = assign_to(lhs, r, G, rt);
+    if hc
+        La = {};
+        if G.ty
+            G.S.(lhs.s) = boxedof(rt);
+        end
+    else
+        if strcmp(rhs.k, 'matrix') && isempty(rhs.a)
+            % x(...) = []: deletion (or x = [])
+            L = {};
+            r = 'mrt_empty()';
+        elseif strcmp(lhs.k, 'id') && any(strcmp(rhs.k, {'binop', 'unop', 'paren'})) && ...
+                ewkind(rhs, G) == 'o' && (~G.ty || (isfield(G.S, lhs.s) && ...
+                any(G.S.(lhs.s) == 'DA') && ~(any(etype(rhs, G) == 'db') && isnat(rhs, G))))
+            % x = <element-wise expression> (what ex gives it): x's
+            % storage may take the result; only the fused loop of the whole
+            % expression uses it (an operand that x's storage took would
+            % change x for the operands after it)
+            G.ewdst = sprintf('v_%s', lhs.s);
+            [L, r, G] = ex_fused(rhs, G);
+            G.ewdst = '';
+        else
+            [L, r, G] = ex(rhs, G);
+        end
+        [La, G] = assign_to(lhs, r, G, rt);
+    end
     L = [L, La];
 end
 if strcmp(s.s, 'p')
@@ -631,6 +662,46 @@ if strcmp(s.s, 'p')
     L{end + 1} = '}';
 end
 [L, G] = endstmt(L, G);
+end
+
+function t = ishcatto(lhs, rhs, G)
+% x = [x, a, ...] (one row of 2 to 17 elements, no comma-separated list)
+t = false;
+if ~strcmp(lhs.k, 'id') || ~strcmp(rhs.k, 'matrix') || numel(rhs.a) ~= 1
+    return;
+end
+els = rhs.a{1}.a;
+if numel(els) < 2 || numel(els) > 17 || ~strcmp(els{1}.k, 'id') || ~strcmp(els{1}.s, lhs.s)
+    return;
+end
+if any(cellfun(@(x) iscs(x, G), els))
+    return;
+end
+t = ~G.ty || (isfield(G.S, lhs.s) && any(G.S.(lhs.s) == 'DA'));
+end
+
+function [L, G, done] = st_hcat_to(lhs, rhs, G)
+% x = [x, a, ...]: x first (its undefined-variable error), then the other
+% elements, then x grows in place when it can (mrt_g_hcat_to); done false
+% (nothing emitted) when x is not held in v_x
+G0 = G;
+els = rhs.a{1}.a;
+nm = lhs.s;
+[L, r0, G] = ex(els{1}, G);
+done = strcmp(r0, ['v_' nm]);
+if ~done
+    G = G0;
+    L = {};
+    return;
+end
+refs = cell(1, numel(els) - 1);
+for i = 2:numel(els)
+    [Li, refs{i - 1}, G] = ex(els{i}, G);
+    L = [L, Li]; %#ok<AGROW>
+end
+L{end + 1} = sprintf('if (mrt_g_hcat_to(c, &v_%s, %d, %s)) {', nm, numel(refs), strjoin(refs, ', '));
+L{end + 1} = ['    ' gofail(G)];
+L{end + 1} = '}';
 end
 
 function [L, r, G] = disp_ref(nm, ln, G)
@@ -1057,6 +1128,10 @@ if G.ty && any(etype(e, G) == 'db')
     [L, G] = cond_scalar(e, G, dst);
     return;
 end
+if iscmp(e)
+    [L, G] = cond_cmp(e, G, dst, 'mrt_g_cond');
+    return;
+end
 [L, r, G] = ex(e, G);
 L{end + 1} = sprintf('if (mrt_g_cond(c, %s, &%s)) {', r, dst);
 L{end + 1} = ['    ' gofail(G)];
@@ -1081,10 +1156,75 @@ if G.ty && any(etype(e, G) == 'db')
     [L, G] = cond_scalar(e, G, dst);
     return;
 end
+if iscmp(e)
+    [L, G] = cond_cmp(e, G, dst, 'mrt_g_sccond');
+    return;
+end
 [L, r, G] = ex(e, G);
 L{end + 1} = sprintf('if (mrt_g_sccond(c, %s, &%s)) {', r, dst);
 L{end + 1} = ['    ' gofail(G)];
 L{end + 1} = '}';
+end
+
+function ok = iscmp(e)
+ok = strcmp(e.k, 'binop') && any(strcmp(e.s, {'<', '<=', '>', '>=', '==', '~='}));
+end
+
+function [L, G] = cond_cmp(e, G, dst, truth)
+% dst = truth of the comparison e: in C when both operands are real double
+% scalars when the code runs, else by the builtin and truth (mrt_g_cond,
+% mrt_g_sccond)
+ops = {'<', 'lt'; '<=', 'le'; '>', 'gt'; '>=', 'ge'; '==', 'eq'; '~=', 'ne'};
+L = {};
+x = cell(1, 2);
+boxed = false(1, 2);
+for i = 1:2
+    a = e.a{i};
+    if strcmp(a.k, 'num') && ewkind(a, G) == 'd'
+        [x{i}, G] = dconst(str2double(a.s), G);
+    elseif G.ty && any(etype(a, G) == 'db')
+        t = etype(a, G);
+        [Li, xs, G] = exs(a, G);
+        [x{i}, G] = newds(G);
+        L = [L, Li, {sprintf('%s = %s;', x{i}, dval(xs, t))}]; %#ok<AGROW>
+    else
+        [Li, x{i}, G] = ex(a, G);
+        boxed(i) = true;
+        L = [L, Li]; %#ok<AGROW>
+    end
+end
+cv = cell(1, 2);
+conds = {};
+for i = 1:2
+    if boxed(i)
+        cv{i} = sprintf('((const double *)%s->data)[0]', x{i});
+        conds{end + 1} = sprintf('mrt_g_isrds(%s)', x{i}); %#ok<AGROW>
+    else
+        cv{i} = x{i};
+    end
+end
+op = e.s;
+if strcmp(op, '~=')
+    op = '!=';
+end
+Lg = {};
+refs = cell(1, 2);
+for i = 1:2
+    if boxed(i)
+        refs{i} = x{i};
+    else
+        [refs{i}, G] = newtemp(G);
+        Lg = [Lg, {sprintf('%s = mrt_scalar(c, %s);', refs{i}, x{i}), sprintf('if (!%s) {', refs{i}), ...
+            ['    ' gofail(G)], '}'}]; %#ok<AGROW>
+    end
+end
+f = ops{strcmp(ops(:, 1), e.s), 2};
+G.X.calls{end + 1} = f;
+[t, G] = newtemp(G);
+[Lc, G] = emit_call(['mrt_bi_' f], 1, {t}, refs, G);
+Lg = [Lg, Lc, {sprintf('if (%s(c, %s, &%s)) {', truth, t, dst), ['    ' gofail(G)], '}'}];
+L = [L, {sprintf('if (%s) {', strjoin(conds, ' && ')), sprintf('    %s = %s %s %s;', dst, cv{1}, op, cv{2}), ...
+    '} else {'}, indent(Lg), {'}'}];
 end
 
 % ========================================================================
@@ -1122,7 +1262,246 @@ if G.ty
         return;
     end
 end
+if any(strcmp(e.k, {'binop', 'unop', 'paren'})) && ewkind(e, G) == 'o'
+    [L, r, G] = ex_fused(e, G);
+    return;
+end
 [L, r, G] = ex_node(e, G);
+end
+
+% ---- fused element-wise expressions ----------------------------------------
+% An expression of +, -, .*, ./, * and / by a typed scalar, unary minus
+% and .^ with a real result (an integer literal exponent or a nonnegative
+% literal base) is computed in one loop over its elements: its operands
+% first (in MATLAB's order), then the loop when the array operands are
+% real double arrays of one size (or one element), else the builtins on
+% the same operands (implicit expansion, other classes, objects, MATLAB's
+% errors). Each element is rounded as the builtins round it.
+
+function k = ewkind(e, G)
+% 'o' an element-wise operation, 'd' a scalar operand (a typed C value or
+% a real literal), 'D' an array operand (a boxed value, checked when the
+% code runs)
+t = etype(e, G);
+if any(t == 'db') || (strcmp(e.k, 'num') && ~any(lower(e.s(end)) == 'ij') && ...
+        isempty(regexp(e.s, '^0[xXbB]|[su](8|16|32|64)$', 'once')))
+    k = 'd';
+    return;
+end
+k = 'D';
+switch e.k
+    case 'paren'
+        if ewkind(e.a{1}, G) == 'o'
+            k = 'o';
+        end
+    case 'unop'
+        if any(strcmp(e.s, {'-', '+'}))
+            k = 'o';
+        end
+    case 'binop'
+        switch e.s
+            case {'+', '-', '.*', './', '*', '/'}
+                k = 'o';   % (* and / of arrays: the operands that must be scalars, ew_leaves)
+            case {'.^', '^'}
+                if intlit(e.a{2}) || nonneglit(e.a{1})
+                    k = 'o';
+                end
+        end
+end
+end
+
+function ok = ewscalar(e, G)
+% e is a scalar by its form (no array operand)
+k = ewkind(e, G);
+ok = k == 'd';
+if k == 'o'
+    ok = true;
+    for i = 1:numel(e.a)
+        ok = ok && ewscalar(e.a{i}, G);
+    end
+end
+end
+
+function [lv, req] = ew_leaves(e, G, lv, req, sc)
+% the operands of a fused expression, in evaluation order; req: the
+% array operands must have one element (sc: e is such an operand of *,
+% / or ^, which are element-wise only on a scalar)
+if ewkind(e, G) ~= 'o'
+    lv{end + 1} = e;
+    req(end + 1) = sc;
+    return;
+end
+sa = sc;
+sb = sc;
+if strcmp(e.k, 'binop')
+    switch e.s
+        case '*'
+            if ~ewscalar(e.a{1}, G) && ~ewscalar(e.a{2}, G)
+                sa = true;
+            end
+        case '/'
+            if ~ewscalar(e.a{2}, G)
+                sb = true;
+            end
+        case '^'
+            sa = true;
+            sb = true;
+    end
+end
+[lv, req] = ew_leaves(e.a{1}, G, lv, req, sa);
+if numel(e.a) > 1
+    [lv, req] = ew_leaves(e.a{2}, G, lv, req, sb);
+end
+end
+
+function [L, r, G] = ex_fused(e, G)
+% G.ewdst: the variable this expression is assigned to (its storage may
+% take the result); only for this expression, not its operands
+ewdst = '';
+if isfield(G, 'ewdst')
+    ewdst = G.ewdst;
+    G.ewdst = '';
+end
+[lv, req] = ew_leaves(e, G, {}, false(1, 0), false);
+n = numel(lv);
+kinds = repmat('d', 1, n);
+for i = 1:n
+    kinds(i) = ewkind(lv{i}, G);
+end
+iD = find(kinds == 'D');
+if numel(iD) > 30
+    [L, r, G] = ex_node(e, G);
+    return;
+end
+names = cell(1, n);
+L = {};
+for i = 1:n
+    if kinds(i) == 'd' && strcmp(lv{i}.k, 'num')
+        [names{i}, G] = dconst(str2double(lv{i}.s), G);
+        Li = {};
+    elseif kinds(i) == 'd'
+        t = etype(lv{i}, G);
+        [Li, x, G] = exs(lv{i}, G);
+        [ds, G] = newds(G);
+        Li{end + 1} = sprintf('%s = %s;', ds, dval(x, t)); %#ok<AGROW>
+        names{i} = ds;
+    else
+        [Li, names{i}, G] = ex(lv{i}, G);
+    end
+    L = [L, Li]; %#ok<AGROW>
+end
+[r, G] = newtemp(G);
+[x, ~, G] = ew_cexpr(e, G, names, kinds, 0);
+if isempty(iD)
+    % scalars only (literals in untyped code)
+    L = [L, {sprintf('%s = mrt_scalar(c, %s);', r, x), sprintf('if (!%s) {', r), ['    ' gofail(G)], '}'}];
+    return;
+end
+mask = sum(2 .^ (find(req(iD)) - 1));
+args = strjoin(names(iD), ', ');
+[Lg, ~, G] = ew_generic(e, G, names, kinds, 0, r);
+dst = 'NULL';
+if ~isempty(ewdst)
+    dst = ewdst;
+end
+L{end + 1} = '{';
+L{end + 1} = sprintf('    int ew_ = mrt_g_ew(c, &%s, %s, 0x%xu, %d, %s);', r, dst, mask, numel(iD), args);
+L{end + 1} = '    if (ew_ < 0) {';
+L{end + 1} = ['        ' gofail(G)];
+L{end + 1} = '    }';
+L{end + 1} = '    if (ew_ == 0) {';
+L{end + 1} = sprintf('        double *o_ = (double *)%s->data;', r);
+for j = iD
+    L{end + 1} = sprintf('        const double *p%d_ = (const double *)%s->data;', j, names{j}); %#ok<AGROW>
+    L{end + 1} = sprintf('        mrt_int s%d_ = %s->n != 1;', j, names{j}); %#ok<AGROW>
+end
+L{end + 1} = sprintf('        mrt_int i_, n_ = %s->n;', r);
+L{end + 1} = '        for (i_ = 0; i_ < n_; i_++) {';
+L{end + 1} = sprintf('            o_[i_] = %s;', x);
+L{end + 1} = '        }';
+L{end + 1} = '    } else {';
+L = [L, indent(indent(Lg))];
+L{end + 1} = '    }';
+L{end + 1} = '}';
+end
+
+function [x, j, G] = ew_cexpr(e, G, names, kinds, j)
+% the C value of one element of e (operand j + 1 onwards)
+if ewkind(e, G) ~= 'o'
+    j = j + 1;
+    if kinds(j) == 'd'
+        x = names{j};
+    else
+        x = sprintf('p%d_[i_ * s%d_]', j, j);
+    end
+    return;
+end
+switch e.k
+    case 'paren'
+        [x, j, G] = ew_cexpr(e.a{1}, G, names, kinds, j);
+    case 'unop'
+        [x, j, G] = ew_cexpr(e.a{1}, G, names, kinds, j);
+        if strcmp(e.s, '-')
+            x = ['(-' x ')'];
+        end
+    case 'binop'
+        [a, j, G] = ew_cexpr(e.a{1}, G, names, kinds, j);
+        [b, j, G] = ew_cexpr(e.a{2}, G, names, kinds, j);
+        switch e.s
+            case '+'
+                x = ['(' a ' + ' b ')'];
+            case '-'
+                x = ['(' a ' - ' b ')'];
+            case {'.*', '*'}
+                x = ['(' a ' * ' b ')'];
+            case {'./', '/'}
+                [x, G] = cdiv(a, b, G);   % (a literal zero divisor: by its bits, MSVC C2124)
+            case {'.^', '^'}
+                x = ['mrt_k_pow(' a ', ' b ')'];
+        end
+end
+end
+
+function [L, r, G, j] = ew_generic(e, G, names, kinds, j, target)
+% e by the builtins on the operands already computed (result in target
+% when it is given)
+if ewkind(e, G) ~= 'o'
+    j = j + 1;
+    if kinds(j) == 'D'
+        L = {};
+        r = names{j};
+        return;
+    end
+    [r, G] = newtemp(G);
+    L = {sprintf('%s = mrt_scalar(c, %s);', r, names{j}), sprintf('if (!%s) {', r), ['    ' gofail(G)], '}'};
+    return;
+end
+if strcmp(e.k, 'paren')
+    [L, r, G, j] = ew_generic(e.a{1}, G, names, kinds, j, target);
+    return;
+end
+L = {};
+refs = cell(1, numel(e.a));
+for i = 1:numel(e.a)
+    [Li, refs{i}, G, j] = ew_generic(e.a{i}, G, names, kinds, j, '');
+    L = [L, Li]; %#ok<AGROW>
+end
+if strcmp(e.k, 'unop')
+    key = struct('x', {'-', '+'}, 'f', {'uminus', 'uplus'});
+else
+    key = struct('x', {'+', '-', '.*', '*', './', '/', '.^', '^'}, ...
+        'f', {'plus', 'minus', 'times', 'mtimes', 'rdivide', 'mrdivide', 'power', 'mpower'});
+end
+f = key(strcmp({key.x}, e.s)).f;
+G.X.calls{end + 1} = f;
+[cf, G] = builtin_cfun(f, G, e);
+if isempty(target)
+    [r, G] = newtemp(G);
+else
+    r = target;
+end
+[Lc, G] = emit_call(cf, 1, {r}, refs, G);
+L = [L, Lc];
 end
 
 function [L, r, G] = ex_node(e, G)
@@ -1150,9 +1529,8 @@ switch e.k
         L = {sprintf('if (mrt_g_end(c, %s, %d, %d, &%s)) {', ec{1}, ec{2}, ec{3}, t), ['    ' gofail(G)], '}'};
         r = t;
     case 'colon'
-        [t, G] = newtemp(G);
-        L = {sprintf('%s = mrt_str(c, ":");', t), sprintf('if (!%s) {', t), ['    ' gofail(G)], '}'};
-        r = t;
+        r = 'mrt_g_colon()';
+        L = {};
     case 'binop'
         [L, r, G] = ex_binop(e, G);
     case 'unop'
@@ -1207,13 +1585,24 @@ if im
     s = s(1:end - 1);
 end
 x = str2double(s);
-[t, G] = newtemp(G);
 bits = lower(num2hex(x));
-if im
-    L = {sprintf('%s = mrt_cscalar(c, 0.0, mrt_g_bits(0x%sULL)); /* %s */', t, bits, e.s)};
-else
-    L = {sprintf('%s = mrt_scalar(c, mrt_g_bits(0x%sULL)); /* %s */', t, bits, e.s)};
+if ~im
+    % a real literal: a static value that is never freed (refs < 0), so
+    % evaluating it allocates nothing; a write to it copies it first
+    k = find(strcmp(G.X.kvbits, bits), 1);
+    if isempty(k)
+        G.X.kvbits{end + 1} = bits;
+        k = numel(G.X.kvbits);
+        G.X.consts{end + 1} = sprintf('static mrt_g_dbl KU_%d = { 0x%sULL }; /* %s */', k, bits, e.s);
+        G.X.consts{end + 1} = sprintf(['static mrt_val KV_%d = { -1, MRT_DOUBLE, 0, 2, 1, ' ...
+            '{ 1, 1, 1, 1, 1, 1, 1, 1 }, &KU_%d, 0, 0, NULL };'], k, k);
+    end
+    L = {};
+    r = sprintf('(&KV_%d)', k);
+    return;
 end
+[t, G] = newtemp(G);
+L = {sprintf('%s = mrt_cscalar(c, 0.0, mrt_g_bits(0x%sULL)); /* %s */', t, bits, e.s)};
 L{end + 1} = sprintf('if (!%s) {', t);
 L{end + 1} = ['    ' gofail(G)];
 L{end + 1} = '}';
@@ -1221,8 +1610,24 @@ r = t;
 end
 
 function [L, r, G] = ex_str(s, G)
-[t, G] = newtemp(G);
 codes = double(s);
+if ~isempty(codes)
+    % a static 1-by-n char value that is never freed (see ex_num)
+    key = sprintf('%x,', codes);
+    k = find(strcmp(G.X.kstr, key), 1);
+    if isempty(k)
+        G.X.kstr{end + 1} = key;
+        k = numel(G.X.kstr);
+        G.X.consts{end + 1} = sprintf('static mrt_char KC_%d[%d] = { %s };', k, numel(codes), ...
+            strjoin(arrayfun(@(v) sprintf('%d', v), codes, 'UniformOutput', false), ', '));
+        G.X.consts{end + 1} = sprintf(['static mrt_val KW_%d = { -1, MRT_CHAR, 0, 2, %d, ' ...
+            '{ 1, %d, 1, 1, 1, 1, 1, 1 }, KC_%d, 0, 0, NULL };'], k, numel(codes), numel(codes), k);
+    end
+    L = {};
+    r = sprintf('(&KW_%d)', k);
+    return;
+end
+[t, G] = newtemp(G);
 if all(codes >= 32 & codes < 127)
     q = strrep(strrep(s, '\', '\\'), '"', '\"');
     q = strrep(q, '?', '\?');
@@ -1344,6 +1749,93 @@ if isempty(e.a)
     r = t;
     return;
 end
+% a rectangular matrix of scalars: typed doubles and real literals, and
+% values that are real double scalars when the code runs, built directly
+nr = numel(e.a);
+nc = numel(e.a{1}.a);
+sc = nc > 0 && nr * nc >= 1;
+nD = 0;
+for i = 1:nr
+    els = e.a{i}.a;
+    sc = sc && numel(els) == nc;
+    for j = 1:numel(els)
+        if ~sc
+            break;
+        end
+        if iscs(els{j}, G)
+            sc = false;
+        elseif ~(ewkind(els{j}, G) == 'd' && (strcmp(els{j}.k, 'num') || etype(els{j}, G) == 'd'))
+            nD = nD + 1;
+        end
+    end
+end
+if sc && nD <= 30 && ~(nr * nc == 1 && nD == 1)
+    x = cell(nr, nc);
+    isD = false(nr, nc);
+    for i = 1:nr
+        for j = 1:nc
+            el = e.a{i}.a{j};
+            if strcmp(el.k, 'num') && ewkind(el, G) == 'd'
+                [x{i, j}, G] = dconst(str2double(el.s), G);
+            elseif ewkind(el, G) == 'd' && etype(el, G) == 'd'
+                [Li, xs, G] = exs(el, G);
+                [x{i, j}, G] = newds(G);
+                L = [L, Li, {sprintf('%s = %s;', x{i, j}, xs)}]; %#ok<AGROW>
+            else
+                [Li, x{i, j}, G] = ex(el, G);
+                isD(i, j) = true;
+                L = [L, Li]; %#ok<AGROW>
+            end
+        end
+    end
+    [r, G] = newtemp(G);
+    Lf = {sprintf('%s = mrt_new2(c, MRT_DOUBLE, 0, %d, %d);', r, nr, nc), sprintf('if (!%s) {', r), ...
+        ['    ' gofail(G)], '}'};
+    for k = 1:nr * nc
+        if isD(k)
+            Lf{end + 1} = sprintf('((double *)%s->data)[%d] = ((const double *)%s->data)[0];', r, k - 1, x{k}); %#ok<AGROW>
+        else
+            Lf{end + 1} = sprintf('((double *)%s->data)[%d] = %s;', r, k - 1, x{k}); %#ok<AGROW>
+        end
+    end
+    if ~any(isD(:))
+        L = [L, Lf];
+        return;
+    end
+    % otherwise the concatenation of the values
+    rows = cell(1, nr);
+    Lg = {};
+    for i = 1:nr
+        refs = cell(1, nc);
+        for j = 1:nc
+            if isD(i, j)
+                refs{j} = x{i, j};
+            else
+                [refs{j}, G] = newtemp(G);
+                Lg = [Lg, {sprintf('%s = mrt_scalar(c, %s);', refs{j}, x{i, j}), sprintf('if (!%s) {', refs{j}), ...
+                    ['    ' gofail(G)], '}'}]; %#ok<AGROW>
+            end
+        end
+        if nc == 1
+            rows{i} = refs{1};
+        else
+            G.X.calls{end + 1} = 'horzcat';
+            [rows{i}, G] = newtemp(G);
+            [Lc, G] = emit_call('mrt_bi_horzcat', 1, rows(i), refs, G);
+            Lg = [Lg, Lc]; %#ok<AGROW>
+        end
+    end
+    if nr == 1
+        Lg = [Lg, {sprintf('%s = mrt_ref(%s);', r, rows{1})}];
+    else
+        G.X.calls{end + 1} = 'vertcat';
+        [Lc, G] = emit_call('mrt_bi_vertcat', 1, {r}, rows, G);
+        Lg = [Lg, Lc];
+    end
+    conds = strjoin(cellfun(@(v) sprintf('mrt_g_isrds(%s)', v), x(isD), 'UniformOutput', false), ' && ');
+    L = [L, {sprintf('if (%s) {', conds)}, indent(Lf), {'} else {'}, indent(Lg), {'}'}];
+    return;
+end
 rows = cell(1, numel(e.a));
 for i = 1:numel(e.a)
     [Li, rows{i}, G] = cat_row(e.a{i}.a, 'horzcat', G);
@@ -1361,7 +1853,11 @@ r = t;
 end
 
 function [L, r, G] = cat_row(els, fn, G)
-% elements of one row (comma-separated lists expand) through fn
+% elements of one row (comma-separated lists expand) through fn; [x] is x
+if numel(els) == 1 && ~iscs(els{1}, G)
+    [L, r, G] = ex(els{1}, G);
+    return;
+end
 L = {};
 G.X.calls{end + 1} = fn;
 if ~any(cellfun(@(x) iscs(x, G), els))
@@ -1454,63 +1950,113 @@ end
 G.X.nanon = G.X.nanon + 1;
 k = G.X.nanon;
 G.X.anon{k} = {};
-% the anonymous function's own code
-H = newctx(G.X, unique([cap, params(~strcmp(params, '~'))]), G.file);
-H.fname = G.fname;
-H.anon = true;
-H.vars = unique([cap, params(~strcmp(params, '~'))]);
-if iscallnode(body, H)
-    [Lb, ~, H] = gen_call_node(body, -1, H);
-    Lres = {};
-    multi = true;
-elseif isvarparen(body, H)
-    [Lb, ~, H] = gen_varparen(body, -1, H);
-    Lres = {};
-    multi = true;
-else
-    [Lb, rb, H] = ex(body, H);
-    Lres = {sprintf('out[0] = mrt_ref(%s);', rb)};
-    multi = false;
-end
-G.X = H.X;
-A = {sprintf('static int a_%d(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)', k), '{'};
-A = [A, decls(H)];
-A{end + 1} = sprintf('    /* %s */', strrep(ipc_unparse(e), '*/', '* /'));
-if ~multi
-    A{end + 1} = '    if (nout > 1) {';
-    A{end + 1} = '        return mrt_error(c, "MATLAB:maxlhs", "Too many output arguments.");';
-    A{end + 1} = '    }';
-end
-va = ~isempty(params) && strcmp(params{end}, 'varargin');
-if ~va
-    A{end + 1} = sprintf('    if (nin > %d) {', numel(cap) + numel(params));
-    A{end + 1} = '        return mrt_error(c, "MATLAB:TooManyInputs", "Too many input arguments.");';
-    A{end + 1} = '    }';
-end
-for i = 1:numel(cap)
-    A{end + 1} = sprintf('    v_%s = mrt_ref(in[%d]);', cap{i}, i - 1); %#ok<AGROW>
-end
-for i = 1:numel(params)
-    if strcmp(params{i}, '~')
-        continue;
+avars = unique([cap, params(~strcmp(params, '~'))]);
+% typed version: captured typed doubles keep their type (this function
+% is made only here), the parameters the body uses as real doubles are
+% checked when it is called
+ct = repmat('A', 1, numel(cap));
+if G.ty
+    for i = 1:numel(cap)
+        if any(G.S.(cap{i}) == 'deD')
+            ct(i) = G.S.(cap{i});
+        end
     end
-    if va && i == numel(params)
-        A{end + 1} = sprintf('    if (mrt_g_varargin(c, nin, in, %d, &v_varargin)) {', numel(cap) + i - 1); %#ok<AGROW>
-        A{end + 1} = '        goto L_fail;'; %#ok<AGROW>
-        A{end + 1} = '    }'; %#ok<AGROW>
-        continue;
-    end
-    A{end + 1} = sprintf('    if (nin > %d) {', numel(cap) + i - 1); %#ok<AGROW>
-    A{end + 1} = sprintf('        v_%s = mrt_ref(in[%d]);', params{i}, numel(cap) + i - 1); %#ok<AGROW>
-    A{end + 1} = '    }'; %#ok<AGROW>
 end
-A = [A, indent(Lb), indent(Lres)];
-A{end + 1} = '    rc = 0;';
-A{end + 1} = 'L_fail:';
-A = [A, cleanup(H)];
-A{end + 1} = '    return rc;';
-A{end + 1} = '}';
-G.X.anon{k} = A;
+At = {};
+inD = {};
+inS = {};
+H0 = newctx(G.X, avars, G.file);
+H0.vars = avars;
+if G.X.tip && ~iscallnode(body, H0) && ~isvarparen(body, H0) && ~any(strcmp(params, 'varargin'))
+    P = params(~strcmp(params, '~'));
+    P = P(~ismember(P, cap));
+    [inD, inS] = assumed_inputs(body, P, avars);
+    if ~isempty(inD) || ~isempty(inS) || any(ct ~= 'A')
+        Ht = newctx(G.X, avars, G.file);
+        Ht.fname = G.fname;
+        Ht.anon = true;
+        Ht.vars = avars;
+        Ht.ty = true;
+        S = struct();
+        for i = 1:numel(avars)
+            S.(avars{i}) = 'A';
+        end
+        for i = 1:numel(cap)
+            S.(cap{i}) = ct(i);
+        end
+        for i = 1:numel(inD)
+            S.(inD{i}) = 'D';
+        end
+        for i = 1:numel(inS)
+            S.(inS{i}) = 'e';
+        end
+        Ht.S = S;
+        useful = false;
+        try
+            [Lbt, rbt, Ht] = ex(body, Ht);
+            tname = sprintf('a_%d', k);
+            if ~isempty(inD) || ~isempty(inS)
+                tname = sprintf('t_a_%d', k);
+            end
+            [At, useful] = anon_fn(tname, Ht, cap, params, ct, inS, Lbt, ...
+                {sprintf('out[0] = mrt_ref(%s);', rbt)}, false, e);
+        catch me
+            if G.X.tipstrict
+                rethrow(me);
+            end
+        end
+        if useful
+            G.X = Ht.X;
+            if isempty(inD) && isempty(inS)
+                G.X.anon{k} = At;
+                At = {};
+            end
+        else
+            At = {};
+        end
+    end
+end
+if isempty(G.X.anon{k})
+    % the generic version
+    H = newctx(G.X, avars, G.file);
+    H.fname = G.fname;
+    H.anon = true;
+    H.vars = avars;
+    if iscallnode(body, H)
+        [Lb, ~, H] = gen_call_node(body, -1, H);
+        Lres = {};
+        multi = true;
+    elseif isvarparen(body, H)
+        [Lb, ~, H] = gen_varparen(body, -1, H);
+        Lres = {};
+        multi = true;
+    else
+        [Lb, rb, H] = ex(body, H);
+        Lres = {sprintf('out[0] = mrt_ref(%s);', rb)};
+        multi = false;
+    end
+    G.X = H.X;
+    if isempty(At)
+        A = anon_fn(sprintf('a_%d', k), H, cap, params, repmat('A', 1, numel(cap)), {}, Lb, Lres, multi, e);
+    else
+        A = anon_fn(sprintf('g_a_%d', k), H, cap, params, repmat('A', 1, numel(cap)), {}, Lb, Lres, multi, e);
+        conds = {};
+        for i = 1:numel(params)
+            j = numel(cap) + i - 1;
+            if any(strcmp(inD, params{i}))
+                conds{end + 1} = sprintf('(nin <= %d || mrt_g_isrd(in[%d]))', j, j); %#ok<AGROW>
+            elseif any(strcmp(inS, params{i}))
+                conds{end + 1} = sprintf('(nin <= %d || mrt_g_isrds(in[%d]))', j, j); %#ok<AGROW>
+            end
+        end
+        A = [At, {''}, A, {''}, ...
+            {sprintf('static int a_%d(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)', k), '{', ...
+            sprintf('    if (%s) {', strjoin(conds, ' && ')), ...
+            sprintf('        return t_a_%d(c, nout, out, nin, in);', k), '    }', ...
+            sprintf('    return g_a_%d(c, nout, out, nin, in);', k), '}'}];
+    end
+    G.X.anon{k} = A;
+end
 % creation: capture the current values
 [t, G] = newtemp(G);
 txt = anon_text(e);
@@ -1550,6 +2096,67 @@ L{end + 1} = ['        ' gofail(G)];
 L{end + 1} = '    }';
 L{end + 1} = '}';
 r = t;
+end
+
+function [A, useful] = anon_fn(name, H, cap, params, ct, inS, Lb, Lres, multi, e)
+% the C function of an anonymous function: captured values first in in[],
+% then the parameters; ct: the types of the captured values (typed code:
+% d / e real double scalars, D real double arrays, A any), inS: the
+% parameters that are real double scalars (checked by the caller)
+A = {sprintf('static int %s(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)', name), '{'};
+[Ld, useful] = decls(H, [Lb, Lres, strcat('d_', cap(ct == 'd' | ct == 'e')), strcat('k_', cap(ct == 'e')), ...
+    strcat('d_', inS), strcat('k_', inS)]);
+A = [A, Ld];
+A{end + 1} = sprintf('    /* %s */', strrep(ipc_unparse(e), '*/', '* /'));
+if ~multi
+    A{end + 1} = '    if (nout > 1) {';
+    A{end + 1} = '        return mrt_error(c, "MATLAB:maxlhs", "Too many output arguments.");';
+    A{end + 1} = '    }';
+end
+va = ~isempty(params) && strcmp(params{end}, 'varargin');
+if ~va
+    A{end + 1} = sprintf('    if (nin > %d) {', numel(cap) + numel(params));
+    A{end + 1} = '        return mrt_error(c, "MATLAB:TooManyInputs", "Too many input arguments.");';
+    A{end + 1} = '    }';
+end
+for i = 1:numel(cap)
+    switch ct(i)
+        case 'd'
+            A{end + 1} = sprintf('    d_%s = ((const double *)in[%d]->data)[0];', cap{i}, i - 1); %#ok<AGROW>
+        case 'e'
+            A{end + 1} = sprintf('    if (in[%d]) {', i - 1); %#ok<AGROW>
+            A{end + 1} = sprintf('        d_%s = ((const double *)in[%d]->data)[0];', cap{i}, i - 1); %#ok<AGROW>
+            A{end + 1} = sprintf('        k_%s = 1;', cap{i}); %#ok<AGROW>
+            A{end + 1} = '    }'; %#ok<AGROW>
+        otherwise
+            A{end + 1} = sprintf('    v_%s = mrt_ref(in[%d]);', cap{i}, i - 1); %#ok<AGROW>
+    end
+end
+for i = 1:numel(params)
+    if strcmp(params{i}, '~') || any(strcmp(cap, params{i}))
+        continue;
+    end
+    if va && i == numel(params)
+        A{end + 1} = sprintf('    if (mrt_g_varargin(c, nin, in, %d, &v_varargin)) {', numel(cap) + i - 1); %#ok<AGROW>
+        A{end + 1} = '        goto L_fail;'; %#ok<AGROW>
+        A{end + 1} = '    }'; %#ok<AGROW>
+        continue;
+    end
+    A{end + 1} = sprintf('    if (nin > %d) {', numel(cap) + i - 1); %#ok<AGROW>
+    if any(strcmp(inS, params{i}))
+        A{end + 1} = sprintf('        d_%s = ((const double *)in[%d]->data)[0];', params{i}, numel(cap) + i - 1); %#ok<AGROW>
+        A{end + 1} = sprintf('        k_%s = 1;', params{i}); %#ok<AGROW>
+    else
+        A{end + 1} = sprintf('        v_%s = mrt_ref(in[%d]);', params{i}, numel(cap) + i - 1); %#ok<AGROW>
+    end
+    A{end + 1} = '    }'; %#ok<AGROW>
+end
+A = [A, indent(Lb), indent(Lres)];
+A{end + 1} = '    rc = 0;';
+A{end + 1} = 'L_fail:';
+A = [A, cleanup(H)];
+A{end + 1} = '    return rc;';
+A{end + 1} = '}';
 end
 
 function s = anon_text(e)
@@ -2328,7 +2935,7 @@ end
 
 X = struct('anon', {{}}, 'nanon', 0, 'consts', {{}}, 'nconst', 0, 'calls', {{}}, 'missing', {{}}, ...
     'U', U, 'B', {B}, 'tip', ~strcmp(tip, 'off'), 'tipstrict', strcmp(tip, 'strict') || ...
-    ~isempty(getenv('IPC_TIP_STRICT')), 'kbits', {{}});
+    ~isempty(getenv('IPC_TIP_STRICT')), 'kbits', {{}}, 'kvbits', {{}}, 'kstr', {{}});
 bodies = {};
 for k = 1:numel(U)
     [L, X] = gen_function(U(k), X);
