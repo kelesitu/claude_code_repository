@@ -1,5 +1,7 @@
-function [y, zf] = filter(b, a, x, zi, dim)
-%FILTER  1-D digital filter, direct form II transposed (mrt library).
+function [y, zf] = ipcl_filter(b, a, x, zi, dim)
+%IPCL_FILTER  1-D digital filter, direct form II transposed (mrt library).
+%   filter is a C builtin of mrt (mrt_filter.c) with the same steps; it
+%   runs this file for the inputs it does not take (not real double, ...).
 if a(1) == 0
     error('MATLAB:filter:firstElementOfDenominatorFilterIsZero', ...
         'First denominator filter coefficient must be non-zero.');

@@ -1249,6 +1249,7 @@ static const num_entry TABLE[] = {
     { "false", K_SHAPE, 0, 0 },
     { "feval", K_SHAPE, 0, 0 },
     { "fieldnames", K_SHAPE, 0, 0 },
+    { "filter", K_SHAPE, 0, 0 },
     { "find", K_SHAPE, 0, 0 },
     { "fix", K_OWN, 1, 0 },
     { "flintmax", K_SHAPE, 0, 0 },
