@@ -1,11 +1,28 @@
-ipc_mex_test  2026-12-17 13:34:37  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
+ipc_mex_test  2026-12-17 17:26:13  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
 compiler: Microsoft Visual C++ 2017 (C) 15.0
-build: 258.4 s, 20 MEX files, rng 0, missing: qqq_tanimsiz
-cases: 107 same, 6 different
-one pass over the list: MATLAB 220.02 ms, MEX 27.00 ms
+build: 392.2 s, 25 MEX files, rng 1, missing: qqq_tanimsiz
+cases: 114 same, 23 different
+one pass over the list: MATLAB 246.56 ms, MEX 36.15 ms
+FARK yokla3/1: output 1: class double vs char
+FARK yokla3/2: output 1: class double vs char
+FARK yokla3/3: output 1: class double vs char
+FARK yokla3/4: output 1: class double vs char
+FARK yokla3/5: output 1: class double vs char
+FARK yokla3/6: output 1: class double vs char
+FARK yokla3/7: output 1: class double vs char
+FARK yokla3/8: output 1: class double vs char
+FARK yokla3/9: output 1: class double vs char
+FARK yokla3/11: output 1: class double vs char
+FARK yokla3/12: output 1: class double vs char
 FARK dilim/4: output 1: {5} {1} class double vs char
 FARK dilim/2: output 1: {5} {1} class double vs char
-FARK ewfn/5: output 1: {1} element 2: 3.8000000000000003 vs 3.7999999999999998
+FARK ewfn/5: output 1: {9} element 2: 0.090237857670603883 vs 0.090237857670603827
 FARK ewfn/1: output 1: {10} element 2: 2.788592263888841 vs 2.7885922638888414
-FARK aralik/4: output 1: {2} element 7: 0.60000000000000009 vs 0.59999999999999998
-FARK aralik/6: output 1: {2} element 7: 0.60000000000000009 vs 0.59999999999999998
+FARK ewmat/5: output 1: {23} element 1: 2.9680268990474783 vs 2.9680268990474779
+FARK ewmat/2: output 1: {21} element 38: NaN vs 1
+FARK gorunum/5: error id: MATLAB [MATLAB:mixedClasses], C []
+FARK gorunum/2: error id: MATLAB [MATLAB:mixedClasses], C []
+FARK secenek/5: output 1: {16} class double vs char
+FARK secenek/2: output 1: {16} class double vs char
+FARK sinif/5: output 1: {57} class int32 vs double
+FARK sinif/2: output 1: {57} class int32 vs double
