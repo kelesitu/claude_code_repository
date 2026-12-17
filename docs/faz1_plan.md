@@ -202,6 +202,13 @@ R = ipc_c({'dosya1.m', 'dosya2.m'}, 'Out', 'uretilen.c');
   - `x = <eleman eleman ifade>`: x'in değerini başka bir şey tutmuyorsa ve boyutu sonucunkiyle aynıysa sonuç x'in belleğine yazılır.
   - `x(end + 1) = v`, `x(:, end + 1) = ...` ve `x = [x, a, ...]`: elemanların doğrusal yeri değişmiyorsa (vektör uzaması, sütun ekleme) x yerinde büyür. Blok dolunca yarısı kadar büyütülür, bu yüzden döngüde büyüyen dizi her elemanı O(1) kez kopyalar (önceden her adımda tüm dizi kopyalanıyordu).
   - Ölçülen etki (Linux, 3 vaka toplamı, tipli): km_ode 17.9 → 3.0 ms, km_aritmetik 0.67 → 0.18 ms, km_optim 6.3 → 2.8 ms, kg_matris 1.23 → 0.25 ms (yapıya alan eklemek artık yerinde).
+- **Denetimli tip varsayımı (deopt):**
+  - Tipi derlemede bilinmeyen bir değer atanınca (dönüştürülen bir fonksiyonun ya da `feval` sonucu, alan, işleç), değişkenin fonksiyondaki kullanımından tipi tahmin edilir: koşulda karşılaştırılan ya da aralıkta kullanılan değişken skaler, indislenen/ölçülen/eleman eleman kullanılan değişken gerçel double dizi. Hücre, yapı, metin ya da mantıksal değer atanan değişken için tahmin yapılmaz.
+  - Atamadan hemen sonra değer çalışma anında denetlenir. Tutarsa değişken tipli kalır (skaler ise C double'da). Tutmazsa tipli sürüm değişkenlerini kutulayıp genel sürümü (`g_` gövdesi) aynı deyimin hemen arkasından devam ettirir; çevreleyen `for` döngülerinin aralığı, sırası ve sayısı da aktarılır. Her deyim yine bir kez ve MATLAB sırasıyla çalışır; yalnızca o noktadan sonrası tipsiz koddur.
+  - Örnek: `odeget`/`optimget` sonuçları (`rtol`, `hmax`, `tolf`, `maxfun`), `feval` ile alınan türevler ve amaç değerleri artık tipli; ode45 ve fminsearch'te adım ve karşılaştırma işlemleri C double ile yapılır.
+  - Yerleşik fonksiyon tip kuralları genişletildi: `norm`, `det`, `trace`, `rank`, `cond`, `nnz` → skaler; `max`/`min` (tek girdi ya da dizi/skaler karışımı), `sort`, `find`, `repmat`, `reshape`, `linspace`, `diff`, `mean`, `inv`, `interp1`, `polyval`, `kron`, … → gerçel double dizi; `[v, i] = sort/max/min(...)`, `[i, j] = find(...)`, `lu`/`qr`/`svd` çıktıları da. `eps(x)` C'de hesaplanır.
+  - Deneme: kg'de dize fonksiyonlarında 85 deopt oluştu (beklenen; dize dizileri dizi diye tahmin ediliyor), sonuçlar aynı. Ayrı bir deneme (her konumda: üst düzey, while, iç içe for, if, switch, çoklu çıktı, girdisi tipli fonksiyon) Octave ile 40/40 aynı, ASan'da sızıntı yok.
+  - Ölçülen etki (Linux, 3 vaka): km_ode 2.96 → 2.21 ms, km_optim 2.8 → 2.1 ms, km_ara2 1.10 → 0.79 ms.
 
 **MEX olarak derleme:** `ipc_build` dosyaları dönüştürür ve her dosya için bir MEX dosyası derler (`amac.m` → `amac_c.mexw64`). MEX dosyası özgün fonksiyonla aynı biçimde çağrılır:
 

@@ -331,5 +331,15 @@ double mrt_k_hypot(double x, double y);
 double mrt_k_sign(double x);
 double mrt_k_max(double a, double b);
 double mrt_k_min(double a, double b);
+double mrt_k_eps(double x);
+
+/* typed code handing over to the generic code (deopt): a note for tests
+   (built with MRT_DEOPT_TRACE), nothing otherwise */
+#ifdef MRT_DEOPT_TRACE
+#include <stdio.h>
+#define MRT_G_DEOPT_NOTE(fn, p, lines) fprintf(stderr, "deopt %s point %d (lines %s)\n", fn, p, lines)
+#else
+#define MRT_G_DEOPT_NOTE(fn, p, lines) ((void)0)
+#endif
 
 #endif /* MRT_GEN_H */

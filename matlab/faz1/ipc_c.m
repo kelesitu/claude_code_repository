@@ -172,6 +172,10 @@ outs = f.v{1};
 ins = f.v{2};
 vars = unique([outs, ins(~strcmp(ins, '~')), assigned(f.a{1})]);
 if X.tip
+    % statement ids: the points where the typed version can hand over to
+    % the generic one (deoptimization)
+    [f.a{1}, ~] = sid_block(f.a{1}, 0);
+    u.node = f;
     [inD, inS] = assumed_inputs(f.a{1}, ins, vars);
     tname = u.cname;
     if ~isempty(inD) || ~isempty(inS)
@@ -179,29 +183,76 @@ if X.tip
     end
     useful = false;
     try
-        [Lt, Xt, useful] = gen_version(u, X, vars, true, {inD, inS}, tname);
+        [Lt, Xt, useful, dop] = gen_version(u, X, vars, true, {inD, inS}, tname);
     catch me
         if X.tipstrict
             rethrow(me);
         end
     end
     if useful
-        if isempty(inD) && isempty(inS)
+        if isempty(inD) && isempty(inS) && isempty(dop)
             L = Lt;
             X = Xt;
             return;
         end
-        [Lg, X] = gen_version(u, Xt, vars, false, {{}, {}}, ['g_' u.cname]);
-        L = [Lt, {''}, Lg, {''}, dispatcher(u.cname, ins, inD, inS)];
-        return;
+        try
+            [Lg, Xg] = gen_version(u, Xt, vars, false, {{}, {}}, ['g_' u.cname], dop);
+            L = [Lg, {''}, Lt];
+            if ~isempty(inD) || ~isempty(inS)
+                L = [L, {''}, dispatcher(u.cname, ins, inD, inS)];
+            end
+            X = Xg;
+            return;
+        catch me
+            if X.tipstrict
+                rethrow(me);
+            end
+        end
     end
 end
 [L, X] = gen_version(u, X, vars, false, {{}, {}}, u.cname);
 end
 
-function [L, X, useful] = gen_version(u, X, vars, typed, assumed, name)
+function [b, n] = sid_block(b, n)
+% numbers the statements of block b (and of the blocks in them): s.sid
+for i = 1:numel(b.a)
+    s = b.a{i};
+    n = n + 1;
+    s.sid = n;
+    switch s.k
+        case 'if'
+            for j = 1:numel(s.a)
+                if strcmp(s.a{j}.k, 'block')
+                    [s.a{j}, n] = sid_block(s.a{j}, n);
+                end
+            end
+        case {'for', 'parfor'}
+            [s.a{3}, n] = sid_block(s.a{3}, n);
+        case 'while'
+            [s.a{2}, n] = sid_block(s.a{2}, n);
+        case 'switch'
+            for j = 2:numel(s.a)
+                cs = s.a{j};
+                if strcmp(cs.k, 'otherwise')
+                    [cs.a{1}, n] = sid_block(cs.a{1}, n);
+                else
+                    [cs.a{2}, n] = sid_block(cs.a{2}, n);
+                end
+                s.a{j} = cs;
+            end
+        case 'try'
+            [s.a{1}, n] = sid_block(s.a{1}, n);
+            [s.a{2}, n] = sid_block(s.a{2}, n);
+    end
+    b.a{i} = s;
+end
+end
+
+function [L, X, useful, dop] = gen_version(u, X, vars, typed, assumed, name, dopin)
 % one version of u: typed, with the inputs assumed{1} real double arrays
-% and assumed{2} real double scalars, or generic
+% and assumed{2} real double scalars, or generic; dop: the points where the
+% typed version hands over to the generic one (deopt), dopin: those points
+% for the generic version (it then takes the resume arguments)
 inD = assumed{1};
 inS = assumed{2};
 f = u.node;
@@ -211,6 +262,10 @@ G = newctx(X, vars, u.fname);
 G.fname = u.name;
 G.ins = ins;
 G.outs = outs;
+resume = nargin > 6;
+if resume
+    G.dlab = dopin;
+end
 if typed
     G.ty = true;
     S = struct();
@@ -229,19 +284,35 @@ if typed
         S.(inS{k}) = 'e';
     end
     G.S = S;
+    G.spec = spec_types(f.a{1}, vars);
 end
 [body, G] = gen_block(f.a{1}, G);
 if typed
     body = [body, indent(sconv(G.S, box_outs(G.S, G), G))];
 end
+dop = G.dop;
 X = G.X;
-L = {sprintf('static int %s(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)', name), '{'};
+if resume
+    L = {sprintf(['static int %s(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in, ' ...
+        'int rs_, mrt_val **rv_, const mrt_int *rj_)'], name), '{'};
+else
+    L = {sprintf('static int %s(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)', name), '{'};
+end
 bind = {};
 for k = 1:numel(inS)
     bind{end + 1} = sprintf('d_%s k_%s', inS{k}, inS{k}); %#ok<AGROW>
 end
 [Ld, useful] = decls(G, [body, bind]);
 L = [L, Ld];
+if resume
+    L = [L, resume_entry(G, dopin)];
+end
+if ~isempty(dop)
+    nf = max([dop.nf, 1]);
+    L{end + 1} = '    int dp_ = 0;';
+    L{end + 1} = sprintf('    mrt_val *dR_[%d] = {0};', nf);
+    L{end + 1} = sprintf('    mrt_int dJ_[%d] = {0};', 2 * nf);
+end
 nfix = numel(ins);
 maxin = nfix;
 if nfix > 0 && strcmp(ins{end}, 'varargin')
@@ -277,6 +348,9 @@ for k = 1:nfix
 end
 L = [L, body];
 L{end + 1} = '    goto L_ret;';
+if ~isempty(dop)
+    L = [L, deopt_exit(G, u.cname)];
+end
 L{end + 1} = 'L_ret:';
 % outputs
 nfo = numel(outs);
@@ -317,7 +391,9 @@ function G = newctx(X, vars, file)
 G = struct('X', X, 'vars', {vars}, 'nt', 0, 'maxt', 0, 'nl', 0, 'maxl', 0, ...
     'nr', 0, 'rloop', false(1, 0), 'fail', 'L_fail', 'nlab', 0, 'endctx', {{}}, 'file', file, 'fname', '', ...
     'ins', {{}}, 'outs', {{}}, 'anon', false, 'nfn', 0, 'ncv', 0, 'dynout', '', ...
-    'ty', false, 'S', struct(), 'loops', {{}}, 'noubox', false, 'nds', 0, 'nbs', 0);
+    'ty', false, 'S', struct(), 'loops', {{}}, 'noubox', false, 'nds', 0, 'nbs', 0, ...
+    'dop', struct('sid', {}, 'kind', {}, 'nf', {}, 'ln', {}), 'forstk', zeros(0, 2), 'spec', struct(), ...
+    'dlab', struct('sid', {}, 'kind', {}, 'nf', {}, 'ln', {}), 'dres', {{}});
 end
 
 function [L, useful] = decls(G, body)
@@ -402,6 +478,13 @@ for k = 1:numel(G.vars)
 end
 end
 
+function n = stmt_sid(s)
+n = 0;
+if isfield(s, 'sid')
+    n = s.sid;
+end
+end
+
 function v = assigned(b)
 % names a block assigns (MATLAB's rule for variables)
 v = {};
@@ -464,6 +547,18 @@ end
 
 function [L, G] = gen_stmt(s, G)
 L = {sprintf('    /* line %d */', s.ln)};
+lb = false;
+la = false;
+if ~G.ty && ~isempty(G.dlab) && isfield(s, 'sid')
+    m = [G.dlab.sid] == s.sid;
+    lb = any(m & [G.dlab.kind] == 'B');
+    la = any(m & [G.dlab.kind] == 'A');
+end
+if lb
+    % the typed version hands over before this statement
+    L = [L, {sprintf('DB_%d:', s.sid), '    ;'}];
+    G.dres{end + 1} = {s.sid, 'B', G.forstk(:, 2)'};
+end
 switch s.k
     case 'expr'
         [Ls, G] = st_expr(s, G);
@@ -530,6 +625,11 @@ switch s.k
         err(s, ['desteklenmeyen deyim: ' s.k]);
 end
 L = [L, indent(Ls)];
+if la
+    % the typed version hands over after this statement
+    L = [L, {sprintf('DO_%d:', s.sid), '    ;'}];
+    G.dres{end + 1} = {s.sid, 'A', G.forstk(:, 2)'};
+end
 end
 
 function [L, G] = endstmt(L, G)
@@ -662,6 +762,13 @@ if strcmp(s.s, 'p')
     L{end + 1} = '}';
 end
 [L, G] = endstmt(L, G);
+if G.ty && strcmp(lhs.k, 'id')
+    [Lg, G] = spec_guard(lhs.s, rhs, s, G);
+    L = [L, Lg];
+elseif G.ty && strcmp(lhs.k, 'index') && strcmp(lhs.s, '()') && strcmp(lhs.a{1}.k, 'id')
+    [Lg, G] = spec_guard(lhs.a{1}.s, [], s, G);
+    L = [L, Lg];
+end
 end
 
 function t = ishcatto(lhs, rhs, G)
@@ -768,6 +875,11 @@ elseif iscallnode(rhs, G)
     [L, outs, G] = gen_call_node(rhs, n, G);
     sz = G.ty && ~G.noubox && strcmp(rhs.k, 'index') && strcmp(rhs.a{1}.s, 'size') && numel(rhs.a) == 2 && ...
         ~any(strcmp({G.X.U.name}, 'size'));
+    mt = repmat('A', 1, n);
+    if G.ty && strcmp(rhs.k, 'index') && strcmp(rhs.s, '()') && strcmp(rhs.a{1}.k, 'id') && ...
+            ~isvar(rhs.a{1}.s, G)
+        mt = mcalltype(rhs.a{1}.s, rhs.a(2:end), n, G);
+    end
     for k = 1:n
         if strcmp(s.a{k}.k, 'tilde')
             continue;
@@ -784,7 +896,7 @@ elseif iscallnode(rhs, G)
             La{end + 1} = '}'; %#ok<AGROW>
             G.S.(nm) = 'd';
         else
-            [La, G] = assign_to(s.a{k}, outs{k}, G);
+            [La, G] = assign_to(s.a{k}, outs{k}, G, mt(k));
         end
         L = [L, La]; %#ok<AGROW>
     end
@@ -828,6 +940,14 @@ if strcmp(s.s, 'p')
     end
 end
 [L, G] = endstmt(L, G);
+if G.ty && (iscallnode(rhs, G) || isvarparen(rhs, G))
+    for k = 1:n
+        if strcmp(s.a{k}.k, 'id')
+            [Lg, G] = spec_guard(s.a{k}.s, rhs, s, G);
+            L = [L, Lg]; %#ok<AGROW>
+        end
+    end
+end
 end
 
 function t = lhs_cs(lhs)
@@ -970,7 +1090,9 @@ L{end + 1} = sprintf('    v_%s = NULL;', var);
 L{end + 1} = sprintf('    if (mrt_g_for_item(c, R%d, J%d, &v_%s)) {', k, k, var);
 L{end + 1} = ['        ' gofail(G)];
 L{end + 1} = '    }';
+G.forstk(end + 1, :) = [stmt_sid(s), k];
 [Lb, G] = gen_block(s.a{3}, G);
+G.forstk(end, :) = [];
 L = [L, indent(Lb)];
 L{end + 1} = '}';
 L{end + 1} = sprintf('mrt_free(R%d);', k);
@@ -3333,6 +3455,7 @@ for i = 1:n
 end
 d1 = n == 1 && at(1) == 'd';
 D1 = n == 1 && any(at(1) == 'dD');
+strs = cellfun(@(a) strcmp(a.k, 'str'), args);
 switch name
     case {'abs', 'floor', 'ceil', 'fix', 'round', 'sign', 'exp', 'sin', 'cos', 'tan', 'atan', ...
             'sinh', 'cosh', 'tanh', 'asinh'}
@@ -3348,8 +3471,63 @@ switch name
             t = 'D';
         end
     case {'max', 'min'}
-        if n == 2 && all(at == 'd')
+        if (n == 2 && all(at == 'd')) || d1
             t = 'd';
+        elseif (n == 1 && at(1) == 'D') || (n == 2 && all(at == 'd' | at == 'D')) || ...
+                (n == 3 && at(1) == 'D' && isemptymat(args{2}) && at(3) == 'd')
+            t = 'D';
+        end
+    case 'eps'
+        if d1
+            t = 'd';
+        elseif D1
+            t = 'D';
+        end
+    case 'norm'
+        if (n == 1 && any(at(1) == 'dD')) || (n == 2 && any(at(1) == 'dD') && ...
+                (at(2) == 'd' || strcmp(args{2}.k, 'str')))
+            t = 'd';
+        end
+    case {'det', 'trace', 'rank', 'cond'}
+        if n == 1 && any(at(1) == 'dD')
+            t = 'd';
+        end
+    case 'nnz'
+        if n == 1 && any(at(1) == 'dbD')
+            t = 'd';
+        end
+    case {'sort', 'cummax', 'cummin'}
+        if n >= 1 && at(1) == 'D' && all(at(2:end) == 'd' | strs(2:end))
+            t = 'D';
+        end
+    case {'repmat', 'reshape'}
+        if n >= 2 && any(at(1) == 'dD') && all(at(2:end) == 'd' | at(2:end) == 'D')
+            t = 'D';
+        end
+    case {'linspace', 'colon'}
+        if n >= 2 && n <= 3 && all(at == 'd')
+            t = 'D';
+        end
+    case {'diff', 'mean', 'fliplr', 'flipud', 'flip', 'inv', 'expm', 'pinv', 'real', 'conj', 'triu', 'tril', ...
+            'chol', 'svd', 'cumtrapz', 'circshift', 'diag'}
+        if n >= 1 && at(1) == 'D' && all(at(2:end) == 'd')
+            t = 'D';
+        end
+    case {'dot', 'kron', 'cross', 'polyval', 'trapz', 'conv', 'horzcat', 'vertcat'}
+        if n >= 1 && all(at == 'd' | at == 'D')
+            t = 'D';
+        end
+    case 'find'
+        if n >= 1 && n <= 3 && any(at(1) == 'dbDA') && all(at(2:end) == 'd' | strs(2:end))
+            t = 'D';
+        end
+    case {'randi', 'randperm'}
+        if n >= 1 && all(at == 'd' | at == 'D')
+            t = 'D';
+        end
+    case 'interp1'
+        if n >= 3 && all(at(1:3) == 'd' | at(1:3) == 'D') && all(at(4:end) == 'd' | strs(4:end))
+            t = 'D';
         end
     case {'isnan', 'isinf', 'isfinite'}
         if d1
@@ -3383,6 +3561,52 @@ switch name
     case {'sum', 'prod', 'cumsum', 'cumprod'}
         if n >= 1 && n <= 2 && at(1) == 'D' && all(at(2:end) == 'd')
             t = 'D';
+        end
+end
+end
+
+function ok = isemptymat(e)
+% the literal []
+ok = strcmp(e.k, 'matrix') && isempty(e.a);
+end
+
+function t = mcalltype(name, args, nout, G)
+% types of the outputs of [o1, o2, ...] = name(args) (builtins; A: unknown)
+t = repmat('A', 1, nout);
+if nout < 2 || any(strcmp({G.X.U.name}, name)) || ~any(strcmp(G.X.B.names, name))
+    return;
+end
+n = numel(args);
+at = repmat('A', 1, n);
+for i = 1:n
+    if iscs(args{i}, G)
+        return;
+    end
+    at(i) = etype(args{i}, G);
+end
+strs = cellfun(@(a) strcmp(a.k, 'str'), args);
+D = repmat('D', 1, nout);
+switch name
+    case {'sort', 'cummax', 'cummin'}
+        if n >= 1 && at(1) == 'D' && all(at(2:end) == 'd' | strs(2:end)) && nout <= 2
+            t = D;
+        end
+    case {'max', 'min'}
+        if nout <= 2 && ((n == 1 && any(at(1) == 'dD')) || (n == 3 && at(1) == 'D' && isemptymat(args{2}) && ...
+                at(3) == 'd'))
+            t = D;
+        end
+    case 'find'
+        if n >= 1 && n <= 3 && any(at(1) == 'dbDA') && all(at(2:end) == 'd' | strs(2:end))
+            t(1:min(2, nout)) = 'D';
+        end
+    case {'lu', 'qr', 'svd', 'chol'}
+        if n == 1 && at(1) == 'D' && nout <= 3
+            t = D;
+        end
+    case {'meshgrid', 'ndgrid'}
+        if n >= 1 && all(at == 'd' | at == 'D')
+            t = D;
         end
 end
 end
@@ -3434,7 +3658,7 @@ switch e.k
         ok = isvar(b.s, G) || any(strcmp(b.s, {'abs', 'floor', 'ceil', 'fix', 'round', 'sign', 'exp', ...
             'sin', 'cos', 'tan', 'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'mod', 'rem', 'atan2', 'hypot', ...
             'max', 'min', 'isnan', 'isinf', 'isfinite', 'double', 'numel', 'length', 'ndims', 'isempty', ...
-            'size'}));
+            'size', 'eps'}));
     otherwise
         ok = false;
 end
@@ -3756,8 +3980,16 @@ switch name
         x = [name '(' xs{1} ')'];
     case 'sign'
         x = ['mrt_k_sign(' xs{1} ')'];
-    case {'mod', 'rem', 'atan2', 'hypot', 'max', 'min'}
+    case {'max', 'min'}
+        if n == 1
+            x = dval(xs{1}, ts(1));
+        else
+            x = ['mrt_k_' name '(' xs{1} ', ' xs{2} ')'];
+        end
+    case {'mod', 'rem', 'atan2', 'hypot'}
         x = ['mrt_k_' name '(' xs{1} ', ' xs{2} ')'];
+    case 'eps'
+        x = ['mrt_k_eps(' xs{1} ')'];
     case {'isnan', 'isinf', 'isfinite'}
         x = ['(' name '(' xs{1} ') != 0)'];
     case 'double'
@@ -3985,6 +4217,7 @@ end
 S0 = G.S;
 G.nlab = G.nlab + 1;
 lab = G.nlab;
+G.forstk(end + 1, :) = [stmt_sid(s), k];
 % head state: S0 joined with the states that reach the next iteration; the
 % loop variable's old value is dropped on entry (the first iteration
 % assigns it before anything can read it)
@@ -4008,6 +4241,7 @@ P = sjoin(sjoin(H, Se), rec.brk);
 G.S = H;
 G.S.(var) = vt;
 [Lb, G, rec] = loop_body(s.a{3}, G, H, P, lab);
+G.forstk(end, :) = [];
 L{end + 1} = sprintf('mrt_g_for_n(c, R%d, &N%d);', k, k);
 L{end + 1} = sprintf('if (N%d == 0) {', k);
 Lz = {sprintf('mrt_free(v_%s);', var), sprintf('if (mrt_g_for_empty(c, R%d, &v_%s)) {', k, var), ...
@@ -4232,6 +4466,231 @@ L{end + 1} = '}';
 G.S = J;
 end
 
+% ---- deoptimization: the typed version hands over to the generic one ------
+% A typed version may assume more than its inputs show: after x = <value of
+% unknown type> (a call of a converted function, feval, a field, ...) it
+% checks the value for the type x is used as (spec_types) and keeps x as a
+% C double ('d') or a real double array ('D'). When the check fails it boxes
+% its variables and calls the generic version (g_<name>), which continues
+% right after that statement (label DO_<sid>) with those variables and the
+% for loops around the statement (their range, index and count): the
+% statements run once, in MATLAB's order, whichever version runs them.
+
+function T = spec_types(body, vars)
+% per variable: 's' (compared in a condition or used in a range), 'd' (an
+% argument of scalar math), 'D' (indexed, measured, used element-wise or
+% in other arithmetic) or '' (no check: a cell, struct, logical or text
+% value, or not used in arithmetic). A wrong d / s costs the typed code
+% from there on (the check fails), a wrong D only the scalar fast path.
+n = numel(vars);
+z = false(1, n);
+F = struct('pos', z, 'neg', z, 'sc', z, 'arr', z, 'cls', z, 'idx', z, 'num', z, 'vec', z, 'scc', z, ...
+    'sub', z, 'nn', z);
+F = uses_walk(body, vars, vars, F, false);
+T = struct();
+for k = 1:n
+    t = '';
+    if F.neg(k) || F.nn(k)
+        t = '';
+    elseif F.idx(k) || F.vec(k)
+        t = 'D';
+    elseif F.scc(k)
+        t = 's';   % also used where MATLAB wants a scalar (a condition, a range)
+    elseif F.sub(k)
+        t = 'D';   % a subscript: index vectors too
+    elseif F.num(k) && ~F.arr(k)
+        t = 'd';   % an argument of scalar math (min, max, abs, ...)
+    elseif F.pos(k) || F.arr(k)
+        t = 'D';   % arithmetic: a scalar is a real double array too
+    end
+    T.(vars{k}) = t;
+end
+end
+
+function ok = spec_rhs(e, G)
+% an assignment of e is checked for the type of its variable: a call
+% (not of a function whose value is never a real double), indexing, a
+% field or an operator
+while strcmp(e.k, 'paren')
+    e = e.a{1};
+end
+ok = false;
+switch e.k
+    case {'binop', 'unop', 'postfix', 'field', 'dynfield'}
+        ok = true;
+    case 'index'
+        b = e.a{1};
+        if ~strcmp(b.k, 'id')
+            ok = true;
+            return;
+        end
+        if isvar(b.s, G) || any(strcmp({G.X.U.name}, b.s))
+            ok = true;
+            return;
+        end
+        ok = ~nonnum_fn(b.s) && ~any(strcmp(b.s, {'eig', 'roots', 'fft', 'ifft', 'sqrt', 'log', 'complex'}));
+end
+end
+
+function t = nonnum_fn(nm)
+% builtins whose value is not (or often not) a real double
+t = (strncmp(nm, 'is', 2) || any(strcmp(nm, {'any', 'all', 'xor', 'not', 'and', 'or', 'eq', ...
+        'ne', 'lt', 'le', 'gt', 'ge', 'strcmp', 'strcmpi', 'strncmp', 'strncmpi', 'contains', ...
+        'startsWith', 'endsWith', 'logical', 'true', 'false', 'str2func', 'func2str', 'struct', 'cell', ...
+        'num2cell', 'cell2struct', 'struct2cell', 'fieldnames', 'sprintf', 'num2str', 'int2str', ...
+        'mat2str', 'class', 'char', 'string', 'strcat', 'strsplit', 'strjoin', 'regexp', 'regexpi', ...
+        'regexprep', 'strrep', 'upper', 'lower', 'strtrim', 'deblank', 'setfield', 'rmfield', ...
+        'orderfields', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', ...
+        'single', 'cast', 'typecast', 'blanks', 'newline', 'datestr', 'validatestring', 'inputname', ...
+        'mfilename', 'lasterr', 'warning', 'error', 'odeset', 'optimset', 'rng', 'tic', 'deal', ...
+        'cellstr'})));
+end
+
+function t = nonnum_rhs(e, vars)
+% an assigned value that is not a real double: text, cells, functions,
+% logical results, builtins of other classes
+while strcmp(e.k, 'paren')
+    e = e.a{1};
+end
+switch e.k
+    case {'str', 'cell', 'anon', 'fhandle'}
+        t = true;
+    case 'binop'
+        t = any(strcmp(e.s, {'==', '~=', '<', '<=', '>', '>=', '&', '|', '&&', '||'}));
+    case 'unop'
+        t = strcmp(e.s, '~');
+    case 'index'
+        b = e.a{1};
+        t = strcmp(b.k, 'id') && ~any(strcmp(vars, b.s)) && nonnum_fn(b.s);
+    case 'matrix'
+        t = false;
+        for i = 1:numel(e.a)
+            for j = 1:numel(e.a{i}.a)
+                t = t || any(strcmp(e.a{i}.a{j}.k, {'str', 'cell'}));
+            end
+        end
+    otherwise
+        t = false;
+end
+end
+
+function [L, G] = spec_guard(nm, rhs, s, G)
+% after nm = rhs (nm boxed, state A): the check for nm's type (spec_types);
+% rhs [] after nm(...) = value: nm checked as a real double array
+L = {};
+if ~G.ty || G.noubox || G.anon || ~isfield(s, 'sid') || ~isfield(G.spec, nm) || isempty(G.spec.(nm)) || ...
+        ~isstruct(G.S)
+    return;
+end
+t = G.spec.(nm);
+if G.S.(nm) == 'D'
+    % a real double array where a scalar is wanted: checked for a scalar
+    % only when the variable is compared in a condition or used in a range
+    if t ~= 's' || isempty(rhs)
+        return;
+    end
+elseif G.S.(nm) ~= 'A' || (~isempty(rhs) && ~spec_rhs(rhs, G))
+    return;
+end
+if t == 's'
+    t = 'd';
+end
+if isempty(rhs)
+    t = 'D';
+end
+[Ld, G] = deopt_point(s.sid, 'A', G, s.ln);
+if t == 'd'
+    L = [{sprintf('if (!mrt_g_isrds(v_%s)) {', nm)}, indent(Ld), {'}', ...
+        sprintf('d_%s = ((const double *)v_%s->data)[0];', nm, nm), sprintf('mrt_free(v_%s);', nm), ...
+        sprintf('v_%s = NULL;', nm)}];
+    G.S.(nm) = 'd';
+else
+    L = [{sprintf('if (!mrt_g_isrd(v_%s)) {', nm)}, indent(Ld), {'}'}];
+    G.S.(nm) = 'D';
+end
+end
+
+function [L, G] = deopt_point(sid, kind, G, ln)
+% the hand-over at statement sid (kind A: after it, B: before it) of line ln
+nf = size(G.forstk, 1);
+G.dop(end + 1) = struct('sid', sid, 'kind', kind, 'nf', nf, 'ln', ln);
+S = G.S;
+f = fieldnames(S);
+for i = 1:numel(f)
+    S.(f{i}) = boxedof(S.(f{i}));
+end
+L = sconv(G.S, S, G);
+for j = 1:nf
+    k = G.forstk(j, 2);
+    L{end + 1} = sprintf('dR_[%d] = R%d;', j - 1, k); %#ok<AGROW>
+    L{end + 1} = sprintf('R%d = NULL;', k); %#ok<AGROW>
+    L{end + 1} = sprintf('dJ_[%d] = J%d;', 2 * j - 2, k); %#ok<AGROW>
+    L{end + 1} = sprintf('dJ_[%d] = N%d;', 2 * j - 1, k); %#ok<AGROW>
+end
+L{end + 1} = sprintf('dp_ = %d;', numel(G.dop));
+L{end + 1} = 'goto L_deopt;';
+end
+
+function L = deopt_exit(G, cname)
+% the typed version's hand-over: its variables (all boxed) and loops go to
+% the generic version, which also gives the outputs
+nv = numel(G.vars);
+nf = max([G.dop.nf, 0]);
+L = {'L_deopt:', '    {', sprintf('        mrt_val *dv_[%d];', nv + nf + 1)};
+for k = 1:nv
+    L{end + 1} = sprintf('        dv_[%d] = v_%s;', k - 1, G.vars{k}); %#ok<AGROW>
+    L{end + 1} = sprintf('        v_%s = NULL;', G.vars{k}); %#ok<AGROW>
+end
+for j = 1:nf
+    L{end + 1} = sprintf('        dv_[%d] = dR_[%d];', nv + j - 1, j - 1); %#ok<AGROW>
+end
+L{end + 1} = sprintf('        dv_[%d] = NULL;', nv + nf);
+lns = sprintf('%d,', [G.dop.ln]);
+L{end + 1} = sprintf('        MRT_G_DEOPT_NOTE("%s", dp_, "%s");', cname, lns(1:end - 1));
+L{end + 1} = sprintf('        rc = g_%s(c, nout, out, nin, in, dp_, dv_, dJ_);', cname);
+L{end + 1} = '        goto L_fail;';
+L{end + 1} = '    }';
+end
+
+function L = resume_entry(G, dop)
+% the generic version entered where the typed one handed over
+L = {};
+if isempty(dop)
+    return;
+end
+nv = numel(G.vars);
+L = {'    if (rs_) {'};
+for k = 1:nv
+    L{end + 1} = sprintf('        v_%s = rv_[%d];', G.vars{k}, k - 1); %#ok<AGROW>
+end
+L{end + 1} = '        switch (rs_) {';
+for p = 1:numel(dop)
+    q = 0;
+    for i = 1:numel(G.dres)
+        if G.dres{i}{1} == dop(p).sid && G.dres{i}{2} == dop(p).kind
+            q = i;
+            break;
+        end
+    end
+    if q == 0 || numel(G.dres{q}{3}) ~= dop(p).nf
+        error('ipc:c:tip', 'deopt noktasi %d bulunamadi', dop(p).sid);
+    end
+    R = G.dres{q}{3};
+    L{end + 1} = sprintf('        case %d:', p); %#ok<AGROW>
+    for j = 1:numel(R)
+        L{end + 1} = sprintf('            R%d = rv_[%d];', R(j), nv + j - 1); %#ok<AGROW>
+        L{end + 1} = sprintf('            J%d = rj_[%d];', R(j), 2 * j - 2); %#ok<AGROW>
+        L{end + 1} = sprintf('            N%d = rj_[%d];', R(j), 2 * j - 1); %#ok<AGROW>
+    end
+    if dop(p).kind == 'A'
+        L{end + 1} = sprintf('            goto DO_%d;', dop(p).sid); %#ok<AGROW>
+    else
+        L{end + 1} = sprintf('            goto DB_%d;', dop(p).sid); %#ok<AGROW>
+    end
+end
+L = [L, {'        default:', '            break;', '        }', '    }'}];
+end
+
 % ---- typed and generic versions of a function --------------------------------
 function [inD, inS] = assumed_inputs(body, ins, vars)
 % inputs the typed version assumes to be real double arrays (inD: used in
@@ -4245,9 +4704,11 @@ inS = {};
 if isempty(names)
     return;
 end
-F = struct('pos', false(1, numel(names)), 'neg', false(1, numel(names)), ...
-    'sc', false(1, numel(names)), 'arr', false(1, numel(names)));
+z = false(1, numel(names));
+F = struct('pos', z, 'neg', z, 'sc', z, 'arr', z, 'cls', z, 'idx', z, 'num', z, 'vec', z, 'scc', z, ...
+    'sub', z, 'nn', z);
 F = uses_walk(body, names, vars, F, false);
+F.neg = F.neg | F.cls;
 isd = F.pos & ~F.neg;
 iss = isd & F.sc & ~F.arr;
 inS = names(iss);
@@ -4267,9 +4728,15 @@ switch n.k
         else
             F.pos = mark_use(n.a{1}, names, F.pos);
             F.pos = mark_use(n.a{2}, names, F.pos);
+            if any(strcmp(n.s, {'.*', './', '.\', '.^'}))
+                F.vec = mark_use(n.a{1}, names, F.vec);
+                F.vec = mark_use(n.a{2}, names, F.vec);
+            end
             if iscond && any(strcmp(n.s, {'==', '~=', '<', '<=', '>', '>='}))
                 F.sc = mark_id(n.a{1}, names, F.sc);
                 F.sc = mark_id(n.a{2}, names, F.sc);
+                F.scc = mark_id(n.a{1}, names, F.scc);
+                F.scc = mark_id(n.a{2}, names, F.scc);
             end
         end
     case 'unop'
@@ -4280,6 +4747,7 @@ switch n.k
         for i = 1:numel(n.a)
             F.pos = mark_use(n.a{i}, names, F.pos);
             F.sc = mark_id(n.a{i}, names, F.sc);
+            F.scc = mark_id(n.a{i}, names, F.scc);
         end
     case {'field', 'dynfield'}
         F.neg = mark_id(n.a{1}, names, F.neg);
@@ -4291,13 +4759,15 @@ switch n.k
                 'isfield', 'iscellstr', 'isstring', 'isobject', 'func2str', 'feval', 'class', 'isinteger', ...
                 'islogical'}))
             for i = 2:numel(n.a)
-                F.neg = mark_id(n.a{i}, names, F.neg);
+                F.cls = mark_id(n.a{i}, names, F.cls);
             end
         elseif strcmp(b.k, 'id') && any(strcmp(vars, b.s))
             % x(...): x is an array; a variable's subscripts are scalars
             F.arr = mark_id(b, names, F.arr);
+            F.idx = mark_id(b, names, F.idx);
             for i = 2:numel(n.a)
                 F.sc = mark_id(n.a{i}, names, F.sc);
+                F.sub = mark_id(n.a{i}, names, F.sub);
             end
         elseif strcmp(b.k, 'id') && numel(n.a) >= 2 && (any(strcmp(b.s, {'numel', 'length', 'size', ...
                 'isempty', 'isscalar', 'isvector', 'isrow', 'iscolumn', 'sum', 'prod', 'any', 'all', 'sort', ...
@@ -4307,21 +4777,52 @@ switch n.k
                 (any(strcmp(b.s, {'max', 'min'})) && numel(n.a) == 2))
             % measured or reduced as an array (its first argument)
             F.arr = mark_id(n.a{2}, names, F.arr);
+            F.idx = mark_id(n.a{2}, names, F.idx);
+        end
+        if strcmp(b.k, 'id') && ~any(strcmp(vars, b.s))
+            if (any(strcmp(b.s, {'min', 'max'})) && numel(n.a) == 3) || any(strcmp(b.s, {'eps', 'zeros', ...
+                    'ones', 'eye', 'rand', 'randn', 'linspace', 'colon', 'realmax', 'realmin'}))
+                % min(a, b) / max(a, b) (clamping), sizes: scalars
+                for i = 2:numel(n.a)
+                    F.num = mark_use(n.a{i}, names, F.num);
+                end
+            elseif any(strcmp(b.s, {'abs', 'sqrt', 'exp', 'log', 'log10', 'log2', 'sin', 'cos', 'tan', ...
+                    'atan', 'floor', 'ceil', 'round', 'fix', 'sign', 'mod', 'rem', 'atan2', 'hypot', 'power', ...
+                    'norm', 'sum', 'prod', 'mean'}))
+                for i = 2:numel(n.a)
+                    F.vec = mark_use(n.a{i}, names, F.vec);
+                end
+            end
         end
     case 'assign'
         lhs = n.a{1};
         if strcmp(lhs.k, 'index') && strcmp(lhs.s, '()')
             F.pos = mark_id(lhs.a{1}, names, F.pos);
             F.arr = mark_id(lhs.a{1}, names, F.arr);
+            F.idx = mark_id(lhs.a{1}, names, F.idx);
+            if any(cellfun(@(x) any(strcmp(x.k, {'colon', 'range'})), lhs.a(2:end)))
+                % x(:, k) = v: v is an array
+                F.vec = mark_use(n.a{2}, names, F.vec);
+            end
+        elseif any(strcmp(lhs.k, {'field', 'dynfield'})) || (strcmp(lhs.k, 'index') && strcmp(lhs.s, '{}'))
+            [r, ~] = flatten(lhs);
+            F.neg = mark_id(r, names, F.neg);
+        end
+        if nonnum_rhs(n.a{2}, vars)
+            % a logical, text, cell, ... value: no real double check
+            [r, ~] = flatten(lhs);
+            F.nn = mark_id(r, names, F.nn);
         end
     case {'for', 'parfor'}
         F.arr = mark_id(n.a{2}, names, F.arr);
+        F.idx = mark_id(n.a{2}, names, F.idx);
     case {'if', 'while'}
         for i = 1:numel(n.a)
             cond(i) = ~strcmp(n.a{i}.k, 'block');
         end
     case 'postfix'
         F.arr = mark_id(n.a{1}, names, F.arr);
+        F.idx = mark_id(n.a{1}, names, F.idx);
     case 'matrix'
         for i = 1:numel(n.a)
             for j = 1:numel(n.a{i}.a)
@@ -4366,5 +4867,5 @@ end
 L = {sprintf('static int %s(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)', cname), '{', ...
     sprintf('    if (%s) {', strjoin(conds, ' && ')), ...
     sprintf('        return t_%s(c, nout, out, nin, in);', cname), '    }', ...
-    sprintf('    return g_%s(c, nout, out, nin, in);', cname), '}'};
+    sprintf('    return g_%s(c, nout, out, nin, in, 0, NULL, NULL);', cname), '}'};
 end

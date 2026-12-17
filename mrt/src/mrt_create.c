@@ -288,6 +288,12 @@ static double eps_of(double x)
     return ldexp(1.0, e - 53);
 }
 
+/* eps(x) of a double scalar (typed generated code) */
+double mrt_k_eps(double x)
+{
+    return eps_of(x);
+}
+
 int mrt_bi_eps(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     if (nin == 1 && in[0]->cls == MRT_DOUBLE) {

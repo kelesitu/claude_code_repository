@@ -107,5 +107,7 @@ C = {
     'yokla/63', 'cv_yokla', {63}, 1
     'yokla/fazla_girdi', 'cv_yokla', {1, 2}, 1
     'yokla/fazla_cikti', 'cv_yokla', {1}, 3
+    'deopt/5', 'cv_deopt', {5}, 1
+    'deopt/2', 'cv_deopt', {2}, 1
     };
 end
