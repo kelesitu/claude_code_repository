@@ -241,6 +241,7 @@ int ctrl_ss_sigma(double *sv, const ctrl_ss *s, ctrl_int nw, const double *w, in
     ctrl_lint lm = ny, ln = nu, lwork, info = 0, one = 1;
     ctrl_cplx *H, *W, *I, *work, dummy;
     double *rwork;
+    ctrl__frk fk;
     size_t mark = ctrl_arena_mark(ar);
     int st;
     if (type < 0 || type > 3) return CTRL_E_ARG;
@@ -253,6 +254,8 @@ int ctrl_ss_sigma(double *sv, const ctrl_ss *s, ctrl_int nw, const double *w, in
     work = ctrl_arena_cplx(ar, lwork);
     rwork = ctrl_arena_doubles(ar, 5 * ns + 8);
     if (!H || !W || !I || !work || !rwork) FAIL(CTRL_E_NOMEM);
+    st = ctrl__frk_init(&fk, s, ar);
+    if (st) FAIL(st);
     dummy.re = dummy.im = 0.0;
     for (k = 0; k < nw; ++k) {
         ctrl_cplx z;
@@ -263,7 +266,7 @@ int ctrl_ss_sigma(double *sv, const ctrl_ss *s, ctrl_int nw, const double *w, in
             double ts = s->Ts > 0.0 ? s->Ts : 1.0;
             z.re = cos(w[k] * ts); z.im = sin(w[k] * ts);
         }
-        st = ctrl_ss_evalfr(H, s, z, ar);
+        st = ctrl__frk_eval(H, &fk, z);
         if (st == CTRL_E_SINGULAR) bad = 1;
         else if (st) FAIL(st);
         if (!bad && (type == 1 || type == 3)) {

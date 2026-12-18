@@ -62,7 +62,8 @@
  *           nominally stable} (uss/genss/plain; ultidyn uncertainty)
  *   Delays (models with the field delay, ctrl_pack(x, reg, true)):
  *           dfreqresp(w) | devalfr(re, im) | dpade(Ni, No, Nx) (negative:
- *           kept) | totaldelay | hasdelay | nodelay (delays set to 0)
+ *           kept) | totaldelay | hasdelay | nodelay (delays set to 0) |
+ *           dcross(k, kind, lo, hi) | dwind(w) (margin helpers)
  *   connect(blocks_cell, nv, in_src, out_src, simplify)   (0-based plan,
  *           CTRL_SRC_EXT(k) = -2-k, unconnected = -1)
  *
@@ -1722,6 +1723,7 @@ static int run_robust(const char *op, int nargs, const mxArray **args, mxArray *
 
 /* operations on models with time delays (ctrl_delay.c):
  *   dfreqresp(sys, w) -> ny-by-nu-by-nw | devalfr(sys, re, im) |
+ *   dcross(sys, k, kind, lo, hi) | dwind(sys, w) (margins, see ctrl_delay.h) |
  *   dpade(sys, Ni, No, Nx) (negative order: delay kept) |
  *   totaldelay(sys) -> ny-by-nu | hasdelay(sys) | nodelay(sys) */
 static int run_delay(const char *op, int nargs, const mxArray **args, mxArray **res,
@@ -1731,9 +1733,38 @@ static int run_delay(const char *op, int nargs, const mxArray **args, mxArray **
     ctrl_int i;
     if (strcmp(op, "dfreqresp") && strcmp(op, "devalfr") && strcmp(op, "dpade") &&
         strcmp(op, "totaldelay") && strcmp(op, "hasdelay") && strcmp(op, "nodelay") &&
-        strcmp(op, "dstep") && strcmp(op, "dc2dfrac"))
+        strcmp(op, "dstep") && strcmp(op, "dc2dfrac") && strcmp(op, "dcross") &&
+        strcmp(op, "dwind"))
         return -1000;
     TRY(read_dsys(args[0], &d, ar));
+    if (!strcmp(op, "dcross")) {
+        /* dcross(sys, k, kind, lo, hi) -> 1-by-nb roots of Im L (kind 1) or
+         * |L| - 1 (kind 2) in [lo(i), hi(i)], L the loop transfer of channel k */
+        ctrl_int nb;
+        mxArray *R;
+        if (nargs < 5) mexErrMsgIdAndTxt("ctrl:arg", "dcross: usage dcross(sys, k, kind, lo, hi)");
+        nb = (ctrl_int)mxGetNumberOfElements(args[3]);
+        if ((ctrl_int)mxGetNumberOfElements(args[4]) != nb)
+            mexErrMsgIdAndTxt("ctrl:arg", "dcross: lo and hi must have the same length");
+        R = mxCreateDoubleMatrix(1, (mwSize)nb, mxREAL);
+        if (nb > 0) {
+            int st = ctrl_dsys_loopcross(mxGetDoubles(R), &d, (ctrl_int)scalar(args[1]) - 1,
+                                         (int)scalar(args[2]), nb, dvals(args[3], "lo"),
+                                         dvals(args[4], "hi"), ar);
+            if (st) { mxDestroyArray(R); return st; }
+        }
+        *res = R;
+        return CTRL_OK;
+    }
+    if (!strcmp(op, "dwind")) {
+        /* dwind(sys, w) -> sum of angle(g(i+1)/g(i)), g = 1 + L(jw), SISO */
+        double D1 = 0.0;
+        if (nargs < 2) mexErrMsgIdAndTxt("ctrl:arg", "dwind: usage dwind(sys, w)");
+        TRY(ctrl_dsys_winding(&D1, &d, (ctrl_int)mxGetNumberOfElements(args[1]),
+                              dvals(args[1], "frequency vector"), ar));
+        *res = mxCreateDoubleScalar(D1);
+        return CTRL_OK;
+    }
     if (!strcmp(op, "dc2dfrac")) {
         /* dc2dfrac(ss, Ts, foh): c2d zoh / foh with fractional delays */
         ctrl_dsys r;

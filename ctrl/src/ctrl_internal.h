@@ -32,6 +32,25 @@ int ctrl__solve(ctrl_int n, ctrl_int nrhs, double *A, ctrl_int lda, double *B,
 int ctrl__zsolve(ctrl_int n, ctrl_int nrhs, ctrl_cplx *A, ctrl_int lda,
                  ctrl_cplx *B, ctrl_int ldb, ctrl_arena *ar);
 
+/* frequency response kernel (ctrl_fresp.c): the model reduced once to
+ * Hessenberg (descriptor: Hessenberg-triangular) form, then
+ * H = D + C (s E - A)^-1 B at any point s in O(n^2) (no BLAS/LAPACK).
+ * The kernel keeps a pointer to a->D; its work arrays come from ar.
+ * ctrl__frk_eval: CTRL_E_SINGULAR (H = Inf) when s E - A is singular. */
+typedef struct {
+    ctrl_int n, ny, nu;
+    double *A, *E, *B, *C;  /* transformed model (E NULL: identity) */
+    const double *D;
+    ctrl_cplx *M, *X, *R;   /* per-point work */
+    double *wk;
+} ctrl__frk;
+int ctrl__frk_init(ctrl__frk *f, const ctrl_ss *a, ctrl_arena *ar);
+int ctrl__frk_eval(ctrl_cplx *H, ctrl__frk *f, ctrl_cplx s);
+/* A X = B for a small dense complex A (n-by-n, overwritten), B overwritten
+ * by X; no BLAS/LAPACK (ctrl_fresp.c). CTRL_E_SINGULAR: exactly singular */
+int ctrl__zsolve_small(ctrl_int n, ctrl_int nrhs, ctrl_cplx *A, ctrl_int lda,
+                       ctrl_cplx *B, ctrl_int ldb);
+
 /* eigenvalues of A (dgeev, LAPACK order) / finite eigenvalues of (A, E)
  * (dggev; *nf = count). Inputs are copied. (ctrl_conv.c) */
 int ctrl__eig(const double *A, ctrl_int n, ctrl_cplx *ev, ctrl_arena *ar);

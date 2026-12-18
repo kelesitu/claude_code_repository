@@ -969,55 +969,24 @@ int ctrl_ss_sminreal(ctrl_ss *out, const ctrl_ss *a, ctrl_arena *ar)
 
 int ctrl_ss_evalfr(ctrl_cplx *H, const ctrl_ss *a, ctrl_cplx s, ctrl_arena *ar)
 {
-    /* H = D + C (s E - A)^-1 B */
-    ctrl_int n = a->nx, ny = a->ny, nu = a->nu, i, j, k;
-    ctrl_cplx *M, *X;
-    size_t mark;
-    int st;
-    for (j = 0; j < nu; ++j)
-        for (i = 0; i < ny; ++i) {
-            H[i + j * ny].re = a->D[i + j * ny];
-            H[i + j * ny].im = 0.0;
-        }
-    if (n == 0 || nu == 0 || ny == 0) return CTRL_OK;
-    mark = ctrl_arena_mark(ar);
-    M = ctrl_arena_cplx(ar, n * n);
-    X = ctrl_arena_cplx(ar, n * nu);
-    if (!M || !X) { ctrl_arena_release(ar, mark); return CTRL_E_NOMEM; }
-    for (j = 0; j < n; ++j)
-        for (i = 0; i < n; ++i) {
-            double e = a->E ? a->E[i + j * n] : (i == j ? 1.0 : 0.0);
-            M[i + j * n].re = s.re * e - a->A[i + j * n];
-            M[i + j * n].im = s.im * e;
-        }
-    for (j = 0; j < nu; ++j)
-        for (i = 0; i < n; ++i) {
-            X[i + j * n].re = a->B[i + j * n];
-            X[i + j * n].im = 0.0;
-        }
-    st = ctrl__zsolve(n, nu, M, n, X, n, ar);
-    if (st == CTRL_E_SINGULAR) {
-        for (i = 0; i < ny * nu; ++i) { H[i].re = HUGE_VAL; H[i].im = 0.0; }
-        ctrl_arena_release(ar, mark);
-        return st;
-    }
-    if (st != CTRL_OK) { ctrl_arena_release(ar, mark); return st; }
-    for (j = 0; j < nu; ++j)
-        for (i = 0; i < ny; ++i)
-            for (k = 0; k < n; ++k) {
-                double c = a->C[i + k * ny];
-                H[i + j * ny].re += c * X[k + j * n].re;
-                H[i + j * ny].im += c * X[k + j * n].im;
-            }
+    /* H = D + C (s E - A)^-1 B (ctrl_fresp.c) */
+    ctrl__frk f;
+    size_t mark = ctrl_arena_mark(ar);
+    int st = ctrl__frk_init(&f, a, ar);
+    if (st == CTRL_OK) st = ctrl__frk_eval(H, &f, s);
     ctrl_arena_release(ar, mark);
-    return CTRL_OK;
+    return st;
 }
 
 int ctrl_ss_freqresp(ctrl_cplx *H, const ctrl_ss *a, ctrl_int nw, const double *w,
                      ctrl_arena *ar)
 {
     ctrl_int k, blk = a->ny * a->nu;
+    ctrl__frk f;
+    size_t mark = ctrl_arena_mark(ar);
     int st, ret = CTRL_OK;
+    st = ctrl__frk_init(&f, a, ar);
+    if (st != CTRL_OK) { ctrl_arena_release(ar, mark); return st; }
     for (k = 0; k < nw; ++k) {
         ctrl_cplx s;
         if (a->Ts == 0.0) {
@@ -1026,9 +995,10 @@ int ctrl_ss_freqresp(ctrl_cplx *H, const ctrl_ss *a, ctrl_int nw, const double *
             double ts = a->Ts > 0.0 ? a->Ts : 1.0;
             s.re = cos(w[k] * ts); s.im = sin(w[k] * ts);
         }
-        st = ctrl_ss_evalfr(H + k * blk, a, s, ar);
+        st = ctrl__frk_eval(H + k * blk, &f, s);
         if (st == CTRL_E_SINGULAR) ret = st;
-        else if (st != CTRL_OK) return st;
+        else if (st != CTRL_OK) { ctrl_arena_release(ar, mark); return st; }
     }
+    ctrl_arena_release(ar, mark);
     return ret;
 }

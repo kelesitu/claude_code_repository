@@ -4265,13 +4265,13 @@ for k = 1:ny
     f = imag(Lw);
     i = find((sign(f(1:end-1)) .* sign(f(2:end)) < 0 | f(1:end-1) == 0) & ...
         (real(Lw(1:end-1)) < 0 | real(Lw(2:end)) < 0));
-    for j = i(:)'
-        wc = dbisect(@(x) imag(dloop(q, x, k)), w(j), w(j + 1));
+    if ~isempty(i)
+        % bisection on each bracket (ctrl_dsys_loopcross: to rounding)
+        wc = ctrl_mex('dcross', q, k, 1, w(i), w(i + 1));
         Lc = dloop(q, wc, k);
-        if real(Lc) < 0
-            gw(end + 1) = wc; %#ok<AGROW>
-            gm(end + 1) = 1 / abs(Lc); %#ok<AGROW>
-        end
+        sel = real(Lc) < 0;
+        gw = [gw, wc(sel)];
+        gm = [gm, 1 ./ abs(Lc(sel))];
     end
     [gw, o] = sort(gw);
     gm = gm(o);
@@ -4296,8 +4296,8 @@ for k = 1:ny
         pw = [pw, reshape(wc(wc >= 1e-6 | wc == 0 & ~any(z0)), 1, [])];
     else
         i = find(sign(m(1:end-1)) .* sign(m(2:end)) < 0 | m(1:end-1) == 0);
-        for j = i(:)'
-            pw(end + 1) = dbisect(@(x) abs(dloop(q, x, k)) - 1, w(j), w(j + 1)); %#ok<AGROW>
+        if ~isempty(i)
+            pw = [pw, ctrl_mex('dcross', q, k, 2, w(i), w(i + 1))];
         end
     end
     pw = sort(pw);
@@ -4355,32 +4355,6 @@ for i = 1:numel(w)
 end
 end
 
-function x = dbisect(f, lo, hi)
-% root of the real function f in [lo, hi] (sign change), to rounding
-flo = f(lo);
-if flo == 0
-    x = lo;
-    return;
-end
-for it = 1:200
-    x = (lo + hi) / 2;
-    fx = f(x);
-    if fx == 0
-        return;
-    end
-    if sign(fx) == sign(flo)
-        lo = x;
-        flo = fx;
-    else
-        hi = x;
-    end
-    if hi - lo <= 4 * eps(hi)
-        break;
-    end
-end
-x = (lo + hi) / 2;
-end
-
 function st = dstable(q, p0, T, gm)
 % closed-loop stability of feedback(L, 1), L = L0 exp(-T s) SISO:
 % Z = P - (2 D1 - m pi) / (2 pi), D1 the phase change of 1 + L(jw) for
@@ -4416,8 +4390,7 @@ if ~isempty(r)
     lo = min(r) * 1e-6;
 end
 w = unique([logspace(log10(lo), log10(W), 20000), lo:pi / (32 * T):W]);
-g = 1 + reshape(ctrl_mex('dfreqresp', q, w), 1, []);
-D1 = sum(angle(g(2:end) ./ g(1:end-1)));
+D1 = ctrl_mex('dwind', q, w);           % sum(angle(g(2:end) ./ g(1:end-1))), g = 1 + L
 Z = P - (2 * D1 - m * pi) / (2 * pi);
 st = double(abs(Z) < 0.25);
 end

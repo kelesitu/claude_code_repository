@@ -233,6 +233,62 @@ static int key_less(const void *ctx, mrt_int a, mrt_int b)
     return key_cmp((const keys *)ctx, a, b) < 0;
 }
 
+/* msort with key_less, the comparison inlined for real numeric keys (the
+ * same merge sort, so the same order) */
+#define RL_ASC(a, b) (isnan(v[a].re) ? 0 : (isnan(v[b].re) ? 1 : v[a].re < v[b].re))
+#define RL_DESC(a, b) (isnan(v[a].re) ? !isnan(v[b].re) : (isnan(v[b].re) ? 0 : v[a].re > v[b].re))
+#define MSORT_BODY(LESS)                                                                     \
+    for (lo = 0; lo < n; lo += 8) {                                                          \
+        mrt_int hi = lo + 8 < n ? lo + 8 : n, k, j;                                          \
+        for (k = lo + 1; k < hi; k++) {                                                      \
+            mrt_int u = idx[k];                                                              \
+            for (j = k; j > lo && LESS(u, idx[j - 1]); j--) {                                \
+                idx[j] = idx[j - 1];                                                         \
+            }                                                                                \
+            idx[j] = u;                                                                      \
+        }                                                                                    \
+    }                                                                                        \
+    for (w = 8; w < n; w *= 2) {                                                             \
+        for (lo = 0; lo < n; lo += 2 * w) {                                                  \
+            mrt_int mid = lo + w < n ? lo + w : n, hi = lo + 2 * w < n ? lo + 2 * w : n;     \
+            mrt_int p = lo, r = mid, t = lo;                                                 \
+            while (p < mid && r < hi) {                                                      \
+                tmp[t++] = LESS(idx[r], idx[p]) ? idx[r++] : idx[p++];                       \
+            }                                                                                \
+            while (p < mid) {                                                                \
+                tmp[t++] = idx[p++];                                                         \
+            }                                                                                \
+            while (r < hi) {                                                                 \
+                tmp[t++] = idx[r++];                                                         \
+            }                                                                                \
+        }                                                                                    \
+        memcpy(idx, tmp, (size_t)n * sizeof(mrt_int));                                      \
+    }
+
+static int ksort(mrt_ctx *c, mrt_int *idx, mrt_int n, const keys *k)
+{
+    const mrt_z *v = k->v;
+    mrt_int *tmp, w, lo;
+    if (k->kind != K_NUM || k->method != M_REAL || k->cplx) {
+        return msort(c, idx, n, key_less, k);
+    }
+    if (n < 2) {
+        return 0;
+    }
+    tmp = (mrt_int *)malloc((size_t)n * sizeof(mrt_int));
+    if (!tmp) {
+        return nomem(c);
+    }
+    if (k->desc) {
+        MSORT_BODY(RL_DESC)
+    } else {
+        MSORT_BODY(RL_ASC)
+    }
+    free(tmp);
+    return 0;
+}
+#undef MSORT_BODY
+
 /* equal values (NaN never equals anything) */
 static int key_equal(const keys *k, mrt_int a, mrt_int b)
 {
@@ -465,7 +521,7 @@ int mrt_bi_sort(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
                     kk.s[j] = mrt_cells(x)[base + j * inner];
                 }
             }
-            if (msort(c, idx, len, key_less, &kk)) {
+            if (ksort(c, idx, len, &kk)) {
                 mrt_free(y);
                 mrt_free(ix);
                 free(idx);
@@ -616,7 +672,7 @@ int mrt_bi_sortrows(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
             kk.split = m;
             kk.ncol = nc;
             kk.cols = cols;
-            rc = msort(c, idx, m, key_less, &kk);
+            rc = ksort(c, idx, m, &kk);
         }
         if (rc) {
             free(cols);
@@ -931,7 +987,7 @@ static int set_groups(mrt_ctx *c, setin *t, mrt_int n, mrt_int **sorted, sgroup 
     for (k = 0; k < n; k++) {
         idx[k] = k;
     }
-    if (msort(c, idx, n, key_less, &t->k)) {
+    if (ksort(c, idx, n, &t->k)) {
         free(idx);
         free(gr);
         free(of);
@@ -1215,7 +1271,7 @@ int mrt_bi_ismember(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
     for (k = 0; k < t.nb; k++) {
         idx[k] = t.na + k;
     }
-    if (msort(c, idx, t.nb, key_less, &t.k)) {
+    if (ksort(c, idx, t.nb, &t.k)) {
         free(idx);
         setin_free(&t);
         return MRT_ERR;

@@ -51,6 +51,19 @@ int ctrl_dsys_evalfr(ctrl_cplx *H, const ctrl_dsys *d, ctrl_cplx s, ctrl_arena *
 int ctrl_dsys_freqresp(ctrl_cplx *H, const ctrl_dsys *d, ctrl_int nw, const double *w,
                        ctrl_arena *ar);
 
+/* margins of square models with delays (ctrl_eval.m dmargins/dstable):
+ * the loop transfer of channel k (0-based) with the other loops closed by
+ * negative unity feedback, L = H(k,k) - H(k,o) (I + H(o,o))^-1 H(o,k), at
+ * the frequency w (as ctrl_dsys_freqresp).
+ * loopcross: for each bracket [lo[i], hi[i]] the root of f(w) = Im L
+ * (kind 1) or |L| - 1 (kind 2) by bisection to rounding (the steps of
+ * dbisect in ctrl_eval.m) into root[i].
+ * winding: SISO, D1 = sum over i of angle(g(i+1) / g(i)), g = 1 + L(jw). */
+int ctrl_dsys_loopcross(double *root, const ctrl_dsys *d, ctrl_int k, int kind,
+                        ctrl_int nb, const double *lo, const double *hi, ctrl_arena *ar);
+int ctrl_dsys_winding(double *D1, const ctrl_dsys *d, ctrl_int nw, const double *w,
+                      ctrl_arena *ar);
+
 /* step response of a continuous ss model with delays (ctrl_dstep.c) at
  * the times t[0..nt-1] (any order, >= 0): unit step on each input at
  * t = 0, zero initial conditions; y[k + nt (i + ny j)], x (NULL: not
