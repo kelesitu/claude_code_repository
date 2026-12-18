@@ -1,0 +1,107 @@
+# Faz1 hız ve kapsam planı
+
+Durum: taslak, kullanıcı onayı bekliyor (19.12.2026).
+
+## Amaç ve kabul ölçütleri
+
+- **Doğruluk:** üretilen C, MATLAB ile bit bit aynı sonuç verir. Bugünkü bilinen istisnalar (belgelenmiş ULP farkları) dışında hiçbir takımda geriye gidiş olmaz. Tipli ve tipsiz kod aynı sonucu verir.
+- **Hız (hedef):** Coder'ın derleyebildiği fonksiyonlarda dönüştürülen kodun süresi ("code" sütunu) Coder'a eşit ya da altında. Control çağrılarında ara katmanın ek yükü, çekirdek süresinin küçük bir kesri.
+- **Davranış:** MATLAB'da çalışan her girdi C'de de çalışır. Coder'ın reddettiği biçimler (sınıfı çalışma anında değişen değişkenler, hücre/metin ağırlıklı kod, model nesneleri) genel gövdede MATLAB gibi çalışmaya devam eder.
+
+Başlangıç noktası (19.12.2026 Windows raporu, Coder'ın derlediği 19 fonksiyon, çağrı başına toplam): MATLAB 39 266 µs, bizim C 4 446 µs, Coder 2 571 µs. Fark 17.12'deki 3,3 kattan 1,7 kata indi.
+
+## Çalışma düzeni
+
+- **A. Aşama başına tek onay.** Her aşama kabul ölçütleriyle başlar, sonunda commit ve kısa rapor verilir. Ara durumlarda yalnızca gerçek bir karar ya da engel için durulur.
+- **B. Windows'ta tek komut.** `ip_tum_testler` şu testleri sırayla çalıştırır ve raporları tek bir zip dosyasında toplar: `ipc_mex_test`, `ip_hiz_dogruluk`, `ipc_ctrl_test`, gerekli `ip_ref_run` probları. Yüklenecek tek dosya `matlab/faz1/out/tum_raporlar.zip`.
+- **C. Paralel Linux testleri.** 4 çekirdekte tam regresyon yaklaşık 9 dakikadan 4 dakikaya iner. Küçük değişikliklerden sonra 1 dakikalık hızlı alt küme, aşama sonunda tam takım çalışır. Testler kabuk süreçleri olduğu için token harcamaz; yalnızca özet satırlar okunur.
+- **D. Ölçüme göre sıralama.** `ip_karsilastir` çağrılan her MATLAB/Control fonksiyonu için toplam süreyi döker. Dökümde yalnızca fonksiyon adları ve süreler bulunur. Hız işinde önce amaç fonksiyonunda en çok süre alan fonksiyonlar ele alınır.
+
+## Aşama 0: altyapı ve açık farklar (küçük)
+
+1. B, C ve D araçları.
+2. 19.12 raporlarındaki 8 `ipc_mex` farkı. `ref_donustur.mat` ile çözülecekler:
+   - `dilim` {245}: int16 ile char karışımında sınıf kuralı;
+   - `ewfn`/5 ve `ewmat`/5: 1 ulp;
+   - `ewsum`: boyut;
+   - `optset`: Optimization Toolbox kurulu MATLAB'da `optimset` alan listesi.
+3. `ref_temel3.mat` analizi: derece fonksiyonları, `sinpi`/`cospi`, karmaşık `expm1`/üs, özel değerler. Bu analiz km_trig'deki 1–2 ulp farkları da kapsar.
+4. Ölçümde bulunan eksik: `a * b`'de hangi tarafın skaler olduğu bilinmeyince dönüştürücü sol tarafı skaler varsayıyor. Bu yüzden `x.^2 * w` tek döngüye alınamıyor.
+
+## Aşama 1: Control hızlı yolları (büyük)
+
+Ölçüm (4 durumlu model, `ss` + `freqresp` + `max(abs)`, 10 nokta): çağrı başına yaklaşık 44 µs. Bu sürenin %78'i ara katmanda (MATLAB dilinde yazılıp genel gövdeye çevrilen glue); `ss(A,B,C,D)` tek başına %57, frekans yanıtı çekirdeği %2,5.
+
+- **Kapsam:** üzerinde çalıştığımız Control/Robust fonksiyonlarının hepsi (72 fonksiyon) ve model işlemleri:
+  - oluşturma: `ss`, `tf`, `zpk`, `genss`, `uss`, gecikmeli modeller;
+  - işleçler ve bağlantılar: `+ - * \ /`, `feedback`, `series`, `parallel`, `connect`, `append`, `lft`;
+  - indeksleme: `sys(i,j)`, özellik okuma/yazma;
+  - frekans: `freqresp`, `evalfr`, `bode`, `sigma`;
+  - zaman: `step`, `impulse`, `lsim`, `initial`, `stepinfo`;
+  - kararlılık ve paylar: `margin`, `allmargin`, `getPeakGain`, `norm`, `pole`, `zero`, `dcgain`;
+  - dönüşümler: `c2d`, `d2c`, `minreal`, `pade`;
+  - robust: `mussv`, `robstab`, `diskmargin`, `loopsens`.
+- **Yöntem:** `mrt__ctrl_fn` içine elle yazılmış bir C dağıtıcı. Yaygın çağrı biçimleri ara katmanı atlayıp doğrudan Control C çekirdeğini çağırır ve model nesnesini doğrudan kurar. Ad gibi ek bilgiler gerektiğinde kurulur. Seçenekli ya da alışılmadık biçimler eskisi gibi ara katmandan geçer.
+- **Doğrulama:** N4/ref_obj (4247 alan) ve `ipc_ctrl_test` sonuçları aynı kalır. Yeni ölçüm: fonksiyon başına çağrı ek yükü, 10 ve 500 noktada.
+
+## Aşama 2: dizi tip çıkarımı, double (büyük)
+
+Tip modeli Coder'ınkiyle aynı: sınıf, gerçel/karmaşık ve boyut (skaler, sabit m×n ya da çalışma anında değişen). Tip her deyimde ayrı izlenir; kodda görünen tip değişimleri derlemede çözülür.
+
+- **2a. Gerçel double diziler.**
+  - Düz arabellek (Coder'ın emxArray'i gibi: veri, boyut, kapasite). Başvuru sayacı ve çalışma anında sınıf denetimi yok; döngüde yer yeniden kullanılır.
+  - Boyutu kanıtlanan küçük diziler yığıtta durur.
+  - Dağıtıcı girdinin sınıfına ve gerektiğinde boyutuna (1×1 gibi) göre sürüm seçer. Sürüm katmanları: boyuta özel → boyutu serbest tipli → genel gövde.
+- **2b. Karmaşık double diziler.**
+  - Gerçel ve sanal kısım yan yana (bugünkü düzen, Coder'ın `creal_T`'si ile aynı).
+  - Dizi başına "şu an karmaşık" bayrağı, MATLAB'ın sanal kısmı sıfır olan sonucu gerçele çevirme kuralını korur.
+  - Çarpma ve bölme mevcut MATLAB kurallı çekirdeklerden geçer.
+- **2c. Kapsamdaki fonksiyonların tipli sürümleri.** Language Fundamentals altında:
+  - Matrices and Arrays (47 Coder fonksiyonu);
+  - Operators and Elementary Operations: aritmetik, ilişkisel, mantıksal, bit işlemleri, küme işlemleri;
+  - Loops and Conditional Statements.
+
+  Tipli koddan çağrılınca kutulamadan düz arabellek üzerinde çalışırlar.
+
+## Aşama 3: diğer veri tipleri (büyük)
+
+Data Types başlığı; Dates and Time, Categorical Arrays ve Timetables hariç.
+
+- **3a. logical diziler:** maskeler, mantıksal indeksleme, `any`, `all`, `find`.
+- **3b. single ve tamsayılar** (int8…uint64): MATLAB'ın yuvarlama, doyma ve karışık sınıf kuralları, Coder gibi satır içi. Bit işlemleri de bu aşamada.
+- **3c. char ve string:**
+  - char dizileri tipli;
+  - string sınıfı yeni: çalışma kitaplığında yeni değer sınıfı, dönüştürücüde `"..."` değişmezi, string fonksiyonlarının string girdileri;
+  - eksik Coder fonksiyonları: `string`, `convertCharsToStrings`.
+- **3d. struct:** alan listesi derlemede bilinen yapılar sabit yerleşimle tutulur, alan erişimi sabit konumdan yapılır. Yapı dizileri de bu aşamada.
+- **3e. cell:**
+  - aynı tipte elemanlı hücre dizileri tipli;
+  - karışık elemanlı olanlar Coder'daki gibi alan benzeri;
+  - `varargin`/`varargout`.
+- **3f. fonksiyon tutamaçları:** hedefi derlemede bilinen tutamaç çağrısı doğrudan C çağrısı olur.
+- **3g. table** (R2019b listesinde 19 Coder fonksiyonu, 11'i eksik: `table`, `array2table`, `cell2table`, `struct2table`, `table2array`, `table2cell`, `table2struct`, `height`, `width`, ayrıca tablo yöntemleri olarak `sortrows`, `union`, `intersect`): kullanıcı kararına bağlı (aşağıya bakın).
+
+## Aşama 4: oluşturduğumuz diğer fonksiyonlar (orta)
+
+Mathematics başlığındaki fonksiyonlar ve kütüphane `.m` dosyaları aynı tipli düz arabellek arayüzüne alınır:
+- doğrusal cebir, ara değer bulma, Fourier, ODE, optimizasyon, integral, polinomlar, temel matematik, rastgele sayılar;
+- sık çağrılan kütüphane `.m` fonksiyonları, `.m` ile bit bit aynı olacak şekilde elle C'ye taşınır (ode45'te yapıldığı gibi).
+
+Bilinen sınır maliyeti: `km_rasgele`'de MATLAB'ın rastgele sayı durumunu MEX sınırında okumak çağrı başına yaklaşık 570 µs. Bu Faz2'de ortadan kalkar.
+
+## Her aşamada doğrulama
+
+- **Linux:** ref_temel, ref_obj, rasgele, temel2, temel3, dönüştürücü listesi, km ve kg takımları; tipli, tipsiz ve katı kiplerde; ASan; dönüştürücü değişiklikleri için eski/yeni dönüştürücüyü bit bit karşılaştıran `gt_` denemeleri.
+- **Yeni ölçüm vakaları:** uymayan boyut ve sınıf (dağıtıcı ve genel gövde yavaşlamamalı).
+- **Windows:** aşama sonunda `ip_tum_testler`.
+
+## Sıra
+
+0 → 1 → 2a → 2b → 2c → 3a → 3b → 3d → 3e → 3c → 3f → 4 → (3g, karara bağlı) → Faz2.
+
+Control hızlı yolları en büyük ölçülen kazanç olduğu için başta. 3c'deki string sınıfı yeni bir değer sınıfı gerektirdiği için yapı ve hücrelerden sonra.
+
+## Kullanıcı kararları
+
+1. **table:** kodunuz table kullanıyor mu? Kullanmıyorsa 3g sona kalır. Coder'ın R2019b'deki table desteğini (mathworks.com'a erişemediğim için) doğrulayamadım; listede işaretli olması sayfada "C/C++ Code Generation" bölümü olduğunu gösteriyor.
+2. **Hız hedefi:** "code" süresinde Coder'a eşitlik yeterli mi?
