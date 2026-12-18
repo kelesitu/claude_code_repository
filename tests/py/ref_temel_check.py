@@ -346,8 +346,11 @@ def norm_dims(d):
 
 
 # complex results of these functions are ill-conditioned (|w log z| of
-# a few units): allow this many times the normwise tolerance
-COND = {'power': 4}
+# a few units): allow this many times the normwise tolerance.
+# sinpi/cospi: mrt's are correctly rounded (pi r as a double-double);
+# MATLAB's are up to 4 ulp from the true value at doubles next to simple
+# fractions (sinpi(1.0833333333333333) is sin(pi/12), not of the double)
+COND = {'power': 4, 'sinpi': 2, 'cospi': 2}
 
 
 def compare(ref, got, maxulp, where='out'):

@@ -342,15 +342,17 @@ for k = 1:numel(inS)
     bind{end + 1} = sprintf('d_%s k_%s', inS{k}, inS{k}); %#ok<AGROW>
 end
 [Ld, useful] = decls(G, [body, bind]);
+if ~isempty(dop)
+    % the hand-over state, declared with the other locals (before the
+    % first statement of decls)
+    nf = max([dop.nf, 1]);
+    Lp = {'    int dp_ = 0;', sprintf('    mrt_val *dR_[%d] = {0};', nf), sprintf('    mrt_int dJ_[%d] = {0};', 2 * nf)};
+    i1 = find(~cellfun(@isempty, regexp(Ld, '^    (memset\(|mrt_g_list_init\(|\(void\)cv_;)', 'once')), 1);
+    Ld = [Ld(1:i1 - 1), Lp, Ld(i1:end)];
+end
 L = [L, Ld];
 if resume
     L = [L, resume_entry(G, dopin)];
-end
-if ~isempty(dop)
-    nf = max([dop.nf, 1]);
-    L{end + 1} = '    int dp_ = 0;';
-    L{end + 1} = sprintf('    mrt_val *dR_[%d] = {0};', nf);
-    L{end + 1} = sprintf('    mrt_int dJ_[%d] = {0};', 2 * nf);
 end
 nfix = numel(ins);
 maxin = nfix;

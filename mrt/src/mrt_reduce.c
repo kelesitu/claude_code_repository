@@ -1345,6 +1345,7 @@ static int trapz_core(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *con
             mrt_z s = mrt_z_make(0.0, 0.0);
             int first = 1;
             int unit = !x || x->n == 1;
+            int zg = Y->cplx && g.inner * g.outer > 1;
             double h1 = !x ? 1.0 : (x->n == 1 ? mrt__getd(x, 0) : 0.0);
             if (cum && g.len > 0) {
                 put(r, AT(&g, i, 0, q), mrt_z_make(0.0, 0.0));
@@ -1358,8 +1359,13 @@ static int trapz_core(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *con
                     double dt = (mrt__getd(x, k + 1) - mrt__getd(x, k)) / 2.0;
                     v = Y->cplx ? mrt__zmul(mrt_z_make(dt, 0.0), t) : mrt_z_make(dt * t.re, 0.0);
                 } else {
+                    /* diff(x).' * (...): a real row times a complex matrix.
+                       With one result MATLAB forms it part by part (temel2
+                       trapz_x: NaN + Inf i); with several results it is
+                       zgemm on (h + 0i), so an Inf or NaN in one part
+                       reaches both (temel3 trapz_x: NaN + NaN i) */
                     double h = mrt__getd(x, k + 1) - mrt__getd(x, k);
-                    v = mrt_z_make(h * t.re, h * t.im);
+                    v = zg ? mrt_z_make(h * t.re - 0.0 * t.im, h * t.im + 0.0 * t.re) : mrt_z_make(h * t.re, h * t.im);
                 }
                 if (first) {
                     s = v;

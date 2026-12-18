@@ -1,48 +1,67 @@
 function o = ipcl_odeset(varargin)
-%IPCL_ODESET  ODE options structure with MATLAB's field list (mrt library).
+%IPCL_ODESET  ODE options structure as MATLAB's odeset (mrt library).
 %   odeset is a C builtin of mrt (mrt_struct.c) with the same steps; it
-%   runs this file for the inputs it does not take (a name that is not a
-%   char row naming an option, a structure that is not 1-by-1 or has a
-%   field that names no option or holds a model object, a model object as
-%   an argument, more than one output).
+%   runs this file when a model object is an argument or a value in a
+%   structure argument. Leading arguments up to the first char one are
+%   structures or empty values: their fields that are option names in the
+%   same case set those options to their non-empty values. Then
+%   name-value pairs: a name is an option name ignoring case or the start
+%   of one (an exact name wins).
 nm = {'AbsTol', 'BDF', 'Events', 'InitialStep', 'Jacobian', 'JConstant', ...
     'JPattern', 'Mass', 'MassSingular', 'MaxOrder', 'MaxStep', ...
     'NonNegative', 'NormControl', 'OutputFcn', 'OutputSel', 'Refine', ...
-    'RelTol', 'Stats', 'Vectorized', 'MvPattern', 'MStateDependence', ...
+    'RelTol', 'Stats', 'Vectorized', 'MStateDependence', 'MvPattern', ...
     'InitialSlope'};
 o = struct();
 for k = 1:numel(nm)
     o.(nm{k}) = [];
 end
 i = 1;
-while i <= numel(varargin)
+while i <= nargin && ~ischar(varargin{i})
     a = varargin{i};
-    if isstruct(a)
+    if ~isempty(a)
+        if ~isstruct(a)
+            error('MATLAB:odeset:NoPropNameOrStruct', ...
+                'Expected argument %d to be a string property name or an options structure\ncreated with ODESET.', i);
+        end
         f = fieldnames(a);
-        for k = 1:numel(f)
-            v = a.(f{k});
-            if ~isempty(v)
-                o.(odeset_canon(nm, f{k})) = v;
+        for k = 1:numel(nm)
+            if any(strcmp(f, nm{k}))
+                v = a(1).(nm{k});
+                if ~isempty(v)
+                    o.(nm{k}) = v;
+                end
             end
         end
-        i = i + 1;
-    else
-        if i == numel(varargin)
-            error('MATLAB:odeset:NoValueForParam', ...
-                'Expected argument %d to be a value for parameter.', i + 1);
+    end
+    i = i + 1;
+end
+if mod(nargin - i + 1, 2) ~= 0
+    error('MATLAB:odeset:ArgNameValueMismatch', 'Arguments must occur in name-value pairs.');
+end
+while i <= nargin
+    a = varargin{i};
+    if ~ischar(a)
+        error('MATLAB:odeset:NoPropName', 'Expected argument %d to be a string property name.', i);
+    end
+    if size(a, 1) > 1
+        error('MATLAB:string:MustBeCharCellArrayOrString', ...
+            'First argument must be a string array, character vector, or cell array of character vectors.');
+    end
+    j = find(strncmpi(nm, a, numel(a)));
+    if numel(j) > 1
+        e = j(strcmpi(nm(j), a));
+        if numel(e) == 1
+            j = e;
+        else
+            error('MATLAB:odeset:AmbiguousPropName', 'Ambiguous property name abbreviation ''%s'' (%s).', ...
+                a, strjoin(nm(j), ', '));
         end
-        o.(odeset_canon(nm, a)) = varargin{i + 1};
-        i = i + 2;
     end
-end
-end
-
-function c = odeset_canon(nm, s)
-for k = 1:numel(nm)
-    if strcmpi(nm{k}, s)
-        c = nm{k};
-        return
+    if isempty(j)
+        error('MATLAB:odeset:InvalidPropName', 'Unrecognized property name ''%s''.', a);
     end
+    o.(nm{j}) = varargin{i + 1};
+    i = i + 2;
 end
-error('MATLAB:odeset:InvalidPropName', 'Unrecognized property name ''%s''.', s);
 end

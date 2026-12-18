@@ -957,36 +957,47 @@ int mrt_bi_odeget(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
     return option_get(c, nout, out, nin, in);
 }
 
-/* o = optimset(...) / odeset(...): the steps of the library files
-   ipcl_optimset.m and ipcl_odeset.m. o is a 1-by-1 structure with the
-   option names of the file in their order, values []; then each argument
-   in turn: a structure sets the options named by its fields (any case)
-   to the field values that are not empty, a name and a value set that
-   option (optimset also passes over an empty argument that is not char),
-   a name without a value is an error. The library file runs the inputs
-   the C code does not take: a name that is not a char row naming an
-   option, a structure that is not 1-by-1 or has a field that names no
-   option or holds a model object, an argument that is a model object. */
+/* o = optimset(...) / odeset(...) as MATLAB's optimset.m (with the
+   Optimization Toolbox installed) and odeset.m. o is a 1-by-1 structure
+   with every option name in MATLAB's order, values []. The leading
+   arguments up to the first char one are structures (or empty values):
+   each sets the options that are its field names in the same case (other
+   fields are passed over) to the values of its first element that are
+   not empty. Then name-value pairs: a name is a char row naming one
+   option ignoring case, or the start of one name (an exact name wins over
+   longer ones). optimset makes a char value lower case without trailing
+   blanks and checks the values of MATLAB's own options (Display, TolX,
+   ...); optimset(name) with one char or function handle argument gives
+   that function's default options. The library files (ipcl_optimset.m,
+   ipcl_odeset.m) run when a model object is an argument or a value. */
 static const char *const OPTIMSET_NAMES[] = {
-    "Display", "MaxFunEvals", "MaxIter", "TolFun", "TolX", "FunValCheck", "OutputFcn", "PlotFcns"
+    "Display", "MaxFunEvals", "MaxIter", "TolFun", "TolX", "FunValCheck", "OutputFcn", "PlotFcns",
+    "ActiveConstrTol", "Algorithm", "AlwaysHonorConstraints", "DerivativeCheck", "Diagnostics",
+    "DiffMaxChange", "DiffMinChange", "FinDiffRelStep", "FinDiffType", "GoalsExactAchieve", "GradConstr",
+    "GradObj", "HessFcn", "Hessian", "HessMult", "HessPattern", "HessUpdate", "InitBarrierParam",
+    "InitTrustRegionRadius", "Jacobian", "JacobMult", "JacobPattern", "LargeScale", "MaxNodes", "MaxPCGIter",
+    "MaxProjCGIter", "MaxSQPIter", "MaxTime", "MeritFunction", "MinAbsMax", "NoStopIfFlatInfeas",
+    "ObjectiveLimit", "PhaseOneTotalScaling", "Preconditioner", "PrecondBandWidth", "RelLineSrchBnd",
+    "RelLineSrchBndDuration", "ScaleProblem", "SubproblemAlgorithm", "TolCon", "TolConSQP", "TolGradCon",
+    "TolPCG", "TolProjCG", "TolProjCGAbs", "TypicalX", "UseParallel"
 };
 static const char *const ODESET_NAMES[] = {
     "AbsTol", "BDF", "Events", "InitialStep", "Jacobian", "JConstant", "JPattern", "Mass", "MassSingular",
     "MaxOrder", "MaxStep", "NonNegative", "NormControl", "OutputFcn", "OutputSel", "Refine", "RelTol",
-    "Stats", "Vectorized", "MvPattern", "MStateDependence", "InitialSlope"
+    "Stats", "Vectorized", "MStateDependence", "MvPattern", "InitialSlope"
 };
+#define OPTSET_MAXN 64
 
-/* the option of names[0..nn-1] that the char row v names ignoring case, or -1 */
-static int optset_index_chars(const char *const *names, int nn, const mrt_val *v)
+/* the option a char row names (MATLAB's strmatch on the lower-case
+   names): its index, or -1 with no match, -2 with several (hit[0..nh-1]) */
+static int optset_match(const char *const *names, int nn, const mrt_val *v, int *hit, int *nh)
 {
-    int j;
+    int j, exact = -1, nexact = 0;
     mrt_int k;
-    if (v->cls != MRT_CHAR || v->nd != 2 || v->dim[0] != 1) {
-        return -1;
-    }
+    *nh = 0;
     for (j = 0; j < nn; j++) {
         const char *p = names[j];
-        if ((mrt_int)strlen(p) != v->n) {
+        if ((mrt_int)strlen(p) < v->n) {
             continue;
         }
         for (k = 0; k < v->n; k++) {
@@ -996,27 +1007,193 @@ static int optset_index_chars(const char *const *names, int nn, const mrt_val *v
             }
         }
         if (k == v->n) {
-            return j;
+            hit[(*nh)++] = j;
+            if ((mrt_int)strlen(p) == v->n) {
+                exact = j;
+                nexact++;
+            }
         }
     }
-    return -1;
+    if (*nh == 1) {
+        return hit[0];
+    }
+    if (*nh == 0) {
+        return -1;
+    }
+    return nexact == 1 ? exact : -2;
 }
 
-/* the same for a field name */
-static int optset_index_str(const char *const *names, int nn, const char *s)
+/* the char row s (n code units, ASCII) equals the C text t */
+static int chars_are(const mrt_val *v, const char *t)
 {
-    int j;
-    for (j = 0; j < nn; j++) {
-        const char *p = names[j];
-        size_t k = 0;
-        while (p[k] && s[k] && tolower((unsigned char)p[k]) == tolower((unsigned char)s[k])) {
-            k++;
-        }
-        if (!p[k] && !s[k]) {
-            return j;
+    mrt_int k;
+    if (v->cls != MRT_CHAR || v->nd != 2 || v->dim[0] != 1 || v->n != (mrt_int)strlen(t)) {
+        return 0;
+    }
+    for (k = 0; k < v->n; k++) {
+        if (mrt_ch(v)[k] != (mrt_char)(unsigned char)t[k]) {
+            return 0;
         }
     }
-    return -1;
+    return 1;
+}
+
+/* optimset's checks of the values of MATLAB's own options (an empty
+   value is always taken). The other options are the toolbox's: taken. */
+static int optimset_check(mrt_ctx *c, const char *f, const mrt_val *v)
+{
+    static const char *const DISP[] = { "off", "on", "iter", "notify", "final", "none", "iter-detailed",
+                                        "notify-detailed", "final-detailed" };
+    int ok, real, isnum;
+    double x = 0.0;
+    size_t k;
+    if (v->n == 0) {
+        return 0;
+    }
+    isnum = MRT_IS_NUM(v->cls) || v->cls == MRT_LOGICAL || v->cls == MRT_CHAR;
+    real = isnum && !v->cplx;
+    if (real && v->n == 1) {
+        x = mrt__getd(v, 0);
+    }
+    if (strcmp(f, "TolFun") == 0 || strcmp(f, "TolX") == 0) {
+        ok = (real && v->n == 1 && x >= 0) || (f[3] == 'X' && chars_are(v, "10*eps*norm(c,1)*length(c)"));
+        if (!ok) {
+            return v->cls == MRT_CHAR
+                       ? mrt_error(c, "MATLAB:optimset:nonNegRealStringType",
+                                   "Invalid value for OPTIONS parameter %s: must be a real non-negative scalar (not a character vector).", f)
+                       : mrt_error(c, "MATLAB:optimset:notAnonNegReal",
+                                   "Invalid value for OPTIONS parameter %s: must be a real non-negative scalar.", f);
+        }
+    } else if (strcmp(f, "MaxFunEvals") == 0 || strcmp(f, "MaxIter") == 0) {
+        ok = (real && v->n == 1 && x >= 0 && x == floor(x)) || chars_are(v, "200*numberofvariables");
+        if (!ok) {
+            return v->cls == MRT_CHAR
+                       ? mrt_error(c, "MATLAB:optimset:nonNegIntegerStringType",
+                                   "Invalid value for OPTIONS parameter %s: must be a real non-negative integer (not a character vector).", f)
+                       : mrt_error(c, "MATLAB:optimset:notANonNegInteger",
+                                   "Invalid value for OPTIONS parameter %s: must be a real non-negative integer.", f);
+        }
+    } else if (strcmp(f, "Display") == 0) {
+        ok = 0;
+        for (k = 0; k < sizeof DISP / sizeof DISP[0]; k++) {
+            ok = ok || chars_are(v, DISP[k]);
+        }
+        if (!ok) {
+            return mrt_error(c, "MATLAB:optimset:notADisplayType",
+                             "Invalid value for OPTIONS parameter %s: must be 'off', 'on', 'iter', 'iter-detailed', 'notify', 'notify-detailed', 'final', or 'final-detailed'.", f);
+        }
+    } else if (strcmp(f, "FunValCheck") == 0) {
+        if (!chars_are(v, "on") && !chars_are(v, "off")) {
+            return mrt_error(c, "MATLAB:optimset:notOnOffType",
+                             "Invalid value for OPTIONS parameter %s: must be 'off' or 'on'.", f);
+        }
+    } else if (strcmp(f, "OutputFcn") == 0 || strcmp(f, "PlotFcns") == 0) {
+        if (v->cls != MRT_CHAR && v->cls != MRT_FUNC && v->cls != MRT_CELL) {
+            return mrt_error(c, "MATLAB:optimset:notAFunctionOrCellArray",
+                             "Invalid value for OPTIONS parameter %s: must be a function or a cell array of functions.", f);
+        }
+    }
+    return 0;
+}
+
+/* option j of o takes the value v: optimset makes a char value lower case
+   without trailing blanks (deblank, lower) and checks it */
+static int optset_put(mrt_ctx *c, mrt_val *o, const char *const *names, int j, mrt_val *v, int ode)
+{
+    mrt_val **slot = (mrt_val **)o->data, *a = NULL, *b = NULL;
+    if (!ode && v->cls == MRT_CHAR) {
+        if (mrt_call(c, "deblank", 1, &a, 1, &v)) {
+            return MRT_ERR;
+        }
+        if (mrt_call(c, "lower", 1, &b, 1, &a)) {
+            mrt_free(a);
+            return MRT_ERR;
+        }
+        mrt_free(a);
+    } else {
+        b = mrt_ref(v);
+    }
+    if (!ode && optimset_check(c, names[j], b)) {
+        mrt_free(b);
+        return MRT_ERR;
+    }
+    mrt_free(slot[j]);
+    slot[j] = b;
+    return 0;
+}
+
+/* optimset(name): the default options of the function name (lower case)
+   or of a function handle, as MATLAB's fminsearch('defaults') etc. */
+static int optimset_defaults(mrt_ctx *c, mrt_val *o, const mrt_val *a)
+{
+    char nm[NAMELEN];
+    mrt_val *s = NULL, *v;
+    int rc = 0, i;
+    const char *d[16];
+    double num[16];
+    int nd = 0;
+    if (a->cls == MRT_FUNC) {
+        mrt_val *in1 = (mrt_val *)a;
+        if (mrt_call(c, "func2str", 1, &s, 1, &in1)) {
+            return MRT_ERR;
+        }
+        text_of(s, nm, sizeof nm);
+        mrt_free(s);
+    } else {
+        mrt_int k;
+        text_of(a, nm, sizeof nm);
+        for (k = 0; nm[k]; k++) {
+            nm[k] = (char)tolower((unsigned char)nm[k]);
+        }
+    }
+    /* name, value: a text value, or "" with the number in num */
+#define OPTDEF_T(n_, t_) (d[nd] = (n_), d[nd + 1] = (t_), num[nd / 2] = 0.0, nd += 2)
+#define OPTDEF_N(n_, x_) (d[nd] = (n_), d[nd + 1] = "", num[nd / 2] = (x_), nd += 2)
+    if (strcmp(nm, "fminsearch") == 0) {
+        OPTDEF_T("Display", "notify");
+        OPTDEF_T("MaxFunEvals", "200*numberofvariables");
+        OPTDEF_T("MaxIter", "200*numberofvariables");
+        OPTDEF_N("TolFun", 1e-4);
+        OPTDEF_N("TolX", 1e-4);
+        OPTDEF_T("FunValCheck", "off");
+    } else if (strcmp(nm, "fzero") == 0) {
+        OPTDEF_T("Display", "notify");
+        OPTDEF_N("TolX", DBL_EPSILON);
+        OPTDEF_T("FunValCheck", "off");
+    } else if (strcmp(nm, "fminbnd") == 0) {
+        OPTDEF_T("Display", "notify");
+        OPTDEF_N("MaxFunEvals", 500.0);
+        OPTDEF_N("MaxIter", 500.0);
+        OPTDEF_N("TolX", 1e-4);
+        OPTDEF_T("FunValCheck", "off");
+    } else if (strcmp(nm, "lsqnonneg") == 0) {
+        OPTDEF_T("Display", "notify");
+        OPTDEF_T("TolX", "10*eps*norm(c,1)*length(c)");
+    } else if (a->cls == MRT_CHAR && !mrt_lookup(nm)) {
+        return mrt_error(c, "MATLAB:optimset:FcnNotFoundOnPath",
+                         "No default options available: the function '%s' does not exist on the path.", nm);
+    } else {
+        return mrt_error(c, "MATLAB:optimset:NoDefaultsForFcn", "No default options available for the function '%s'.",
+                         nm);
+    }
+#undef OPTDEF_T
+#undef OPTDEF_N
+    for (i = 0; i < nd && rc == 0; i += 2) {
+        int hit[OPTSET_MAXN], nh, j;
+        mrt_val *key = mrt_str(c, d[i]);
+        if (!key) {
+            return MRT_ERR;
+        }
+        j = optset_match(OPTIMSET_NAMES, (int)(sizeof OPTIMSET_NAMES / sizeof OPTIMSET_NAMES[0]), key, hit, &nh);
+        mrt_free(key);
+        v = d[i + 1][0] ? mrt_str(c, d[i + 1]) : mrt_scalar(c, num[i / 2]);
+        if (!v) {
+            return MRT_ERR;
+        }
+        rc = optset_put(c, o, OPTIMSET_NAMES, j, v, 0);
+        mrt_free(v);
+    }
+    return rc;
 }
 
 static int optset(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in, int ode)
@@ -1026,65 +1203,104 @@ static int optset(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
                  : (int)(sizeof OPTIMSET_NAMES / sizeof OPTIMSET_NAMES[0]);
     const char *lib = ode ? "ipcl_odeset" : "ipcl_optimset";
     const char *name = ode ? "odeset" : "optimset";
+    const char *pre = ode ? "MATLAB:odeset:" : "MATLAB:optimset:";
+    char id[64];
     mrt_int d[2] = { 1, 1 };
-    mrt_val *o, **slot;
-    int i, k;
+    mrt_val *o;
+    int i, j, k, hit[OPTSET_MAXN], nh;
     if (nout > 1) {
-        return mrt__lib_call(c, name, lib, nout, out, nin, in);
+        return mrt_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");
     }
-    /* what the arguments do, checked before anything is made */
-    for (i = 0; i < nin;) {
+    for (i = 0; i < nin; i++) {
         const mrt_val *a = in[i];
         if (a->cls == MRT_OBJECT) {
             return mrt__lib_call(c, name, lib, nout, out, nin, in);
         }
         if (a->cls == MRT_STRUCT) {
-            if (a->n != 1) {
-                return mrt__lib_call(c, name, lib, nout, out, nin, in);
-            }
-            for (k = 0; k < a->nf; k++) {
-                if (optset_index_str(names, nn, a->fn[k]) < 0 || mrt_cells(a)[k]->cls == MRT_OBJECT) {
+            for (k = 0; k < a->nf * (a->n > 0); k++) {
+                if (mrt_cells(a)[k]->cls == MRT_OBJECT) {
                     return mrt__lib_call(c, name, lib, nout, out, nin, in);
                 }
             }
-            i++;
-        } else if (!ode && a->n == 0 && a->cls != MRT_CHAR) {
-            i++;
-        } else {
-            if (i == nin - 1) {
-                return mrt_error(c, ode ? "MATLAB:odeset:NoValueForParam" : "MATLAB:optimset:NoValueForParam",
-                                 "Expected argument %d to be a value for parameter.", i + 2);
-            }
-            if (optset_index_chars(names, nn, a) < 0) {
-                return mrt__lib_call(c, name, lib, nout, out, nin, in);
-            }
-            i += 2;
         }
     }
     o = mrt_new_struct(c, 2, d, nn, names);
     if (!o) {
         return MRT_ERR;
     }
-    slot = (mrt_val **)o->data;
-    for (i = 0; i < nin;) {
+    if (!ode && nin == 1 && (in[0]->cls == MRT_CHAR || in[0]->cls == MRT_FUNC)) {
+        if (optimset_defaults(c, o, in[0])) {
+            mrt_free(o);
+            return MRT_ERR;
+        }
+        out[0] = o;
+        return 0;
+    }
+    /* leading structures */
+    for (i = 0; i < nin && in[i]->cls != MRT_CHAR; i++) {
         const mrt_val *a = in[i];
-        if (a->cls == MRT_STRUCT) {
+        if (a->n == 0) {
+            continue;
+        }
+        if (a->cls != MRT_STRUCT) {
+            mrt_free(o);
+            snprintf(id, sizeof id, "%s%s", pre, ode ? "NoPropNameOrStruct" : "NoParamNameOrStruct");
+            return ode ? mrt_error(c, id, "Expected argument %d to be a string property name or an options structure\ncreated with ODESET.", i + 1)
+                       : mrt_error(c, id, "Expected argument %d to be a string parameter name or a structure\ncreated with OPTIMSET.", i + 1);
+        }
+        for (j = 0; j < nn; j++) {
             for (k = 0; k < a->nf; k++) {
-                mrt_val *v = mrt_cells(a)[k];
-                if (v->n != 0) {
-                    int j = optset_index_str(names, nn, a->fn[k]);
-                    mrt_free(slot[j]);
-                    slot[j] = mrt_ref(v);
+                if (strcmp(a->fn[k], names[j]) == 0) {
+                    break;
                 }
             }
-            i++;
-        } else if (!ode && a->n == 0 && a->cls != MRT_CHAR) {
-            i++;
-        } else {
-            int j = optset_index_chars(names, nn, a);
-            mrt_free(slot[j]);
-            slot[j] = mrt_ref(in[i + 1]);
-            i += 2;
+            if (k < a->nf && mrt_cells(a)[k]->n != 0 && optset_put(c, o, names, j, mrt_cells(a)[k], ode)) {
+                mrt_free(o);
+                return MRT_ERR;
+            }
+        }
+    }
+    if ((nin - i) % 2 != 0) {
+        mrt_free(o);
+        snprintf(id, sizeof id, "%sArgNameValueMismatch", pre);
+        return mrt_error(c, id, "Arguments must occur in name-value pairs.");
+    }
+    for (; i < nin; i += 2) {
+        const mrt_val *a = in[i];
+        char txt[NAMELEN];
+        if (a->cls != MRT_CHAR) {
+            mrt_free(o);
+            snprintf(id, sizeof id, "%s%s", pre, ode ? "NoPropName" : "ParamNotString");
+            return ode ? mrt_error(c, id, "Expected argument %d to be a string property name.", i + 1)
+                       : mrt_error(c, id, "Expected argument %d to be a string parameter name.", i + 1);
+        }
+        if (!is_charrow(a)) {
+            mrt_free(o);
+            return mrt_error(c, "MATLAB:string:MustBeCharCellArrayOrString",
+                             "First argument must be a string array, character vector, or cell array of character vectors.");
+        }
+        text_of(a, txt, sizeof txt);
+        j = optset_match(names, nn, a, hit, &nh);
+        if (j == -1) {
+            mrt_free(o);
+            return ode ? mrt_error(c, "MATLAB:odeset:InvalidPropName", "Unrecognized property name '%s'.", txt)
+                       : mrt_error(c, "MATLAB:optimset:InvalidParamNameWithLink",
+                                   "Unrecognized parameter name '%s'. Please see the options table in the documentation for a list of acceptable options.",
+                                   txt);
+        }
+        if (j == -2) {
+            char all[OPTSET_MAXN * 32];
+            size_t len = 0;
+            for (k = 0; k < nh && len + 40 < sizeof all; k++) {
+                len += (size_t)snprintf(all + len, sizeof all - len, "%s%s", k ? ", " : "", names[hit[k]]);
+            }
+            mrt_free(o);
+            return ode ? mrt_error(c, "MATLAB:odeset:AmbiguousPropName", "Ambiguous property name abbreviation '%s' (%s).", txt, all)
+                       : mrt_error(c, "MATLAB:optimset:AmbiguousParamName", "Ambiguous parameter name '%s' (%s).", txt, all);
+        }
+        if (optset_put(c, o, names, j, in[i + 1], ode)) {
+            mrt_free(o);
+            return MRT_ERR;
         }
     }
     out[0] = o;

@@ -61,20 +61,26 @@ static const uinfo UINFO[] = {
 /* sin/cos of pi*x with exact results at multiples of 1/2 */
 static double sinpix_r(double x, int cosine)
 {
-    double n, r, y;
+    double n, r, y, s, co;
     int m;
     if (!isfinite(x)) {
         return NAN;
     }
     y = fmod(x, 2.0);
     n = floor(2.0 * y + 0.5);
-    r = (y - 0.5 * n) * M_PI;
+    r = y - 0.5 * n;             /* exact, |r| <= 1/4 */
     m = (int)fmod(fmod(n, 4.0) + 4.0 + (cosine ? 1.0 : 0.0), 4.0);
+    if (r == 0.0 && (m == 0 || m == 2)) {
+        /* MATLAB: sinpi(-1) = -0, sinpi(1) = +0: the zero has x's sign;
+           cospi's zeros are +0 */
+        return cosine ? 0.0 : copysign(0.0, x);
+    }
+    mrt_fd_sincospi(r, &s, &co);
     switch (m) {
-    case 0: return r == 0.0 ? (cosine ? 0.0 : x * 0.0) : mrt_fd_sin(r);
-    case 1: return mrt_fd_cos(r);
-    case 2: return r == 0.0 ? 0.0 : -mrt_fd_sin(r);
-    default: return -mrt_fd_cos(r);
+    case 0: return s;
+    case 1: return co;
+    case 2: return -s;
+    default: return -co;
     }
 }
 
@@ -91,9 +97,9 @@ static double sind_r(double x)
     r = (x - 90.0 * n) * (M_PI / 180.0);
     m = (int)fmod(fmod(n, 4.0) + 4.0, 4.0);
     switch (m) {
-    case 0: return mrt_fd_sin(r);
+    case 0: return r == 0.0 ? copysign(0.0, x) : mrt_fd_sin(r);
     case 1: return mrt_fd_cos(r);
-    case 2: return r == 0.0 ? 0.0 : -mrt_fd_sin(r);
+    case 2: return r == 0.0 ? copysign(0.0, x) : -mrt_fd_sin(r);   /* MATLAB: sind(-540) = -0 */
     default: return -mrt_fd_cos(r);
     }
 }
@@ -454,11 +460,12 @@ static mrt_z ucplx(int op, mrt_z z, int *isr)
     }
     case U_LOG1P: {
         /* MATLAB (measured): log|1+z| = log1p(x^2 + 2x + y^2)/2 when
-           |x| < 1, otherwise log(1+z) */
+           |x| < 1/2, otherwise log(1+z) (temel3 log1p grid: |x| <= 0.48
+           takes log1p, |x| = 0.5 and beyond log(1+z), 2259 points exact) */
         if (z.im == 0.0 && z.re >= -1.0) {
             return mrt_z_make(mrt_fd_log1p(z.re), 0.0);
         }
-        if (fabs(z.re) < 1.0) {
+        if (fabs(z.re) < 0.5) {
             double t = (z.re * z.re + 2.0 * z.re) + z.im * z.im;
             if (isfinite(t)) {
                 return mrt_z_make(0.5 * mrt_fd_log1p(t), mrt_fd_atan2(z.im, 1.0 + z.re));
@@ -1123,7 +1130,9 @@ static mrt_z zpow_int(mrt_z a, double e)
         }
     }
     if (e < 0) {
-        r = mrt_z_div(mrt_z_make(1.0, 0.0), r);
+        /* the reciprocal as MATLAB forms it: Smith's quotient of 1 - 0i, so
+           1/(Inf + 1i) = 0 - 0i and 1/(1 - Inf i) = 0 + 0i (temel3 power/eksi1) */
+        r = mrt_z_div(mrt_z_make(1.0, -0.0), r);
     }
     return r;
 }
@@ -1149,6 +1158,11 @@ static mrt_z bcplx(int op, mrt_z x, mrt_z y)
             return cx ? zr : mrt_z_make(v, 0.0);
         }
         if (y.im == 0.0 && y.re == 0.5) {
+            if (x.re == INFINITY && isfinite(x.im)) {
+                /* MATLAB: (Inf - 1i) .^ 0.5 = Inf + 0i, while sqrt(Inf - 1i)
+                   = Inf - 0i (temel3 power/yarim and sqrt) */
+                return mrt_z_make(INFINITY, 0.0);
+            }
             return mrt_z_sqrt(x);
         }
         if (y.im == 0.0 && y.re == floor(y.re) && fabs(y.re) <= 1024.0) {

@@ -891,7 +891,26 @@ int mrt_bi_mtimes(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
     }
     if (mrt_is_scalar(in[0]) || mrt_is_scalar(in[1])) {
         /* (no object or single/integer input reaches here: mrt_g_bi and
-           mrt_call dispatch those first) */
+           mrt_call dispatch those first). A complex scalar times a
+           matrix multiplies as times with its zero imaginary part of
+           the other sign (R2019b, temel3 mtimes_s / s_mtimes: the signs
+           of the zeros and the NaN parts of Inf * 0) */
+        int si = mrt_is_scalar(in[1]) && !mrt_is_scalar(in[0]) ? 1 : 0;
+        const mrt_val *s = in[si];
+        if (!mrt_is_scalar(in[1 - si]) && s->cls == MRT_DOUBLE && s->cplx && ((const double *)s->data)[1] == 0.0) {
+            mrt_val *t = mrt_new2(c, MRT_DOUBLE, 1, 1, 1), *a2[2];
+            if (!t) {
+                return MRT_ERR;
+            }
+            ((double *)t->data)[0] = ((const double *)s->data)[0];
+            ((double *)t->data)[1] = -((const double *)s->data)[1];
+            a2[0] = in[0];
+            a2[1] = in[1];
+            a2[si] = t;
+            rc = mrt_bi_times(c, nout, out, 2, a2);
+            mrt_free(t);
+            return rc;
+        }
         return mrt_bi_times(c, nout, out, nin, in);
     }
     if (in[0]->nd > 2 || in[1]->nd > 2) {

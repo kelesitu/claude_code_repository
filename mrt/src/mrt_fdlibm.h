@@ -26,6 +26,8 @@ double mrt_fd_tan(double x);
 /* sin(x) and cos(x) with one argument reduction (the same bits as
    mrt_fd_sin and mrt_fd_cos) */
 void mrt_fd_sincos(double x, double *s, double *c);
+/* sin(pi r) and cos(pi r) for |r| <= 1/4, pi r as a double-double */
+void mrt_fd_sincospi(double r, double *s, double *c);
 double mrt_fd_asin(double x);
 double mrt_fd_acos(double x);
 double mrt_fd_atan(double x);

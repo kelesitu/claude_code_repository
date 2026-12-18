@@ -34,13 +34,20 @@ static double zbox(double x)
 }
 
 /* element-wise complex product as MATLAB's times, prod and cumprod form
-   it (R2019b, measured on Inf, NaN and signed-zero operands):
+   it (R2019b, measured on Inf, NaN and signed-zero operands, temel2 and
+   temel3):
    - an operand with a zero imaginary part is real, one with a zero real
      part and a nonzero imaginary part is imaginary; the zero part of
      such an operand only gives signed zeros (szero);
    - two real operands multiply as reals, imaginary part +0;
-   - two complex operands that both have an infinite part and give a NaN
-     part give the infinite direction of their unit-boxed product;
+   - a NaN part from Inf * 0 or Inf - Inf is the limit of the product when
+     the infinite parts grow alike (and zero parts shrink alike), with no
+     NaN operand: two complex operands that both have an infinite part
+     give the infinite direction of their unit-boxed product (zbox); an
+     operand whose two parts are infinite times a finite one with two
+     nonzero parts gives the direction of the boxed operand times the
+     other, and times a zero (both parts zero) gives 0 where the boxed
+     signs cancel and NaN elsewhere;
    - otherwise a NaN in either part makes both parts NaN. */
 mrt_z mrt__zmul(mrt_z x, mrt_z y)
 {
@@ -57,13 +64,33 @@ mrt_z mrt__zmul(mrt_z x, mrt_z y)
     re = ac - bd;
     im = ad + bc;
     if (isnan(re) || isnan(im)) {
-        if (kx == 2 && ky == 2 && (isinf(a) || isinf(b)) && (isinf(c) || isinf(d)) &&
-            !isnan(a) && !isnan(b) && !isnan(c) && !isnan(d)) {
+        int nn = isnan(a) || isnan(b) || isnan(c) || isnan(d);
+        int xinf = isinf(a) || isinf(b), yinf = isinf(c) || isinf(d);
+        int xall = isinf(a) && isinf(b), yall = isinf(c) && isinf(d);
+        if (!nn && kx == 2 && ky == 2 && xinf && yinf) {
             double A = zbox(a), B = zbox(b), C = zbox(c), D = zbox(d);
             re = A * C - B * D;
             im = A * D + B * C;
             re = re == 0.0 ? re : copysign(HUGE_VAL, re);
             im = im == 0.0 ? im : copysign(HUGE_VAL, im);
+        } else if (!nn && (xall || yall) && !(xinf && yinf)) {
+            /* the operand with two infinite parts boxed to signs, times
+               the finite one (p + iq) */
+            double A = copysign(1.0, xall ? a : c), B = copysign(1.0, xall ? b : d);
+            double p = xall ? c : a, q = xall ? d : b;
+            if (p == 0.0 && q == 0.0) {
+                double P = copysign(1.0, p), Q = copysign(1.0, q);
+                re = A * P - B * Q == 0.0 ? 0.0 : NAN;
+                im = A * Q + B * P == 0.0 ? 0.0 : NAN;
+            } else if (p != 0.0 && q != 0.0) {
+                re = A * p - B * q;
+                im = A * q + B * p;
+                re = re == 0.0 ? re : copysign(HUGE_VAL, re);
+                im = im == 0.0 ? im : copysign(HUGE_VAL, im);
+            } else {
+                re = NAN;
+                im = NAN;
+            }
         } else {
             re = NAN;
             im = NAN;
@@ -72,13 +99,17 @@ mrt_z mrt__zmul(mrt_z x, mrt_z y)
     return mrt_z_make(re, im);
 }
 
-/* Smith's algorithm, with MATLAB's rules for a real or imaginary divisor
-   (R2019b, temel2 karmasik/rdivide_*): a real or imaginary dividend
-   keeps its zero part as +0 over a real divisor, and over an imaginary
-   divisor i*d the imaginary part is (0 - re)/d */
+/* a / b as MATLAB's rdivide forms it (R2019b, temel2 karmasik/rdivide_*
+   and the temel3 grids of Inf, NaN and signed zeros; the same steps as
+   the C of MATLAB Coder): a real divisor divides the parts (a real or
+   imaginary dividend keeps its zero part +0); an imaginary divisor i*d
+   gives (im/d, -(re/d)), an imaginary or zero dividend imaginary part +0,
+   a real dividend real part +0; otherwise Smith's algorithm on the
+   larger part of b, and for parts of equal size the conjugate product
+   with the signs of b halved, over |re b| (Inf parts give signed zeros) */
 mrt_z mrt_z_div(mrt_z a, mrt_z b)
 {
-    double r, d;
+    double r, d, br = fabs(b.re), bi = fabs(b.im);
     if (b.im == 0.0) {
         if (a.im == 0.0) {
             return mrt_z_make(a.re / b.re, 0.0);
@@ -89,22 +120,35 @@ mrt_z mrt_z_div(mrt_z a, mrt_z b)
         return mrt_z_make(a.re / b.re, a.im / b.re);
     }
     if (b.re == 0.0) {
-        return mrt_z_make(a.im / b.im, (0.0 - a.re) / b.im);
+        if (a.re == 0.0) {
+            return mrt_z_make(a.im / b.im, 0.0);
+        }
+        if (a.im == 0.0) {
+            return mrt_z_make(0.0, -(a.re / b.im));
+        }
+        return mrt_z_make(a.im / b.im, -(a.re / b.im));
     }
-    if (fabs(b.re) >= fabs(b.im)) {
+    if (br > bi) {
         r = b.im / b.re;
-        d = b.re + b.im * r;
-        return mrt_z_make((a.re + a.im * r) / d, (a.im - a.re * r) / d);
+        d = b.re + r * b.im;
+        return mrt_z_make((a.re + r * a.im) / d, (a.im - r * a.re) / d);
+    }
+    if (br == bi) {
+        double sr = b.re > 0.0 ? 0.5 : -0.5, si = b.im > 0.0 ? 0.5 : -0.5;
+        return mrt_z_make((a.re * sr + a.im * si) / br, (a.im * sr - a.re * si) / br);
     }
     r = b.re / b.im;
-    d = b.im + b.re * r;
-    return mrt_z_make((a.re * r + a.im) / d, (a.im * r - a.re) / d);
+    d = b.im + r * b.re;
+    return mrt_z_make((r * a.re + a.im) / d, (r * a.im - a.re) / d);
 }
 
 /* sqrt(x^2 + y^2) as MATLAB's abs and hypot round: fdlibm's hypot (an
    Inf part gives Inf, otherwise a NaN part NaN) */
 double mrt__hypot(double x, double y)
 {
+    if (isnan(x) || isnan(y)) {
+        return NAN;              /* MATLAB: hypot(Inf, NaN) and abs(NaN + Inf i) are NaN */
+    }
     return mrt_fd_hypot(x, y);
 }
 
@@ -125,29 +169,40 @@ mrt_z mrt_z_exp(mrt_z a)
     if (a.im == 0.0) {
         return mrt_z_make(mrt_fd_exp(a.re), a.im);
     }
+    if (a.re == -INFINITY && !isnan(a.im)) {
+        /* MATLAB: exp(-Inf + y i) = 0 + 0i for every non-NaN y, Inf too
+           (temel3: y = +-1, +-0.5, +-Inf all give +0, +0) */
+        return mrt_z_make(0.0, 0.0);
+    }
     e = mrt_fd_exp(a.re);
     return mrt_z_make(e * mrt_fd_cos(a.im), e * mrt_fd_sin(a.im));
 }
 
 mrt_z mrt_z_log(mrt_z z)
 {
-    double x = fabs(z.re), y = fabs(z.im), a, b;
+    double x = fabs(z.re), y = fabs(z.im), a, b, h;
     if (z.im == 0.0) {
         return mrt_z_make(mrt_fd_log(x), z.re < 0.0 ? M_PI : 0.0);
+    }
+    if (isnan(z.re) || isnan(z.im)) {
+        /* a NaN part makes both parts NaN, even beside an Inf (temel3) */
+        return mrt_z_make(NAN, NAN);
     }
     if (x > DBL_MAX / 2.0 || y > DBL_MAX / 2.0) {
         return mrt_z_make(mrt_fd_log(mrt_fd_hypot(z.re / 2.0, z.im / 2.0)) + M_LN2, mrt_fd_atan2(z.im, z.re));
     }
-    a = x > y ? x : y;
-    b = x > y ? y : x;
-    if (a >= 0.5 && a <= 1.0) {
-        /* |z| near 1: log|z| = log1p((a^2 - 1) + b^2) / 2, the larger part
-           a (MATLAB's rounding, measured), the argument formed as
-           -((1 - a^2) - b^2): the same value, and -0 on |z| = 1
-           (MATLAB: log(1i) = -0 + pi/2 i) */
+    h = mrt_fd_hypot(z.re, z.im);
+    if (h > 0.875 && h < 1.125) {
+        /* |z| near 1: log|z| = log1p((a^2 - 1) + b^2) / 2 with a the larger
+           part, formed as -((1 - a^2) - b^2) (-0 on |z| = 1: MATLAB's
+           log(1i) = -0 + pi/2 i). The band 7/8 < |z| < 9/8 is MATLAB's,
+           measured on the temel3 polar grid (|z| = 0.875 and 1.125 take
+           log(hypot), 0.875+ulp and 1.12 take log1p) */
+        a = x > y ? x : y;
+        b = x > y ? y : x;
         return mrt_z_make(0.5 * mrt_fd_log1p(-((1.0 - a * a) - b * b)), mrt_fd_atan2(z.im, z.re));
     }
-    return mrt_z_make(mrt_fd_log(mrt_fd_hypot(z.re, z.im)), mrt_fd_atan2(z.im, z.re));
+    return mrt_z_make(mrt_fd_log(h), mrt_fd_atan2(z.im, z.re));
 }
 
 mrt_z mrt_z_sqrt(mrt_z a)
@@ -156,11 +211,11 @@ mrt_z mrt_z_sqrt(mrt_z a)
     if (a.re == 0.0 && a.im == 0.0) {
         return mrt_z_make(0.0, a.im);
     }
+    if (isnan(a.re) || isnan(a.im)) {
+        return mrt_z_make(NAN, NAN);     /* also sqrt(NaN + Inf i) (temel3) */
+    }
     if (isinf(a.im)) {
         return mrt_z_make(INFINITY, a.im);
-    }
-    if (isnan(a.re) || isnan(a.im)) {
-        return mrt_z_make(NAN, NAN);
     }
     if (isinf(a.re)) {
         if (a.re > 0) {

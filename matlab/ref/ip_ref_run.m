@@ -32,7 +32,9 @@ function summary = ip_ref_run(varargin)
 %   randperm(n, k) paths and word use for many n and k); rasgele3 (Faz1:
 %   long randn runs on the legacy 'v5normal' generator); temel3 (Faz1:
 %   degree functions, complex log/log1p/expm1/power on dense grids, and
-%   complex products and quotients of Inf, NaN and signed zeros).
+%   complex products and quotients of Inf, NaN and signed zeros); temel4
+%   (Faz1: built-in or .m for every function of the C library, error
+%   identifiers of too many inputs/outputs, real times complex products).
 %
 %   Please send back the whole matlab/ref/out folder (for example by
 %   committing it to the dev branch). If the summary lists script errors
@@ -51,7 +53,7 @@ end
 allcats = {'construct', 'convert', 'arith', 'intercon', 'gen', 'minreal', ...
     'sizes', 'names', 'descriptor', 'realize', 'extra', ...
     'query', 'freq', 'time', 'disc', 'loop', 'probe', 'probe2', 'probe3', 'probe4', 'probe5', 'probe6', 'probe7', ...
-    'robust', 'classes', 'delay', 'temel', 'rasgele', 'temel2', 'donustur', 'rasgele2', 'rasgele3', 'temel3'};
+    'robust', 'classes', 'delay', 'temel', 'rasgele', 'temel2', 'donustur', 'rasgele2', 'rasgele3', 'temel3', 'temel4'};
 opts = struct('Parallel', false, 'Resume', true, 'Verbose', false);
 optnames = fieldnames(opts);
 cats = {};

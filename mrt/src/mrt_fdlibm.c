@@ -1144,6 +1144,22 @@ double mrt_fd_cos(double x)
     }
 }
 
+/* sin(pi r) and cos(pi r) for |r| <= 1/4: the product pi r is carried
+   as a double-double (Dekker's exact product with pi's tail), so the
+   kernels see the argument to about 2^-100 and the rounding of pi r adds
+   no error (sinpi, cospi) */
+void mrt_fd_sincospi(double r, double *s, double *c)
+{
+    static const double pih = 3.141592653589793116, pil = 1.2246467991473532072e-16;
+    static const double ph = 3.1415926814079285, pl = -2.781813535079891e-08;   /* pih = ph + pl, Veltkamp's split */
+    double t = 134217729.0 * r, rh = t - (t - r), rl = r - rh;
+    double p = r * pih;
+    double e = (((rh * ph - p) + rh * pl + rl * ph) + rl * pl) + r * pil;
+    double hi = p + e, lo = e - (hi - p);
+    *s = k_sin(hi, lo, 1);
+    *c = k_cos(hi, lo);
+}
+
 void mrt_fd_sincos(double x, double *s, double *c)
 {
     double y[2];
