@@ -456,7 +456,7 @@ int mrt_bi_logspace(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
         return MRT_ERR;
     }
     if (b.re == M_PI && b.im == 0.0) {
-        b.re = log10(M_PI);
+        b.re = mrt_fd_log10(M_PI);
     }
     y = linspace_val(c, a, b, n, in[0]->cplx || in[1]->cplx);
     ten = mrt_scalar(c, 10.0);

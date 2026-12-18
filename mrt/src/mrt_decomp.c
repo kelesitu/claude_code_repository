@@ -635,7 +635,7 @@ static int svals(mrt_ctx *c, const mrt_val *v, const char *fn, double **s, mrt_l
 /* ---- norm ------------------------------------------------------------------------ */
 static double el_abs(const mrt_lm *A, mrt_int k)
 {
-    return A->cx ? hypot(A->a[2 * k], A->a[2 * k + 1]) : fabs(A->a[k]);
+    return A->cx ? mrt_fd_hypot(A->a[2 * k], A->a[2 * k + 1]) : fabs(A->a[k]);
 }
 
 /* p-norm of the cnt elements of A starting at k0 with stride st */
@@ -694,9 +694,9 @@ static double vnorm(const mrt_lm *A, mrt_int k0, mrt_int st, mrt_int cnt, double
         return scale * sqrt(ssq);
     }
     for (i = 0; i < cnt; i++) {
-        s += pow(el_abs(A, k0 + i * st) / mx, p);
+        s += mrt_fd_pow(el_abs(A, k0 + i * st) / mx, p);
     }
-    return mx * pow(s, 1.0 / p);
+    return mx * mrt_fd_pow(s, 1.0 / p);
 }
 
 /* p: 1, 2, Inf, -Inf, other number; fro: 'fro' */
@@ -937,7 +937,7 @@ int mrt_bi_cond(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
 /* ---- null, orth, pinv -------------------------------------------------------------- */
 static double lm_abs_el(const mrt_lm *A, mrt_lint i, mrt_lint j)
 {
-    return A->cx ? hypot(LM_ZR(A, i, j), LM_ZI(A, i, j)) : fabs(LM_RE(A, i, j));
+    return A->cx ? mrt_fd_hypot(LM_ZR(A, i, j), LM_ZI(A, i, j)) : fabs(LM_RE(A, i, j));
 }
 
 /* reduced row echelon form in place (Gauss-Jordan, partial pivoting);

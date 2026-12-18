@@ -549,7 +549,7 @@ int mrt_bi_quadgk(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
                     free(iv);
                     return LIB();
                 }
-                ti[i] = 2.0 * sin(asin(arg) / 3.0);
+                ti[i] = 2.0 * mrt_fd_sin(mrt_fd_asin(arg) / 3.0);
             }
             ti[0] = -1.0;
             ti[L - 1] = 1.0;

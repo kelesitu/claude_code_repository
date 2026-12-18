@@ -8,7 +8,10 @@
 
 #include <stdint.h>
 
+#include <float.h>
 #include <math.h>
+
+#include "mrt_fdlibm.h"
 
 /* inline functions in C: MSVC's C compiler knows only __inline */
 #if defined(_MSC_VER) && !defined(__cplusplus)
@@ -158,6 +161,12 @@ mrt_z mrt_z_div(mrt_z a, mrt_z b);
 double mrt_z_abs(mrt_z a);
 double mrt__hypot(double x, double y);
 double mrt__atan2(double y, double x);
+/* log2 of a positive double as MATLAB rounds it */
+double mrt__log2(double x);
+/* the thresholds of Kahan's complex functions ("Branch cuts for complex
+   elementary functions"): theta = sqrt(DBL_MAX)/4, rho = 1/theta */
+#define KAHAN_THETA (sqrt(DBL_MAX) / 4.0)
+#define KAHAN_RHO (1.0 / KAHAN_THETA)
 int mrt__pow_real(double x, double y, double *r);
 mrt_z mrt_z_exp(mrt_z a);
 mrt_z mrt_z_log(mrt_z a);

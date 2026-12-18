@@ -347,10 +347,24 @@ Kalan farklar: karmaşık `int16` (mrt'de karmaşık tam sayı yok), sin/cos/tan
 - **ipc_c + mrt:** `tests/py/kg_mrt_check.py` aynı .m dosyalarını `ipc_c` ile çevirip MATLAB referansıyla karşılaştırır: kg_matris 456, kg_veri 417, kg_islec 270, kg_dongu 108 alan; 1251/1251 aynı. ASan altında da temiz. Tüm yerleşik fonksiyonlar single, single karmaşık ve tam sayı girdilerle ASan/UBSan altında tarandı (15350 çağrı, bellek hatası yok).
 - **MATLAB'da MEX (`kg_mex_test`, R2019b, VS2017):** ilk koşuda 1251 alanın 1244'ü bit bit aynıydı; 7 fark 1 ulp idi. Bunlar giderildi:
   - `linspace`: MATLAB `d1 + (k*(d2-d1))/n1` hesaplıyor, `d1 == -d2` ise `((2k-n1)/n1)*d2` (R2019b MEX raporundaki `linspace(-3.5, 3.5, 11)` ile doğrulandı);
-  - karmaşık `abs` ve `hypot`: fdlibm düzeninde (büyük terimi bölüp kareler toplamını neredeyse tam kuran) kendi `mrt__hypot`'umuz; platform kütüphanesinden bağımsız;
-  - `angle`/`atan2`: fdlibm düzeninde `atan(|y/x|)` ve π'nin düşük kısmıyla düzeltme (`mrt__atan2`);
+  - karmaşık `abs` ve `hypot`, `angle`/`atan2`: fdlibm'in `hypot` ve `atan2`'si (aşağıdaki fdlibm bölümü);
   - negatif gerçel tabanın kesirli üssü: `exp(y*log(x))` (y = 0.5 için `sqrt`).
-  Linux'ta kg denetimi artık 1251 alanın 1249'unda bit bit aynı. Kalan 2 alan (`logspace` ve dizi `.^`) ile ref_temel'deki bazı 1 ulp farklar MATLAB'ın dizi işlemlerinde kullandığı vektör matematik kütüphanesinden geliyor: MATLAB'ın sonucu doğru yuvarlanmış değerden 0.5 ulp'ten fazla uzak, bizimki doğru yuvarlanmış. Bunlar o kütüphanenin iç algoritması bilinmeden aynen üretilemez.
+  Kalan 1 ulp farkların kaynağı sonradan bulundu: MATLAB temel fonksiyonları fdlibm 5.3 ile hesaplıyor (aşağıda).
+
+## fdlibm: MATLAB'ın temel fonksiyonları
+
+- **Bulgu:** MATLAB R2019b double `exp`, `log`, `log10`, `log1p`, `expm1`, `pow` (`.^`), `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` ve `hypot`'u fdlibm 5.3 ile hesaplıyor (Sun'ın kütüphanesi; Java `StrictMath` bunun birebir kopyası). ref_temel'deki bütün bu fonksiyon sonuçları fdlibm ile bit bit aynı; C kütüphanesininkiler değil. Önceki "vektör matematik kütüphanesi" tahmini yanlıştı.
+- **mrt:** `mrt/src/mrt_fdlibm.c` fdlibm 5.3'ün algoritma ve sabitleriyle yazılmış kendi C kodumuz (Sun'ın izin notu korunarak). Fonksiyon başına 14-22 milyon girdide (özel değerler, eşik komşuları, büyük trigonometrik argümanlar, alt normaller, `pow` özel çiftleri) `StrictMath` ile 0 fark. mrt'nin bütün fonksiyonları ve dönüştürücünün tipli C kodu (`mrt_fd_exp`, ...) bunu kullanır. FFT dönüş çarpanları, `rand` ve özel fonksiyonlar (gamma vb.) şimdilik platform kütüphanesinde.
+- **MATLAB'ın üstüne kurduğu kurallar (ölçüldü):**
+  - `log2(x)`: `[t,e] = frexp(x)`; 2'nin kuvvetinde `e-1`, [1, 1.5) aralığında `log(x)/log(2)`, öteki yerlerde `log(t)/log(2) + e`; `pow2(x)` = `pow(2,x)`; `sec`, `csc`, `cot` = `1/cos(x)` vb.;
+  - `(±1)^(±Inf)` = 1 (fdlibm NaN veriyor), `1^NaN` ve `NaN^0` = NaN;
+  - tanım kümesi dışındaki gerçel girdiler (`asin`/`acos` |x|>1, `acosh` x<1, `atanh` |x|>1): Kahan'ın "Branch cuts for complex elementary functions" formülleri;
+  - karmaşık `tan`/`tanh`: `(tan x + i tanh y)/(1 - i tan x tanh y)` (ve `tanh` için eşi), payda gerçel kısmı 1 olan Smith bölmesiyle; `cot` = 1/`tan`;
+  - karmaşık `atanh` Kahan'ın algoritması (gerçel kısım `log1p` ile), `atan(z)` = -i `atanh(iz)`;
+  - karmaşık `log`: |z| 1'e yakınken (büyük kısım a, küçük kısım b, 0.5 ≤ a ≤ 1) `log1p((a²-1)+b²)/2`, öteki yerlerde `log(hypot)`; `log2`/`log10` `log|z|`'yi `log2`/`log10` ile;
+  - karmaşık `log1p`: |x| < 1 iken `log1p(x²+2x+y²)/2`, öteki yerlerde `log(1+z)`.
+- **Sonuç (Linux, ref_temel 0 ulp):** bit bit aynı vaka sayısı 5130'dan 5338'e çıktı (5385 vakadan). Kalanlar: `sind`/`cosd`/`tand`/`asind`/`acosd`/`atand` (MATLAB'ın formülü bilinmiyor: ne `(180/pi)*atan` ne `sinpi` düzeni), karmaşık `expm1` ve karmaşık `power` (1-2 ulp), `gamma` (1 ulp). Bunlar için `ip_ref_run('temel3')` sabit ızgaralarda MATLAB değerlerini toplar.
+- **Hız (Linux, glibc ile, çağrı başına):** `exp` 6.8/3.8 ns, `log` 5.6/3.6 ns, `pow` 61/16.5 ns; `sin`, `cos`, `tan`, `atan`, `atan2`, `hypot`, `log1p` aynı. MATLAB da aynı bedeli ödüyor; Coder ise platform kütüphanesini kullanıyor.
 
 ## Control/Robust modelleri C'de
 

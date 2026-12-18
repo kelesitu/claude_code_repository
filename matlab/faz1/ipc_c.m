@@ -1841,6 +1841,8 @@ switch e.k
                 x = ['mrt_k_sign(' xs{1} ')'];
             case {'max', 'min', 'mod', 'rem', 'atan2', 'hypot'}
                 x = ['mrt_k_' name '(' xs{1} ', ' xs{2} ')'];
+            case fd_fns()
+                x = ['mrt_fd_' name '(' xs{1} ')'];
             otherwise
                 x = [name '(' xs{1} ')'];
         end
@@ -4519,8 +4521,10 @@ switch name
         x = ['fabs(' xs{1} ')'];
     case 'fix'
         x = ['trunc(' xs{1} ')'];
-    case {'floor', 'ceil', 'round', 'exp', 'sin', 'cos', 'tan', 'atan', 'sinh', 'cosh', 'tanh', 'asinh'}
+    case {'floor', 'ceil', 'round'}
         x = [name '(' xs{1} ')'];
+    case fd_fns()
+        x = ['mrt_fd_' name '(' xs{1} ')'];
     case 'sign'
         x = ['mrt_k_sign(' xs{1} ')'];
     case {'max', 'min'}
@@ -4544,6 +4548,12 @@ switch name
     otherwise
         error('ipc:c:tip', 'fonksiyon %s', name);
 end
+end
+
+function f = fd_fns()
+% scalar functions computed by mrt's fdlibm (MATLAB's double elementary
+% functions round as fdlibm 5.3 does; the C library's may differ by an ulp)
+f = {'exp', 'sin', 'cos', 'tan', 'atan', 'sinh', 'cosh', 'tanh', 'asinh'};
 end
 
 function f = guarded_fns()

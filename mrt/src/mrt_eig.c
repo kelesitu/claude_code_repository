@@ -967,7 +967,7 @@ static int rsf2csf(mrt_ctx *c, mrt_lm *U, mrt_lm *T, const double *wr, const dou
             continue;
         }
         mu = mrt_z_make(wr[m - 1] - LM_ZR(&T2, m, m), wi[m - 1] > 0 ? wi[m - 1] : -wi[m - 1]);
-        r = hypot(mrt_z_abs(mu), t);
+        r = mrt_fd_hypot(mrt_z_abs(mu), t);
         cc = zscale(mu, 1.0 / r);
         s = t / r;
         /* T(k, m-1:n) = G*T(k, m-1:n), G = [c' s; -s c] */
@@ -1449,7 +1449,7 @@ static int ell(mrt_ctx *c, const mrt_lm *A, int m, int *out)
         return MRT_ERR;
     }
     for (i = 0; i < n * n; i++) {
-        B.a[i] = A->cx ? hypot(A->a[2 * i], A->a[2 * i + 1]) : fabs(A->a[i]);
+        B.a[i] = A->cx ? mrt_fd_hypot(A->a[2 * i], A->a[2 * i + 1]) : fabs(A->a[i]);
     }
     if (mrt__lm_copy(c, &B, 0, &P)) {
         mrt__lm_free(&B);
@@ -1469,7 +1469,7 @@ static int ell(mrt_ctx *c, const mrt_lm *A, int m, int *out)
     mrt__lm_free(&P);
     alpha = cm * num / nA;
     if (alpha > 0.0) {
-        double v = ceil(log2(alpha / ldexp(1.0, -53)) / (2.0 * m));
+        double v = ceil(mrt__log2(alpha / ldexp(1.0, -53)) / (2.0 * m));
         *out = v > 0 ? (int)v : 0;
     }
     return 0;
@@ -1535,8 +1535,8 @@ int mrt_bi_expm(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
         mrt__lm_mul(c, &A2, &A4, &A6)) {
         goto done;
     }
-    d4 = pow(norm1(&A4), 0.25);
-    d6 = pow(norm1(&A6), 1.0 / 6.0);
+    d4 = mrt_fd_pow(norm1(&A4), 0.25);
+    d6 = mrt_fd_pow(norm1(&A6), 1.0 / 6.0);
     eta1 = d4 > d6 ? d4 : d6;
     if (eta1 <= theta[0] && ell(c, &A, 3, &l) == 0 && l == 0) {
         m = 3;
@@ -1548,7 +1548,7 @@ int mrt_bi_expm(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
             if (mrt__lm_mul(c, &A4, &A4, &P)) {
                 goto done;
             }
-            d8 = pow(norm1(&P), 0.125);
+            d8 = mrt_fd_pow(norm1(&P), 0.125);
             mrt__lm_free(&P);
             eta3 = d6 > d8 ? d6 : d8;
             if (eta3 <= theta[2] && ell(c, &A, 7, &l) == 0 && l == 0) {
@@ -1559,11 +1559,11 @@ int mrt_bi_expm(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
                 if (mrt__lm_mul(c, &A4, &A6, &P)) {
                     goto done;
                 }
-                d10 = pow(norm1(&P), 0.1);
+                d10 = mrt_fd_pow(norm1(&P), 0.1);
                 mrt__lm_free(&P);
                 eta4 = d8 > d10 ? d8 : d10;
                 eta5 = eta3 < eta4 ? eta3 : eta4;
-                s = eta5 > theta[4] ? (int)ceil(log2(eta5 / theta[4])) : 0;
+                s = eta5 > theta[4] ? (int)ceil(mrt__log2(eta5 / theta[4])) : 0;
                 if (s < 0) {
                     s = 0;
                 }

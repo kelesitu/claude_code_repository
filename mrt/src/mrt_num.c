@@ -316,7 +316,14 @@ static double arith_d(int op, double a, double b)
     case OP_TIMES: return a * b;
     case OP_RDIV: return a / b;
     case OP_LDIV: return b / a;
-    default: return isnan(a) || isnan(b) ? NAN : pow(a, b);   /* MATLAB: NaN^0 is NaN */
+    default:
+        if (isnan(a) || isnan(b)) {
+            return NAN;              /* MATLAB: NaN^0 is NaN */
+        }
+        if (isinf(b) && fabs(a) == 1.0) {
+            return 1.0;              /* MATLAB: (+-1)^(+-Inf) is 1 (fdlibm: NaN) */
+        }
+        return mrt_fd_pow(a, b);
     }
 }
 

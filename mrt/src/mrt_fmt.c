@@ -905,13 +905,13 @@ static int num2str_num(mrt_ctx *c, const mrt_val *x, int prec_in, mrt_val **out)
         isint = 0;
         prec = prec_in;
     } else {
-        prec = amax > 0 ? (int)floor(log10(amax)) + 5 : 5;
+        prec = amax > 0 ? (int)floor(mrt_fd_log10(amax)) + 5 : 5;
         if (prec < 5) {
             prec = 5;
         }
     }
     if (isint) {
-        digits = amax > 0 ? (int)floor(log10(amax)) + 1 : 1;
+        digits = amax > 0 ? (int)floor(mrt_fd_log10(amax)) + 1 : 1;
         if (nonfin && digits < 3) {
             digits = 3;
         }

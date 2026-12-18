@@ -175,7 +175,7 @@ int mrt__lm_transpose(mrt_ctx *c, const mrt_lm *A, int ct, mrt_lm *X)
 /* entry magnitude */
 static double lm_abs(const mrt_lm *A, mrt_int i, mrt_int j)
 {
-    return A->cx ? hypot(LM_ZR(A, i, j), LM_ZI(A, i, j)) : fabs(LM_RE(A, i, j));
+    return A->cx ? mrt_fd_hypot(LM_ZR(A, i, j), LM_ZI(A, i, j)) : fabs(LM_RE(A, i, j));
 }
 
 static int lm_iszero(const mrt_lm *A, mrt_int i, mrt_int j)

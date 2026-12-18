@@ -74,8 +74,8 @@ int mrt__zcmp(mrt_z a, mrt_z b, int cplx, int raw)
     if (!cplx) {
         return a.re > b.re ? 1 : a.re < b.re ? -1 : 0;
     }
-    fa = hypot(a.re, a.im);
-    fb = hypot(b.re, b.im);
+    fa = mrt_fd_hypot(a.re, a.im);
+    fb = mrt_fd_hypot(b.re, b.im);
     if (fa != fb) {
         return fa > fb ? 1 : -1;
     }
@@ -83,11 +83,11 @@ int mrt__zcmp(mrt_z a, mrt_z b, int cplx, int raw)
         return a.re > b.re ? 1 : -1;
     }
     if (raw) {
-        fa = atan2(a.im, a.re);
-        fb = atan2(b.im, b.re);
+        fa = mrt_fd_atan2(a.im, a.re);
+        fb = mrt_fd_atan2(b.im, b.re);
     } else {
-        fa = atan2(a.im == 0.0 ? 0.0 : a.im, a.re);
-        fb = atan2(b.im == 0.0 ? 0.0 : b.im, b.re);
+        fa = mrt_fd_atan2(a.im == 0.0 ? 0.0 : a.im, a.re);
+        fb = mrt_fd_atan2(b.im == 0.0 ? 0.0 : b.im, b.re);
     }
     return fa > fb ? 1 : fa < fb ? -1 : 0;
 }

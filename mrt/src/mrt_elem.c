@@ -71,10 +71,10 @@ static double sinpix_r(double x, int cosine)
     r = (y - 0.5 * n) * M_PI;
     m = (int)fmod(fmod(n, 4.0) + 4.0 + (cosine ? 1.0 : 0.0), 4.0);
     switch (m) {
-    case 0: return r == 0.0 ? (cosine ? 0.0 : x * 0.0) : sin(r);
-    case 1: return cos(r);
-    case 2: return r == 0.0 ? 0.0 : -sin(r);
-    default: return -cos(r);
+    case 0: return r == 0.0 ? (cosine ? 0.0 : x * 0.0) : mrt_fd_sin(r);
+    case 1: return mrt_fd_cos(r);
+    case 2: return r == 0.0 ? 0.0 : -mrt_fd_sin(r);
+    default: return -mrt_fd_cos(r);
     }
 }
 
@@ -91,10 +91,10 @@ static double sind_r(double x)
     r = (x - 90.0 * n) * (M_PI / 180.0);
     m = (int)fmod(fmod(n, 4.0) + 4.0, 4.0);
     switch (m) {
-    case 0: return sin(r);
-    case 1: return cos(r);
-    case 2: return r == 0.0 ? 0.0 : -sin(r);
-    default: return -cos(r);
+    case 0: return mrt_fd_sin(r);
+    case 1: return mrt_fd_cos(r);
+    case 2: return r == 0.0 ? 0.0 : -mrt_fd_sin(r);
+    default: return -mrt_fd_cos(r);
     }
 }
 
@@ -110,10 +110,10 @@ static double cosd_r(double x)
     r = (x - 90.0 * n) * (M_PI / 180.0);
     m = (int)fmod(fmod(n, 4.0) + 4.0, 4.0);
     switch (m) {
-    case 0: return cos(r);
-    case 1: return r == 0.0 ? 0.0 : -sin(r);
-    case 2: return -cos(r);
-    default: return r == 0.0 ? 0.0 : sin(r);
+    case 0: return mrt_fd_cos(r);
+    case 1: return r == 0.0 ? 0.0 : -mrt_fd_sin(r);
+    case 2: return -mrt_fd_cos(r);
+    default: return r == 0.0 ? 0.0 : mrt_fd_sin(r);
     }
 }
 
@@ -210,8 +210,8 @@ static double gamma1(double x)
             sum = sum / ysq + C[i];
         }
         sum = sum / y - y + lnsqrt2pi;
-        sum = sum + (y - 0.5) * log(y);
-        res = exp(sum);
+        sum = sum + (y - 0.5) * mrt_fd_log(y);
+        res = mrt_fd_exp(sum);
     } else {
         return INFINITY;
     }
@@ -253,6 +253,34 @@ static double sign_r(double x)
     return x == 0.0 ? 0.0 : x;   /* 0 (also for -0) and NaN */
 }
 
+/* log2(x), x > 0, as MATLAB rounds it (measured): with [f, e] = log2(x),
+   log(f)/log(2) + e, and log(x)/log(2) for x in [1, 2) */
+static double log2_r(double x)
+{
+    int e;
+    double t;
+    if (x == 0.0) {
+        return -INFINITY;
+    }
+    if (!isfinite(x)) {
+        return mrt_fd_log(x);    /* Inf, NaN */
+    }
+    /* MATLAB: x = t 2^e, log(t)/log(2) + e; a power of 2 exactly, and
+       log(x)/log(2) on [1, 1.5) */
+    t = frexp(x, &e);
+    if (t == 0.5) {
+        return (double)e - 1.0;
+    }
+    if (e == 1 && t < 0.75) {
+        return mrt_fd_log(2.0 * t) / M_LN2;
+    }
+    return mrt_fd_log(t) / M_LN2 + (double)e;
+}
+double mrt__log2(double x)
+{
+    return log2_r(x);
+}
+
 /* real function value; *cx set when the result leaves the real line
    (then *zr is the complex value) */
 static double ureal(int op, double x, int *cx, mrt_z *zr)
@@ -269,48 +297,50 @@ static double ureal(int op, double x, int *cx, mrt_z *zr)
         }
         return x == 0.0 ? 0.0 : sqrt(x);      /* sqrt(-0) is +0 in MATLAB */
     case U_REALSQRT: return x == 0.0 ? 0.0 : sqrt(x);
-    case U_EXP: return exp(x);
-    case U_EXPM1: return expm1(x);
+    case U_EXP: return mrt_fd_exp(x);
+    case U_EXPM1: return mrt_fd_expm1(x);
     case U_LOG:
     case U_LOG2:
     case U_LOG10:
         if (x < 0.0) {
-            double l = log(-x);
+            double l = mrt_fd_log(-x);
             *cx = 1;
             if (op == U_LOG) {
                 *zr = mrt_z_make(l, M_PI);
             } else if (op == U_LOG2) {
-                *zr = mrt_z_make(log2(-x), M_PI / M_LN2);
+                *zr = mrt_z_make(log2_r(-x), M_PI / M_LN2);
             } else {
-                *zr = mrt_z_make(log10(-x), M_PI / M_LN10);
+                *zr = mrt_z_make(mrt_fd_log10(-x), M_PI / M_LN10);
             }
             return 0.0;
         }
-        return op == U_LOG ? log(x) : (op == U_LOG2 ? log2(x) : log10(x));
+        return op == U_LOG ? mrt_fd_log(x) : (op == U_LOG2 ? log2_r(x) : mrt_fd_log10(x));
     case U_LOG1P:
         if (x < -1.0) {
             *cx = 1;
-            *zr = mrt_z_make(log(-(1.0 + x)), M_PI);
+            *zr = mrt_z_make(mrt_fd_log(-(1.0 + x)), M_PI);
             return 0.0;
         }
-        return log1p(x);
-    case U_REALLOG: return log(x);
-    case U_POW2: return ldexp(1.0, 0) * pow(2.0, x);
+        return mrt_fd_log1p(x);
+    case U_REALLOG: return mrt_fd_log(x);
+    case U_POW2: return mrt_fd_pow(2.0, x);
     case U_NEXTPOW2: return nextpow2_r(x);
-    case U_SIN: return sin(x);
-    case U_COS: return cos(x);
-    case U_TAN: return tan(x);
-    case U_SEC: return 1.0 / cos(x);
-    case U_CSC: return 1.0 / sin(x);
-    case U_COT: return 1.0 / tan(x);
+    case U_SIN: return mrt_fd_sin(x);
+    case U_COS: return mrt_fd_cos(x);
+    case U_TAN: return mrt_fd_tan(x);
+    case U_SEC: return 1.0 / mrt_fd_cos(x);
+    case U_CSC: return 1.0 / mrt_fd_sin(x);
+    case U_COT: return 1.0 / mrt_fd_tan(x);
     case U_ASIN:
     case U_ASIND:
     case U_ACOS:
     case U_ACOSD:
         if (fabs(x) > 1.0) {
-            /* MATLAB: asin(x) = sign(x)*pi/2 - i*sign(x)*acosh(|x|) for
-               |x| > 1 (measured), acos = pi/2 - asin */
-            double h = acosh(fabs(x)), s = x > 0 ? 1.0 : -1.0;
+            /* MATLAB (measured, Kahan's complex asin on the cut): asin(x) =
+               sign(x)*pi/2 - i*sign(x)*asinh(sqrt(|x|-1)*sqrt(|x|+1)) for
+               |x| > 1; acos = pi/2 - asin */
+            double a = fabs(x), s = x > 0 ? 1.0 : -1.0;
+            double h = mrt_fd_asinh(sqrt(a - 1.0) * sqrt(a + 1.0));
             mrt_z w = mrt_z_make(s * (M_PI / 2.0), -s * h);
             if (op == U_ACOS || op == U_ACOSD) {
                 w = mrt_z_make(M_PI / 2.0 - w.re, -w.im);
@@ -324,42 +354,47 @@ static double ureal(int op, double x, int *cx, mrt_z *zr)
             return 0.0;
         }
         if (op == U_ASIN) {
-            return asin(x);
+            return mrt_fd_asin(x);
         }
         if (op == U_ACOS) {
-            return acos(x);
+            return mrt_fd_acos(x);
         }
-        return (op == U_ASIND ? asin(x) : acos(x)) * (180.0 / M_PI);
-    case U_ATAN: return atan(x);
-    case U_SINH: return sinh(x);
-    case U_COSH: return cosh(x);
-    case U_TANH: return tanh(x);
-    case U_ASINH: return asinh(x);
+        return (op == U_ASIND ? mrt_fd_asin(x) : mrt_fd_acos(x)) * (180.0 / M_PI);
+    case U_ATAN: return mrt_fd_atan(x);
+    case U_SINH: return mrt_fd_sinh(x);
+    case U_COSH: return mrt_fd_cosh(x);
+    case U_TANH: return mrt_fd_tanh(x);
+    case U_ASINH: return mrt_fd_asinh(x);
     case U_ACOSH:
         if (x < 1.0) {
+            /* MATLAB (measured): Kahan's complex acosh on the cut,
+               asinh(Re(conj(sqrt(x-1))*sqrt(x+1))) +
+               2i*atan2(Im(sqrt(x-1)), Re(sqrt(x+1))) */
             *cx = 1;
             if (x >= -1.0) {
-                *zr = mrt_z_make(0.0, acos(x));
+                *zr = mrt_z_make(0.0, 2.0 * mrt_fd_atan2(sqrt(1.0 - x), sqrt(1.0 + x)));
             } else {
-                *zr = mrt_z_make(acosh(-x), M_PI);
+                *zr = mrt_z_make(mrt_fd_asinh(sqrt(1.0 - x) * sqrt(-1.0 - x)), M_PI);
             }
             return 0.0;
         }
-        return acosh(x);
+        return mrt_fd_acosh(x);
     case U_ATANH:
         if (fabs(x) > 1.0) {
-            /* real part atanh(1/x), imaginary part sign(x)*pi/2 (measured) */
+            /* MATLAB (measured): Kahan's complex atanh, real part
+               log1p(4|x|/((1-|x|)^2 + rho^2))/4 with the sign of x,
+               imaginary part sign(x)*pi/2 */
             *cx = 1;
-            *zr = mrt_z_make(atanh(1.0 / x), x > 0 ? M_PI / 2.0 : -M_PI / 2.0);
+            *zr = mrt_z_atanh(mrt_z_make(x, 0.0));
             return 0.0;
         }
-        return atanh(x);
+        return mrt_fd_atanh(x);
     case U_SIND: return sind_r(x);
     case U_SINPI: return sinpix_r(x, 0);
     case U_COSPI: return sinpix_r(x, 1);
     case U_COSD: return cosd_r(x);
     case U_TAND: return tand_r(x);
-    case U_ATAND: return atan(x) * (180.0 / M_PI);
+    case U_ATAND: return mrt_fd_atan(x) * (180.0 / M_PI);
     case U_DEG2RAD: return x * (M_PI / 180.0);
     case U_RAD2DEG: return x * (180.0 / M_PI);
     case U_REAL: return x;
@@ -387,7 +422,7 @@ static mrt_z ucplx(int op, mrt_z z, int *isr)
     switch (op) {
     case U_ABS: *isr = 1; return mrt_z_make(mrt__hypot(z.re, z.im), 0.0);
     case U_SIGN: {
-        double a = hypot(z.re, z.im);
+        double a = mrt_fd_hypot(z.re, z.im);
         if (a == 0.0) {
             return mrt_z_make(0.0, 0.0);
         }
@@ -397,23 +432,42 @@ static mrt_z ucplx(int op, mrt_z z, int *isr)
     case U_EXP: return mrt_z_exp(z);
     case U_EXPM1: {
         /* exp(z) - 1 without cancellation for small |z| */
-        double sh = sin(0.5 * z.im);
-        return mrt_z_make(expm1(z.re) * cos(z.im) - 2.0 * sh * sh, exp(z.re) * sin(z.im));
+        double sh = mrt_fd_sin(0.5 * z.im);
+        return mrt_z_make(mrt_fd_expm1(z.re) * mrt_fd_cos(z.im) - 2.0 * sh * sh, mrt_fd_exp(z.re) * mrt_fd_sin(z.im));
     }
     case U_LOG: return mrt_z_log(z);
-    case U_LOG2:      /* real part log2|z| (closest to MATLAB, measured) */
-        return mrt_z_make(log2(hypot(z.re, z.im)), atan2(z.im, z.re) / M_LN2);
-    case U_LOG10:
-        return mrt_z_make(log10(hypot(z.re, z.im)), atan2(z.im, z.re) / M_LN10);
-    case U_LOG1P: {
-        double x1 = 1.0 + z.re, a = fabs(x1) > fabs(z.im) ? fabs(x1) : fabs(z.im);
-        if (a > 0.5 && a < 2.0 && isfinite(z.re) && isfinite(z.im)) {
-            return mrt_z_make(0.5 * log1p(z.re * (2.0 + z.re) + z.im * z.im), atan2(z.im, x1));
+    case U_LOG2:
+    case U_LOG10: {
+        /* log|z| / log(b) + i angle(z) / log(b), |z| halved near overflow */
+        double h, k = op == U_LOG2 ? M_LN2 : M_LN10;
+        if (z.im == 0.0) {
+            h = fabs(z.re);
+            return mrt_z_make(op == U_LOG2 ? log2_r(h) : mrt_fd_log10(h), z.re < 0.0 ? M_PI / k : 0.0);
         }
-        return mrt_z_log(mrt_z_make(x1, z.im));
+        if (fabs(z.re) > DBL_MAX / 2.0 || fabs(z.im) > DBL_MAX / 2.0) {
+            h = mrt_fd_hypot(z.re / 2.0, z.im / 2.0);
+            return mrt_z_make(op == U_LOG2 ? log2_r(h) + 1.0 : mrt_fd_log10(h) + 0.30102999566398120,
+                              mrt_fd_atan2(z.im, z.re) / k);
+        }
+        h = mrt_fd_hypot(z.re, z.im);
+        return mrt_z_make(op == U_LOG2 ? log2_r(h) : mrt_fd_log10(h), mrt_fd_atan2(z.im, z.re) / k);
+    }
+    case U_LOG1P: {
+        /* MATLAB (measured): log|1+z| = log1p(x^2 + 2x + y^2)/2 when
+           |x| < 1, otherwise log(1+z) */
+        if (z.im == 0.0 && z.re >= -1.0) {
+            return mrt_z_make(mrt_fd_log1p(z.re), 0.0);
+        }
+        if (fabs(z.re) < 1.0) {
+            double t = (z.re * z.re + 2.0 * z.re) + z.im * z.im;
+            if (isfinite(t)) {
+                return mrt_z_make(0.5 * mrt_fd_log1p(t), mrt_fd_atan2(z.im, 1.0 + z.re));
+            }
+        }
+        return mrt_z_log(mrt_z_make(1.0 + z.re, z.im));
     }
     case U_POW2: return mrt_z_exp(mrt_z_make(M_LN2 * z.re, M_LN2 * z.im));
-    case U_NEXTPOW2: *isr = 1; return mrt_z_make(nextpow2_r(hypot(z.re, z.im)), 0.0);
+    case U_NEXTPOW2: *isr = 1; return mrt_z_make(nextpow2_r(mrt_fd_hypot(z.re, z.im)), 0.0);
     case U_SIN: return mrt_z_sin(z);
     case U_COS: return mrt_z_cos(z);
     case U_TAN: return mrt_z_tan(z);
@@ -565,22 +619,22 @@ static int unary(mrt_ctx *c, int op, int nout, mrt_val **out, int nin, mrt_val *
                 break;
             case U_EXP:
                 for (; k < n; k++) {
-                    re[k] = exp(xs[k]);
+                    re[k] = mrt_fd_exp(xs[k]);
                 }
                 break;
             case U_SIN:
                 for (; k < n; k++) {
-                    re[k] = sin(xs[k]);
+                    re[k] = mrt_fd_sin(xs[k]);
                 }
                 break;
             case U_COS:
                 for (; k < n; k++) {
-                    re[k] = cos(xs[k]);
+                    re[k] = mrt_fd_cos(xs[k]);
                 }
                 break;
             case U_LOG:
                 for (; k < n && !(xs[k] < 0.0); k++) {
-                    re[k] = log(xs[k]);
+                    re[k] = mrt_fd_log(xs[k]);
                 }
                 break;
             case U_SQRT:
@@ -950,10 +1004,10 @@ static double sinpi_r(double t)
     r = (t - 0.5 * n) * M_PI;
     m = (int)fmod(fmod(n, 4.0) + 4.0, 4.0);
     switch (m) {
-    case 0: return sin(r);
-    case 1: return cos(r);
-    case 2: return r == 0.0 ? 0.0 : -sin(r);
-    default: return -cos(r);
+    case 0: return mrt_fd_sin(r);
+    case 1: return mrt_fd_cos(r);
+    case 2: return r == 0.0 ? 0.0 : -mrt_fd_sin(r);
+    default: return -mrt_fd_cos(r);
     }
 }
 
@@ -964,6 +1018,9 @@ static double pow_r(double x, double y, int *cx, mrt_z *zr)
     *cx = 0;
     if (isnan(x) || isnan(y)) {
         return NAN;              /* MATLAB: 1^NaN and NaN^0 are NaN */
+    }
+    if (isinf(y) && fabs(x) == 1.0) {
+        return 1.0;              /* MATLAB: (+-1)^(+-Inf) is 1 (fdlibm: NaN) */
     }
     if (x < 0.0 && isfinite(y) && y != floor(y)) {
         /* MATLAB: exp(y*log(x)) on the complex plane (sqrt for y = 0.5) */
@@ -977,7 +1034,7 @@ static double pow_r(double x, double y, int *cx, mrt_z *zr)
     if (y == 2.0) {
         return x * x;            /* MATLAB (and Coder): x^2 is x*x */
     }
-    return pow(x, y);
+    return mrt_fd_pow(x, y);
 }
 
 static double atan2_r(double y, double x)
@@ -1574,13 +1631,13 @@ int mrt_bi_nthroot(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     mrt__iter_init(&it, nd, y->dim, x, n);
     for (k = 0; k < y->n; k++, mrt__iter_next(&it)) {
         double xv = mrt__getd(x, it.ia), nv = mrt__getd(n, it.ib), r;
-        r = pow(fabs(xv), 1.0 / nv);
+        r = mrt_fd_pow(fabs(xv), 1.0 / nv);
         if (xv < 0.0) {
             r = -r;
         }
         /* one Newton correction, as MATLAB does, where it helps */
         if (isfinite(r) && r != 0.0 && isfinite(xv)) {
-            double p = pow(r, nv);
+            double p = mrt_fd_pow(r, nv);
             if (isfinite(p) && p != 0.0) {
                 r = r - (p - xv) / (nv * p / r);
             }

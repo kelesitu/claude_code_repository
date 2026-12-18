@@ -443,8 +443,8 @@ static mrt_z zmeanof(mrt_z a, mrt_z b, int cplx)
     if (!cplx) {
         return mrt_z_make(meanof(a.re, b.re), 0.0);
     }
-    ha = hypot(a.re, a.im);
-    hb = hypot(b.re, b.im);
+    ha = mrt_fd_hypot(a.re, a.im);
+    hb = mrt_fd_hypot(b.re, b.im);
     if (ha == 0.0 || hb == 0.0) {
         same = ha == hb;
     } else {
@@ -721,7 +721,7 @@ static int var_std(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
                         continue;
                     }
                     if (x->cplx) {
-                        double dr = v.re - mu.re, di = v.im - mu.im, h = hypot(dr, di);
+                        double dr = v.re - mu.re, di = v.im - mu.im, h = mrt_fd_hypot(dr, di);
                         a2 = (isnan(dr) || isnan(di)) ? NAN : h * h;
                     } else {
                         double d = v.re - mu.re;

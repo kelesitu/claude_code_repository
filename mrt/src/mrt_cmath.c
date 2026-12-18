@@ -1,7 +1,7 @@
 /*
  * mrt_cmath.c - complex elementary functions (principal values, C99
  * Annex G branch cuts with signed zeros; Kahan's formulas for the
- * inverse functions).
+ * inverse functions), on fdlibm and in the order MATLAB rounds them.
  */
 #include "mrt_internal.h"
 
@@ -40,89 +40,17 @@ mrt_z mrt_z_div(mrt_z a, mrt_z b)
     return mrt_z_make((a.re * r + a.im) / d, (a.im * r - a.re) / d);
 }
 
-/* a with the low 32 bits of its significand cleared (exact split) */
-static double hi_part(double a)
-{
-    uint64_t u;
-    memcpy(&u, &a, sizeof u);
-    u &= (uint64_t)0xFFFFFFFF00000000u;
-    memcpy(&a, &u, sizeof a);
-    return a;
-}
-
-/* sqrt(x^2 + y^2) the way MATLAB's abs rounds: the classic fdlibm
-   arrangement, which splits the larger operand so that x^2 + y^2 is
-   formed almost exactly before the square root */
+/* sqrt(x^2 + y^2) as MATLAB's abs and hypot round: fdlibm's hypot (an
+   Inf part gives Inf, otherwise a NaN part NaN) */
 double mrt__hypot(double x, double y)
 {
-    double a = fabs(x), b = fabs(y), w, t1, t2, r;
-    int ea, eb, k = 0;
-    if (isinf(a) || isinf(b)) {
-        return INFINITY;
-    }
-    if (isnan(a) || isnan(b)) {
-        return NAN;
-    }
-    if (b > a) {
-        w = a;
-        a = b;
-        b = w;
-    }
-    if (b == 0.0) {
-        return a;
-    }
-    frexp(a, &ea);
-    frexp(b, &eb);
-    if (ea - eb > 60) {
-        return a + b;                       /* b is below half an ulp of a */
-    }
-    if (ea > 500) {                         /* squares would overflow */
-        a = ldexp(a, -600);
-        b = ldexp(b, -600);
-        k = 600;
-    } else if (eb < -500) {                 /* squares would underflow */
-        a = ldexp(a, 600);
-        b = ldexp(b, 600);
-        k = -600;
-    }
-    w = a - b;
-    if (w > b) {
-        t1 = hi_part(a);
-        t2 = a - t1;
-        r = sqrt(t1 * t1 - (b * (-b) - t2 * (a + t1)));
-    } else {
-        double y1 = hi_part(b), y2 = b - y1, a2 = a + a;
-        t1 = hi_part(a2);
-        t2 = a2 - t1;
-        r = sqrt(t1 * y1 - (w * (-w) - (t1 * y2 + t2 * b)));
-    }
-    return k ? ldexp(r, k) : r;
+    return mrt_fd_hypot(x, y);
 }
 
-/* atan2 in the classic fdlibm arrangement (atan(|y/x|), then the
-   quadrant from pi with its low part), which is how MATLAB's angle and
-   atan2 round */
+/* atan2 as MATLAB's angle and atan2 round: fdlibm's */
 double mrt__atan2(double y, double x)
 {
-    static const double pi_lo = 1.2246467991473531772e-16;
-    double z;
-    int ex, ey;
-    if (isnan(x) || isnan(y) || y == 0.0 || x == 0.0 || isinf(x) || isinf(y)) {
-        return atan2(y, x);
-    }
-    frexp(x, &ex);
-    frexp(y, &ey);
-    if (ey - ex > 60) {
-        z = 0.5 * M_PI + 0.5 * pi_lo;
-    } else if (x < 0.0 && ey - ex < -60) {
-        z = 0.0;
-    } else {
-        z = atan(fabs(y / x));
-    }
-    if (x > 0.0) {
-        return y < 0.0 ? -z : z;
-    }
-    return y < 0.0 ? (z - pi_lo) - M_PI : M_PI - (z - pi_lo);
+    return mrt_fd_atan2(y, x);
 }
 
 double mrt_z_abs(mrt_z a)
@@ -134,26 +62,29 @@ mrt_z mrt_z_exp(mrt_z a)
 {
     double e;
     if (a.im == 0.0) {
-        return mrt_z_make(exp(a.re), a.im);
+        return mrt_z_make(mrt_fd_exp(a.re), a.im);
     }
-    e = exp(a.re);
-    return mrt_z_make(e * cos(a.im), e * sin(a.im));
+    e = mrt_fd_exp(a.re);
+    return mrt_z_make(e * mrt_fd_cos(a.im), e * mrt_fd_sin(a.im));
 }
 
-mrt_z mrt_z_log(mrt_z a)
+mrt_z mrt_z_log(mrt_z z)
 {
-    double x = fabs(a.re), y = fabs(a.im), t;
-    if (x < y) {
-        t = x;
-        x = y;
-        y = t;
+    double x = fabs(z.re), y = fabs(z.im), a, b;
+    if (z.im == 0.0) {
+        return mrt_z_make(mrt_fd_log(x), z.re < 0.0 ? M_PI : 0.0);
     }
-    if (x > 0.5 && x < 2.0 && isfinite(y)) {
-        /* |z| near 1: log|z| = log1p((x-1)(x+1) + y^2)/2 keeps the
-           digits that log(hypot()) loses */
-        return mrt_z_make(0.5 * log1p((x - 1.0) * (x + 1.0) + y * y), atan2(a.im, a.re));
+    if (x > DBL_MAX / 2.0 || y > DBL_MAX / 2.0) {
+        return mrt_z_make(mrt_fd_log(mrt_fd_hypot(z.re / 2.0, z.im / 2.0)) + M_LN2, mrt_fd_atan2(z.im, z.re));
     }
-    return mrt_z_make(log(hypot(a.re, a.im)), atan2(a.im, a.re));
+    a = x > y ? x : y;
+    b = x > y ? y : x;
+    if (a >= 0.5 && a <= 1.0) {
+        /* |z| near 1: log|z| = log1p((a^2 - 1) + b^2) / 2, the larger part
+           a (MATLAB's rounding, measured) */
+        return mrt_z_make(0.5 * mrt_fd_log1p((a * a - 1.0) + b * b), mrt_fd_atan2(z.im, z.re));
+    }
+    return mrt_z_make(mrt_fd_log(mrt_fd_hypot(z.re, z.im)), mrt_fd_atan2(z.im, z.re));
 }
 
 mrt_z mrt_z_sqrt(mrt_z a)
@@ -179,7 +110,7 @@ mrt_z mrt_z_sqrt(mrt_z a)
         t = sqrt(fabs(a.im) * 0.5);
         return mrt_z_make(t, copysign(t, a.im));
     }
-    t = sqrt((fabs(a.re) + hypot(a.re, a.im)) * 0.5);
+    t = sqrt((fabs(a.re) + mrt_fd_hypot(a.re, a.im)) * 0.5);
     if (a.re >= 0.0) {
         return mrt_z_make(t, a.im / (2.0 * t));
     }
@@ -202,72 +133,91 @@ mrt_z mrt_z_pow(mrt_z a, mrt_z b)
 mrt_z mrt_z_sin(mrt_z a)
 {
     if (a.im == 0.0) {
-        return mrt_z_make(sin(a.re), a.im * cos(a.re));
+        return mrt_z_make(mrt_fd_sin(a.re), a.im * mrt_fd_cos(a.re));
     }
     if (a.re == 0.0) {
-        return mrt_z_make(a.re, sinh(a.im));
+        return mrt_z_make(a.re, mrt_fd_sinh(a.im));
     }
-    return mrt_z_make(sin(a.re) * cosh(a.im), cos(a.re) * sinh(a.im));
+    return mrt_z_make(mrt_fd_sin(a.re) * mrt_fd_cosh(a.im), mrt_fd_cos(a.re) * mrt_fd_sinh(a.im));
 }
 
 mrt_z mrt_z_cos(mrt_z a)
 {
     if (a.im == 0.0) {
-        return mrt_z_make(cos(a.re), -sin(a.re) * a.im);
+        return mrt_z_make(mrt_fd_cos(a.re), -mrt_fd_sin(a.re) * a.im);
     }
     if (a.re == 0.0) {
-        return mrt_z_make(cosh(a.im), 0.0);
+        return mrt_z_make(mrt_fd_cosh(a.im), 0.0);
     }
-    return mrt_z_make(cos(a.re) * cosh(a.im), -sin(a.re) * sinh(a.im));
+    return mrt_z_make(mrt_fd_cos(a.re) * mrt_fd_cosh(a.im), -mrt_fd_sin(a.re) * mrt_fd_sinh(a.im));
 }
 
+/* (ar + i ai) / (1 + i bi) as MATLAB's tan and tanh divide (Smith's
+   algorithm on a denominator of real part 1) */
+static mrt_z div_one(double ar, double ai, double bi)
+{
+    double b, d;
+    if (bi == 0.0) {
+        if (ai == 0.0) {
+            return mrt_z_make(ar, 0.0);
+        }
+        if (ar == 0.0) {
+            return mrt_z_make(0.0, ai);
+        }
+        return mrt_z_make(ar, ai);
+    }
+    b = fabs(bi);
+    if (b < 1.0) {
+        d = bi * bi + 1.0;
+        return mrt_z_make((ar + bi * ai) / d, (ai - bi * ar) / d);
+    }
+    if (b == 1.0) {
+        b = bi > 0.0 ? 0.5 : -0.5;
+        return mrt_z_make(ar * 0.5 + ai * b, ai * 0.5 - ar * b);
+    }
+    b = 1.0 / bi;
+    d = bi + b;
+    return mrt_z_make((b * ar + ai) / d, (b * ai - ar) / d);
+}
+
+/* tan(x + iy) = (tan x + i tanh y) / (1 - i tan x tanh y) */
 mrt_z mrt_z_tan(mrt_z a)
 {
-    double d;
+    double t, h;
     if (a.im == 0.0) {
-        return mrt_z_make(tan(a.re), a.im);
+        return mrt_z_make(mrt_fd_tan(a.re), 0.0);
     }
-    if (a.re == 0.0) {
-        return mrt_z_make(a.re, tanh(a.im));
-    }
-    if (fabs(a.im) > 20.0) {
-        /* tan(x + iy) -> +-i as |y| -> inf */
-        double e = exp(-2.0 * fabs(a.im));
-        return mrt_z_make(4.0 * sin(a.re) * cos(a.re) * e, copysign(1.0, a.im));
-    }
-    d = cos(2.0 * a.re) + cosh(2.0 * a.im);
-    return mrt_z_make(sin(2.0 * a.re) / d, sinh(2.0 * a.im) / d);
+    t = mrt_fd_tan(a.re);
+    h = mrt_fd_tanh(a.im);
+    return div_one(t, h, -t * h);
 }
 
 mrt_z mrt_z_sinh(mrt_z a)
 {
     if (a.im == 0.0) {
-        return mrt_z_make(sinh(a.re), a.im);
+        return mrt_z_make(mrt_fd_sinh(a.re), a.im);
     }
-    return mrt_z_make(sinh(a.re) * cos(a.im), cosh(a.re) * sin(a.im));
+    return mrt_z_make(mrt_fd_sinh(a.re) * mrt_fd_cos(a.im), mrt_fd_cosh(a.re) * mrt_fd_sin(a.im));
 }
 
 mrt_z mrt_z_cosh(mrt_z a)
 {
     if (a.im == 0.0) {
-        return mrt_z_make(cosh(a.re), a.im * sinh(a.re));
+        return mrt_z_make(mrt_fd_cosh(a.re), a.im * mrt_fd_sinh(a.re));
     }
-    return mrt_z_make(cosh(a.re) * cos(a.im), sinh(a.re) * sin(a.im));
+    return mrt_z_make(mrt_fd_cosh(a.re) * mrt_fd_cos(a.im), mrt_fd_sinh(a.re) * mrt_fd_sin(a.im));
 }
 
+/* tanh(x + iy) = (tanh x + i tan y) / (1 + i tanh x tan y) */
 mrt_z mrt_z_tanh(mrt_z a)
 {
-    double d;
+    double h, t;
     if (a.im == 0.0) {
-        return mrt_z_make(tanh(a.re), a.im);
+        return mrt_z_make(mrt_fd_tanh(a.re), 0.0);
     }
-    if (fabs(a.re) > 20.0) {
-        /* tanh(x + iy) -> +-1 as |x| -> inf */
-        double e = exp(-2.0 * fabs(a.re));
-        return mrt_z_make(copysign(1.0, a.re), 4.0 * sin(a.im) * cos(a.im) * e);
-    }
-    d = cosh(2.0 * a.re) + cos(2.0 * a.im);
-    return mrt_z_make(sinh(2.0 * a.re) / d, sin(2.0 * a.im) / d);
+    h = mrt_fd_tanh(a.re);
+    t = mrt_fd_tan(a.im);
+    return div_one(h, t, h * t);
 }
 
 /* asinh at infinite arguments (C99 Annex G values, as MATLAB gives) */
@@ -301,8 +251,8 @@ mrt_z mrt_z_asin(mrt_z z)
     }
     s1 = mrt_z_sqrt(mrt_z_make(1.0 - z.re, -z.im));
     s2 = mrt_z_sqrt(mrt_z_make(1.0 + z.re, z.im));
-    return mrt_z_make(atan2(z.re, s1.re * s2.re - s1.im * s2.im),
-                      asinh(s1.re * s2.im - s1.im * s2.re));
+    return mrt_z_make(mrt_fd_atan2(z.re, s1.re * s2.re - s1.im * s2.im),
+                      mrt_fd_asinh(s1.re * s2.im - s1.im * s2.re));
 }
 
 mrt_z mrt_z_acos(mrt_z z)
@@ -314,8 +264,8 @@ mrt_z mrt_z_acos(mrt_z z)
     }
     s1 = mrt_z_sqrt(mrt_z_make(1.0 - z.re, -z.im));
     s2 = mrt_z_sqrt(mrt_z_make(1.0 + z.re, z.im));
-    return mrt_z_make(2.0 * atan2(s1.re, s2.re),
-                      asinh(s2.re * s1.im - s2.im * s1.re));
+    return mrt_z_make(2.0 * mrt_fd_atan2(s1.re, s2.re),
+                      mrt_fd_asinh(s2.re * s1.im - s2.im * s1.re));
 }
 
 /* asinh(z) = -i asin(iz) */
@@ -333,28 +283,55 @@ mrt_z mrt_z_acosh(mrt_z z)
 {
     mrt_z s1 = mrt_z_sqrt(mrt_z_make(z.re - 1.0, z.im));
     mrt_z s2 = mrt_z_sqrt(mrt_z_make(z.re + 1.0, z.im));
-    return mrt_z_make(asinh(s1.re * s2.re + s1.im * s2.im),
-                      2.0 * atan2(s1.im, s2.re));
+    return mrt_z_make(mrt_fd_asinh(s1.re * s2.re + s1.im * s2.im),
+                      2.0 * mrt_fd_atan2(s1.im, s2.re));
 }
 
-/* atanh(z) = (log(1+z) - log(1-z)) / 2 */
+/* atanh as MATLAB computes it: Kahan's algorithm ("Branch cuts for
+   complex elementary functions"), the real function on [-1, 1] */
 mrt_z mrt_z_atanh(mrt_z z)
 {
-    mrt_z a, b;
-    if (isinf(z.re) || isinf(z.im)) {
-        return mrt_z_make(isnan(z.re) ? 0.0 : copysign(0.0, z.re),
-                          isnan(z.im) ? z.im : copysign(M_PI / 2.0, z.im));
+    double xr = fabs(z.re), xi = fabs(z.im), t;
+    if (z.im == 0.0 && !(xr > 1.0)) {
+        return mrt_z_make(mrt_fd_atanh(z.re), 0.0);
     }
-    a = mrt_z_log(mrt_z_make(1.0 + z.re, z.im));
-    b = mrt_z_log(mrt_z_make(1.0 - z.re, -z.im));
-    /* real part log(|1+z|^2 / |1-z|^2) / 4 = log1p(4x / ((1-x)^2 + y^2)) / 4,
-       without the cancellation of the difference of the logarithms */
-    {
-        double d = (1.0 - z.re) * (1.0 - z.re) + z.im * z.im;
-        double u = (d > 0.0 && !isinf(d)) ? 4.0 * z.re / d : NAN;
-        double re = fabs(u) <= 0.5 ? 0.25 * log1p(u) : 0.5 * (a.re - b.re);
-        return mrt_z_make(re + 0.0, 0.5 * (a.im - b.im));   /* +0 like the difference */
+    if (xr > KAHAN_THETA || xi > KAHAN_THETA) {
+        /* atanh(z) = 1/z + i pi/2 sign(im z) to working precision */
+        if (xi == 0.0) {
+            xr = 1.0 / xr;
+        } else if (xr == 0.0) {
+            xr = 0.0;
+        } else if (xr > xi) {
+            t = xi / xr;
+            xr = 1.0 / (xr + t * xi);
+        } else if (xi == xr) {
+            xr = 0.5 / xr;
+        } else {
+            t = xr / xi;
+            xr = t / (xi + t * xr);
+        }
+        xi = M_PI / 2.0;
+    } else if (xr == 1.0) {
+        xr = mrt_fd_log(sqrt(sqrt(xi * xi + 4.0)) / sqrt(xi + KAHAN_RHO));
+        xi = (mrt_fd_atan((xi + KAHAN_RHO) / 2.0) + M_PI / 2.0) / 2.0;
+    } else {
+        t = xi + KAHAN_RHO;
+        xi = mrt_fd_atan2(2.0 * xi, (1.0 - xr) * (xr + 1.0) - t * t) / 2.0;
+        t = 4.0 * (xr / ((1.0 - xr) * (1.0 - xr) + t * t));
+        if (fabs(t) > 4503599627370496.0 || !isfinite(t)) {
+            t = mrt_fd_log(t + 1.0);
+        } else if (!(fabs(t) < DBL_EPSILON)) {
+            t = mrt_fd_log1p(t);
+        }
+        xr = t / 4.0;
     }
+    if (z.re < 0.0) {
+        xr = -xr;
+    }
+    if (z.im < 0.0 || (z.im == 0.0 && z.re < -1.0)) {
+        xi = -xi;
+    }
+    return mrt_z_make(xr, xi);
 }
 
 /* atan(z) = -i atanh(iz) */
