@@ -1609,10 +1609,17 @@ if k == 'o'
 end
 end
 
-function [lv, req] = ew_leaves(e, G, lv, req, sc)
+function [lv, req, alt] = ew_leaves(e, G, lv, req, sc, alt)
 % the operands of a fused expression, in evaluation order; req: the
 % array operands must have one element (sc: e is such an operand of *,
-% / or ^, which are element-wise only on a scalar)
+% / or ^, which are element-wise only on a scalar). alt: rows [a1 a2 b1
+% b2], a * b of two operands that may each be arrays (the operands lv(a1
+% .. a2) of a, lv(b1 .. b2) of b): element-wise when either is a scalar,
+% so the loop needs b's array operands to have one element when one of
+% a's has more (the mask the code computes, ew_mask)
+if nargin < 6
+    alt = zeros(0, 4);
+end
 if ewkind(e, G) ~= 'o'
     lv{end + 1} = e;
     req(end + 1) = sc;
@@ -1620,18 +1627,17 @@ if ewkind(e, G) ~= 'o'
 end
 if strcmp(e.k, 'index')
     for i = 2:numel(e.a)
-        [lv, req] = ew_leaves(e.a{i}, G, lv, req, sc);
+        [lv, req, alt] = ew_leaves(e.a{i}, G, lv, req, sc, alt);
     end
     return;
 end
 sa = sc;
 sb = sc;
+either = false;
 if strcmp(e.k, 'binop')
     switch e.s
         case '*'
-            if ~ewscalar(e.a{1}, G) && ~ewscalar(e.a{2}, G)
-                sa = true;
-            end
+            either = ~sc && ~ewscalar(e.a{1}, G) && ~ewscalar(e.a{2}, G);
         case '/'
             if ~ewscalar(e.a{2}, G)
                 sb = true;
@@ -1641,9 +1647,30 @@ if strcmp(e.k, 'binop')
             sb = true;
     end
 end
-[lv, req] = ew_leaves(e.a{1}, G, lv, req, sa);
+a1 = numel(lv) + 1;
+[lv, req, alt] = ew_leaves(e.a{1}, G, lv, req, sa, alt);
+b1 = numel(lv) + 1;
 if numel(e.a) > 1
-    [lv, req] = ew_leaves(e.a{2}, G, lv, req, sb);
+    [lv, req, alt] = ew_leaves(e.a{2}, G, lv, req, sb, alt);
+end
+if either
+    alt(end + 1, :) = [a1, b1 - 1, b1, numel(lv)];
+end
+end
+
+function m = ew_mask(req, alt, iD, names)
+% the C expression of the operands that must have one element (bit k: the
+% k-th array operand, iD(k)): those of req, and for each row of alt the
+% array operands of b when one of a's has more than one
+m = sprintf('0x%xu', sum(2 .^ (find(req(iD)) - 1)));
+for k = 1:size(alt, 1)
+    ia = find(iD >= alt(k, 1) & iD <= alt(k, 2));
+    ib = find(iD >= alt(k, 3) & iD <= alt(k, 4));
+    if isempty(ia) || isempty(ib)
+        continue;
+    end
+    ca = strjoin(cellfun(@(x) [x '->n == 1'], names(iD(ia)), 'UniformOutput', false), ' && ');
+    m = sprintf('%s | ((%s) ? 0u : 0x%xu)', m, ca, sum(2 .^ (ib - 1)));
 end
 end
 
@@ -1659,7 +1686,7 @@ if isfield(G, 'ewdst')
     ewdst = G.ewdst;
     G.ewdst = '';
 end
-[lv, req] = ew_leaves(e, G, {}, false(1, 0), false);
+[lv, req, alt] = ew_leaves(e, G, {}, false(1, 0), false);
 n = numel(lv);
 kinds = repmat('d', 1, n);
 for i = 1:n
@@ -1717,7 +1744,7 @@ if isempty(iD)
     return;
 end
 [r, G] = newtemp(G);
-mask = sum(2 .^ (find(req(iD)) - 1));
+mask = ew_mask(req, alt, iD, names);
 args = strjoin(names(iD), ', ');
 if strcmp(red, 'sum')
     [L, G] = ew_sum_loop(e, G, L, r, x, names, iD, views, vtmp, vdecl, mask, args, kinds);
@@ -1729,7 +1756,7 @@ if ~isempty(ewdst)
     dst = ewdst;
 end
 L{end + 1} = '{';
-L{end + 1} = sprintf('    int ew_ = mrt_g_ew(c, &%s, %s, 0x%xu, %d, %s);', r, dst, mask, numel(iD), args);
+L{end + 1} = sprintf('    int ew_ = mrt_g_ew(c, &%s, %s, %s, %d, %s);', r, dst, mask, numel(iD), args);
 L{end + 1} = '    if (ew_ < 0) {';
 L{end + 1} = ['        ' gofail(G)];
 L{end + 1} = '    }';
@@ -1766,7 +1793,7 @@ function [L, G] = ew_sum_loop(e, G, L, r, x, names, iD, views, vtmp, vdecl, mask
 [Lg, ~, G] = ew_generic(e, G, names, kinds, 0, re);
 L{end + 1} = '{';
 L{end + 1} = '    mrt_int n_ = 0;';
-L{end + 1} = sprintf('    int ew_ = mrt_g_ewv(c, &n_, 0x%xu, %d, %s);', mask, numel(iD), args);
+L{end + 1} = sprintf('    int ew_ = mrt_g_ewv(c, &n_, %s, %d, %s);', mask, numel(iD), args);
 L{end + 1} = '    if (ew_ == 0) {';
 for j = iD
     L{end + 1} = sprintf('        const double *p%d_ = (const double *)%s->data;', j, names{j}); %#ok<AGROW>
