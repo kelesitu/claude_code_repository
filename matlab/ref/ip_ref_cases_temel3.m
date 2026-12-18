@@ -7,12 +7,15 @@ function cases = ip_ref_cases_temel3()
 %   functions (sind ... atand), complex log near |z| = 1, complex log1p,
 %   expm1 and power, on dense grids of fixed values. exist() tells which
 %   of these functions are .m files (2) and which are built in (5).
+%   The 'ozel' section multiplies and divides complex special values (Inf,
+%   NaN, signed zeros) in every combination of parts.
 %
 %   Only fixed values are used.
 L = {};
 L = ip_ref_section(L, 'temel3/var', @() sec_var());
 L = ip_ref_section(L, 'temel3/derece', @() sec_derece());
 L = ip_ref_section(L, 'temel3/karmasik', @() sec_karmasik());
+L = ip_ref_section(L, 'temel3/ozel', @() sec_ozel());
 cases = [L{:}];
 end
 
@@ -95,4 +98,54 @@ L = ev(L, 'power/z_s2', 'power', {z, -0.45});
 L = ev(L, 'power/z_z', 'power', {z, 0.4 - 0.7i});
 L = ev(L, 'power/s_z', 'power', {2.5, z});
 L = ev(L, 'power/z_tam', 'power', {z, 3});
+end
+
+% ------------------------------------------------------------------------
+function L = sec_ozel()
+% complex special values in every combination of real and imaginary parts:
+% the Inf/NaN/signed-zero rules of times, mtimes with a scalar, prod and
+% cumprod along both dimensions, rdivide, power, sqrt, log and exp
+L = {};
+v = [Inf, -Inf, NaN, 0, -0, 1, -1, 0.5];
+[re, im] = ndgrid(v, v);
+z = complex(re(:), im(:));
+L = ev(L, 'times', 'times', {z, z.'});
+L = ev(L, 'rdivide', 'rdivide', {z, z.'});
+L = ev(L, 'times_reel', 'times', {z, v});
+L = ev(L, 'reel_times', 'times', {v.', z.'});
+L = ev(L, 'rdivide_reel', 'rdivide', {z, v});
+L = ev(L, 'reel_rdivide', 'rdivide', {v.', z.'});
+s = {complex(Inf, Inf), complex(Inf, -1), complex(0, Inf), 0, -0, complex(0, -0), ...
+    complex(-0, -0), NaN, Inf, complex(NaN, 1), 2};
+for k = 1:numel(s)
+    L = ev(L, sprintf('mtimes_s/%d', k), 'mtimes', {s{k}, z.'});
+    L = ev(L, sprintf('s_mtimes/%d', k), 'mtimes', {z, s{k}});
+end
+M = reshape(z(1:63), 7, 9);
+L = ev(L, 'prod/m1', 'prod', {M});
+L = ev(L, 'prod/m2', 'prod', {M, 2});
+L = ev(L, 'cumprod/m1', 'cumprod', {M});
+L = ev(L, 'cumprod/m2', 'cumprod', {M, 2});
+P = [complex(Inf, -1) complex(NaN, 1); complex(0, Inf) complex(NaN, 0); complex(-0, -0) 1];
+L = ev(L, 'prod/p1', 'prod', {P});
+L = ev(L, 'prod/p2', 'prod', {P, 2});
+L = ev(L, 'prod/p_sutun', 'prod', {P(:, 1)});
+L = ev(L, 'prod/p_satir', 'prod', {P(:, 1).'});
+L = ev(L, 'cumprod/p1', 'cumprod', {P});
+L = ev(L, 'power/yarim', 'power', {z, 0.5});
+L = ev(L, 'power/iki', 'power', {z, 2});
+L = ev(L, 'power/uc', 'power', {z, 3});
+L = ev(L, 'power/eksi1', 'power', {z, -1});
+L = ev(L, 'power/z_iki', 'power', {z, complex(2, 0)});
+L = ev(L, 'mpower/iki', 'mpower', {complex(Inf, Inf), 2});
+L = ev(L, 'sqrt', 'sqrt', {z});
+L = ev(L, 'log', 'log', {z});
+L = ev(L, 'exp', 'exp', {z});
+L = ev(L, 'abs', 'abs', {z});
+L = ev(L, 'trapz', 'trapz', {M});
+L = ev(L, 'cumtrapz', 'cumtrapz', {M});
+L = ev(L, 'trapz_x', 'trapz', {[0 1 3 4 7 8 10], M});
+L = ev(L, 'cumtrapz_x', 'cumtrapz', {[0 1 3 4 7 8 10], M});
+L = ev(L, 'trapz_s', 'trapz', {0.5, M});
+L = ev(L, 'cumtrapz_s', 'cumtrapz', {0.5, M});
 end

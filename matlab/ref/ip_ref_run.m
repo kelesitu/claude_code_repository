@@ -31,7 +31,8 @@ function summary = ip_ref_run(varargin)
 %   the converter's test functions tests/m/conv/cv_*.m); rasgele2 (Faz1:
 %   randperm(n, k) paths and word use for many n and k); rasgele3 (Faz1:
 %   long randn runs on the legacy 'v5normal' generator); temel3 (Faz1:
-%   degree functions and complex log/log1p/expm1/power on dense grids).
+%   degree functions, complex log/log1p/expm1/power on dense grids, and
+%   complex products and quotients of Inf, NaN and signed zeros).
 %
 %   Please send back the whole matlab/ref/out folder (for example by
 %   committing it to the dev branch). If the summary lists script errors

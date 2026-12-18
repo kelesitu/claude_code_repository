@@ -157,6 +157,7 @@ double mrt__mt_double(mrt_rng *r);
 /* complex arithmetic (mrt_cmath.c) */
 mrt_z mrt_z_make(double re, double im);
 mrt_z mrt_z_mul(mrt_z a, mrt_z b);
+mrt_z mrt__zmul(mrt_z x, mrt_z y);   /* MATLAB's element-wise product (times, prod) */
 mrt_z mrt_z_div(mrt_z a, mrt_z b);
 double mrt_z_abs(mrt_z a);
 double mrt__hypot(double x, double y);

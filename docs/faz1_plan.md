@@ -329,7 +329,7 @@ MATLAB verisi (`ref_donustur.mat`, R2019b) geldikten sonra 137 vakanın 133'ü a
 - **Tam sayı:** tam sayı ile skaler olmayan double işlemi `MATLAB:mixedClasses` verir; `cumsum`/`cumprod` tam sayı sınıfını korur (`sum`/`prod` double); `rem(x, 0)` 0, `mod(x, 0)` x; iki skaler olmayan tam sayı matrisin çarpımı "MTIMES (*) is not fully supported for integer classes. At least one argument must be scalar." verir. Tam sayı kabul etmeyen fonksiyonun R2019b iletisi "Undefined function 'AD' for input arguments of type 'SINIF'." biçimindedir.
 - **Fonksiyon tutamacı:** `f(:)` "Input arguments to function include colon operator..." hatası verir.
 
-Kalan farklar: karmaşık `int16` (mrt'de karmaşık tam sayı yok), sin/cos/tan ve karmaşık atan/asinh'te MATLAB'ın vektör matematik kütüphanesinden gelen 4 ulp, karmaşık sonsuz çarpımında NaN sanal kısım (temel2'deki bilinen karmaşık sonsuz ailesi).
+Kalan fark (Linux, donustur 135/137): karmaşık `int16` (tam sayı diziye karmaşık değer atanınca MATLAB karmaşık tam sayı dizi kuruyor; mrt'de karmaşık tam sayı yok, bilinçli sınır). Eski 4 ulp farkları fdlibm ile, karmaşık sonsuz çarpımındaki NaN sanal kısım MATLAB'ın karmaşık çarpma kuralıyla kapandı (aşağıdaki iki bölüm).
 
 `tests/py/ref_temel_check.py --each` bir hücre çıktısındaki bütün farklı elemanları listeler (varsayılan: ilk fark).
 
@@ -365,6 +365,20 @@ Kalan farklar: karmaşık `int16` (mrt'de karmaşık tam sayı yok), sin/cos/tan
   - karmaşık `log1p`: |x| < 1 iken `log1p(x²+2x+y²)/2`, öteki yerlerde `log(1+z)`.
 - **Sonuç (Linux, ref_temel 0 ulp):** bit bit aynı vaka sayısı 5130'dan 5338'e çıktı (5385 vakadan). Kalanlar: `sind`/`cosd`/`tand`/`asind`/`acosd`/`atand` (MATLAB'ın formülü bilinmiyor: ne `(180/pi)*atan` ne `sinpi` düzeni), karmaşık `expm1` ve karmaşık `power` (1-2 ulp), `gamma` (1 ulp). Bunlar için `ip_ref_run('temel3')` sabit ızgaralarda MATLAB değerlerini toplar.
 - **Hız (Linux, glibc ile, çağrı başına):** `exp` 6.8/3.8 ns, `log` 5.6/3.6 ns, `pow` 61/16.5 ns; `sin`, `cos`, `tan`, `atan`, `atan2`, `hypot`, `log1p` aynı. MATLAB da aynı bedeli ödüyor; Coder ise platform kütüphanesini kullanıyor.
+- **gamma (1 ulp):** negatif girdide yansıma formülündeki `sin(pi*t)`'yi MATLAB, `sin(t*pi)`'den daha doğru hesaplıyor (x = -0.2497 için doğru yuvarlanmış `sinpi` gerekiyor, ama x = -0.1007'de düz `sin` sonucu tutuyor). Yani MATLAB'ın kendi `sinpi` yordamı var; `temel3`'teki `sinpi`/`cospi` ızgarası bunu ortaya çıkaracak.
+
+## Karmaşık çarpma ve bölme (MATLAB'ın Inf/NaN kuralları)
+
+temel2'deki `karmasik/*` ölçümlerinden (R2019b), `mrt__zmul` ve `mrt_z_div` (mrt_cmath.c):
+
+- Sanal kısmı sıfır olan değer **gerçel**, gerçel kısmı sıfır (sanal kısmı sıfırdan farklı) olan değer **sanal** sayılır. Böyle bir değerin sıfır kısmı çarpıma yalnızca işaretli sıfır katar; `Inf*0` orada NaN üretmez (ör. `(-Inf+0i).*(0+1i)` = `-0 - Inf i`).
+- İki gerçel değerin çarpımı gerçel çarpımdır, sanal kısım +0 (`(NaN+0i).*(-0-0i)` = `NaN+0i`).
+- İki karmaşık değerin ikisi de sonsuz kısım taşıyorsa ve sonuç NaN çıkarsa, birim kutulanmış çarpımın yönü alınır (`(Inf+Inf i)^2` = `0 + Inf i`).
+- Bunların dışında, sonucun bir kısmı NaN ise ikisi de NaN olur (`(NaN+1i)*0.5` = `NaN+NaN i`); toplama ve bölmede böyle bir şey yok (`(NaN+1i)/2` = `NaN + 0.5i`).
+- Bölme: gerçel bölende gerçel/sanal bölünenin sıfır kısmı +0; sanal bölende (`i*d`) sonuç `(b/d, (0-a)/d)`; öteki durumlarda Smith algoritması.
+- `times`, skaler `mtimes`, `prod`, `cumprod`, küçük tam sayı üslü karmaşık `power` bu çarpımı kullanır. `trapz`/`cumtrapz` MATLAB'ın .m sırasıyla: birim/skaler aralıkta `h*sum(...)/2` ve `h*cumsum(...)/2`, aralık vektöründe `diff(x).'*(...)/2` ve `cumsum(diff(x)/2.*(...))`.
+- Karmaşık `log`: |z| = 1'de gerçel kısım -0 (`log(1i)` = `-0 + pi/2 i`); argüman `-((1-a²)-b²)` biçiminde, değeri aynı.
+- Sonuç (Linux): temel2 FAIL 31'den 12'ye (karmaşık vakalarda 29'dan 10'a), ref_temel FAIL 11'den 9'a, donustur 133'ten 135'e (cv_ewfn'deki skaler × karmaşık vektör), km bir alan daha. Kalanlar: `(Inf+Inf i)` ile sıfırın çarpımı (MATLAB `0+NaN i` ya da `NaN+0i` veriyor, sıfırların işaretine göre; kural bulunamadı), dış çarpımda BLAS farkı (Linux'taki BLAS, MATLAB'ın MKL'i değil) ve `(Inf-1i).^0.5` sanal kısmının işareti. `temel3`'ün `ozel` bölümü (Inf, -Inf, NaN, ±0, 1, -1, 0.5'in bütün karmaşık birleşimleriyle çarpma, bölme, skaler `mtimes`, iki yönde `prod`/`cumprod`, `power`, `sqrt`, `log`, `exp`, `trapz`) bunları kapatacak.
 
 ## Control/Robust modelleri C'de
 

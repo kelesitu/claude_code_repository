@@ -1107,19 +1107,19 @@ double mrt_k_atan2(double y, double x) { return atan2_r(y, x); }
 double mrt_k_hypot(double x, double y) { return hypot_r(x, y); }
 double mrt_k_sign(double x) { return sign_r(x); }
 
-/* integer power by repeated squaring (MATLAB's result for small integer
-   exponents of complex bases) */
+/* integer power by repeated squaring with MATLAB's element-wise product
+   (MATLAB's result for small integer exponents of complex bases) */
 static mrt_z zpow_int(mrt_z a, double e)
 {
     mrt_z r = mrt_z_make(1.0, 0.0);
     double n = fabs(e);
     while (n > 0) {
         if (fmod(n, 2.0) == 1.0) {
-            r = mrt_z_mul(r, a);
+            r = mrt__zmul(r, a);
         }
         n = floor(n / 2.0);
         if (n > 0) {
-            a = mrt_z_mul(a, a);
+            a = mrt__zmul(a, a);
         }
     }
     if (e < 0) {
@@ -1133,14 +1133,7 @@ static mrt_z bcplx(int op, mrt_z x, mrt_z y)
     switch (op) {
     case B_PLUS: return mrt_z_make(x.re + y.re, x.im + y.im);
     case B_MINUS: return mrt_z_make(x.re - y.re, x.im - y.im);
-    case B_TIMES:
-        if (x.im == 0.0) {
-            return mrt_z_make(x.re * y.re, x.re * y.im);
-        }
-        if (y.im == 0.0) {
-            return mrt_z_make(x.re * y.re, x.im * y.re);
-        }
-        return mrt_z_mul(x, y);
+    case B_TIMES: return mrt__zmul(x, y);
     case B_RDIVIDE: return mrt_z_div(x, y);
     case B_LDIVIDE: return mrt_z_div(y, x);
     case B_POWER:

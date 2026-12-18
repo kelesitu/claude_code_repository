@@ -20,15 +20,76 @@ mrt_z mrt_z_mul(mrt_z a, mrt_z b)
     return mrt_z_make(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
 }
 
-/* Smith's algorithm */
+/* the product of a zero part that is there only because its operand is
+   real or imaginary: a zero with the signs multiplied, whatever the
+   other factor (so Inf times it makes no NaN) */
+static double szero(double p, double q)
+{
+    return (signbit(p) != 0) != (signbit(q) != 0) ? -0.0 : 0.0;
+}
+
+static double zbox(double x)
+{
+    return copysign(isinf(x) ? 1.0 : 0.0, x);
+}
+
+/* element-wise complex product as MATLAB's times, prod and cumprod form
+   it (R2019b, measured on Inf, NaN and signed-zero operands):
+   - an operand with a zero imaginary part is real, one with a zero real
+     part and a nonzero imaginary part is imaginary; the zero part of
+     such an operand only gives signed zeros (szero);
+   - two real operands multiply as reals, imaginary part +0;
+   - two complex operands that both have an infinite part and give a NaN
+     part give the infinite direction of their unit-boxed product;
+   - otherwise a NaN in either part makes both parts NaN. */
+mrt_z mrt__zmul(mrt_z x, mrt_z y)
+{
+    double a = x.re, b = x.im, c = y.re, d = y.im, ac, bd, ad, bc, re, im;
+    int kx = b == 0.0 ? 0 : (a == 0.0 ? 1 : 2);
+    int ky = d == 0.0 ? 0 : (c == 0.0 ? 1 : 2);
+    if (kx == 0 && ky == 0) {
+        return mrt_z_make(a * c, 0.0);
+    }
+    ac = (kx == 1 || ky == 1) ? szero(a, c) : a * c;
+    bd = (kx == 0 || ky == 0) ? szero(b, d) : b * d;
+    ad = (kx == 1 || ky == 0) ? szero(a, d) : a * d;
+    bc = (kx == 0 || ky == 1) ? szero(b, c) : b * c;
+    re = ac - bd;
+    im = ad + bc;
+    if (isnan(re) || isnan(im)) {
+        if (kx == 2 && ky == 2 && (isinf(a) || isinf(b)) && (isinf(c) || isinf(d)) &&
+            !isnan(a) && !isnan(b) && !isnan(c) && !isnan(d)) {
+            double A = zbox(a), B = zbox(b), C = zbox(c), D = zbox(d);
+            re = A * C - B * D;
+            im = A * D + B * C;
+            re = re == 0.0 ? re : copysign(HUGE_VAL, re);
+            im = im == 0.0 ? im : copysign(HUGE_VAL, im);
+        } else {
+            re = NAN;
+            im = NAN;
+        }
+    }
+    return mrt_z_make(re, im);
+}
+
+/* Smith's algorithm, with MATLAB's rules for a real or imaginary divisor
+   (R2019b, temel2 karmasik/rdivide_*): a real or imaginary dividend
+   keeps its zero part as +0 over a real divisor, and over an imaginary
+   divisor i*d the imaginary part is (0 - re)/d */
 mrt_z mrt_z_div(mrt_z a, mrt_z b)
 {
     double r, d;
     if (b.im == 0.0) {
+        if (a.im == 0.0) {
+            return mrt_z_make(a.re / b.re, 0.0);
+        }
+        if (a.re == 0.0) {
+            return mrt_z_make(0.0, a.im / b.re);
+        }
         return mrt_z_make(a.re / b.re, a.im / b.re);
     }
     if (b.re == 0.0) {
-        return mrt_z_make(a.im / b.im, -a.re / b.im);
+        return mrt_z_make(a.im / b.im, (0.0 - a.re) / b.im);
     }
     if (fabs(b.re) >= fabs(b.im)) {
         r = b.im / b.re;
@@ -81,8 +142,10 @@ mrt_z mrt_z_log(mrt_z z)
     b = x > y ? y : x;
     if (a >= 0.5 && a <= 1.0) {
         /* |z| near 1: log|z| = log1p((a^2 - 1) + b^2) / 2, the larger part
-           a (MATLAB's rounding, measured) */
-        return mrt_z_make(0.5 * mrt_fd_log1p((a * a - 1.0) + b * b), mrt_fd_atan2(z.im, z.re));
+           a (MATLAB's rounding, measured), the argument formed as
+           -((1 - a^2) - b^2): the same value, and -0 on |z| = 1
+           (MATLAB: log(1i) = -0 + pi/2 i) */
+        return mrt_z_make(0.5 * mrt_fd_log1p(-((1.0 - a * a) - b * b)), mrt_fd_atan2(z.im, z.re));
     }
     return mrt_z_make(mrt_fd_log(mrt_fd_hypot(z.re, z.im)), mrt_fd_atan2(z.im, z.re));
 }

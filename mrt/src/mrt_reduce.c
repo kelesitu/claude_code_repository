@@ -344,14 +344,10 @@ static int zcmp(mrt_z a, mrt_z b, int cplx)
     return mrt__zcmp(a, b, cplx, 0);
 }
 
-/* complex product as MATLAB's prod/cumprod form it: two values with zero imaginary parts multiply
- * as reals (imaginary part +0), so NaN+0i times -0-0i is NaN+0i */
+/* complex product as MATLAB's prod/cumprod form it: the element-wise product of times */
 static mrt_z pmul(mrt_z a, mrt_z b)
 {
-    if (a.im == 0.0 && b.im == 0.0) {
-        return mrt_z_make(a.re * b.re, 0.0);
-    }
-    return mrt_z_mul(a, b);
+    return mrt__zmul(a, b);
 }
 
 static mrt_z zget(const mrt_val *x, mrt_int k)
@@ -1341,50 +1337,52 @@ static int trapz_core(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *con
     }
     for (q = 0; q < g.outer; q++) {
         for (i = 0; i < g.inner; i++) {
+            /* as trapz.m and cumtrapz.m form them: with unit or scalar spacing h,
+             * h * sum(y(1:m-1)+y(2:m)) / 2 and h * cumsum(...) / 2 (h times a complex
+             * sum is MATLAB's element-wise product, mrt__zmul); with a spacing vector,
+             * diff(x).' * (...) / 2 (a real row times a complex matrix, part by part)
+             * and cumsum(diff(x)/2 .* (...)) */
             mrt_z s = mrt_z_make(0.0, 0.0);
             int first = 1;
+            int unit = !x || x->n == 1;
+            double h1 = !x ? 1.0 : (x->n == 1 ? mrt__getd(x, 0) : 0.0);
             if (cum && g.len > 0) {
                 put(r, AT(&g, i, 0, q), mrt_z_make(0.0, 0.0));
             }
             for (k = 0; k + 1 < g.len; k++) {
                 mrt_z a = zget(Y, AT(&g, i, k, q)), b = zget(Y, AT(&g, i, k + 1, q));
-                mrt_z t = mrt_z_make(a.re + b.re, a.im + b.im);
-                double h;
-                if (!x) {
-                    h = 1.0;
-                } else if (x->n == 1) {
-                    h = mrt__getd(x, 0);
+                mrt_z t = mrt_z_make(a.re + b.re, a.im + b.im), v;
+                if (unit) {
+                    v = t;
+                } else if (cum) {
+                    double dt = (mrt__getd(x, k + 1) - mrt__getd(x, k)) / 2.0;
+                    v = Y->cplx ? mrt__zmul(mrt_z_make(dt, 0.0), t) : mrt_z_make(dt * t.re, 0.0);
                 } else {
-                    h = mrt__getd(x, k + 1) - mrt__getd(x, k);
+                    double h = mrt__getd(x, k + 1) - mrt__getd(x, k);
+                    v = mrt_z_make(h * t.re, h * t.im);
+                }
+                if (first) {
+                    s = v;
+                    first = 0;
+                } else {
+                    s.re += v.re;
+                    s.im += v.im;
                 }
                 if (cum) {
-                    /* cumsum(dt .* (y(1:end-1) + y(2:end))) / 2, dt = diff(x)/2 */
-                    double dt = x ? (x->n == 1 ? h / 2.0 : h / 2.0) : 0.5;
-                    mrt_z v = mrt_z_make(dt * t.re, dt * t.im);
-                    if (first) {
-                        s = v;
-                        first = 0;
-                    } else {
-                        s.re += v.re;
-                        s.im += v.im;
+                    mrt_z w = s;
+                    if (unit) {
+                        w = Y->cplx ? mrt__zmul(mrt_z_make(h1, 0.0), s) : mrt_z_make(h1 * s.re, 0.0);
+                        w = mrt_z_div(w, mrt_z_make(2.0, 0.0));
                     }
-                    put(r, AT(&g, i, k + 1, q), s);
-                } else {
-                    /* MATLAB forms the spacing times the pair sum as a complex product with a real
-                     * spacing h + 0i, so a NaN or Inf in one part reaches the other part */
-                    mrt_z v = Y->cplx ? mrt_z_make(h * t.re - 0.0 * t.im, h * t.im + 0.0 * t.re)
-                                      : mrt_z_make(h * t.re, 0.0);
-                    if (first) {
-                        s = v;
-                        first = 0;
-                    } else {
-                        s.re += v.re;
-                        s.im += v.im;
-                    }
+                    put(r, AT(&g, i, k + 1, q), w);
                 }
             }
             if (!cum) {
-                put(r, i + q * g.inner, mrt_z_make(s.re / 2.0, s.im / 2.0));
+                mrt_z w = s;
+                if (unit) {
+                    w = Y->cplx ? mrt__zmul(mrt_z_make(h1, 0.0), s) : mrt_z_make(h1 * s.re, 0.0);
+                }
+                put(r, i + q * g.inner, mrt_z_div(w, mrt_z_make(2.0, 0.0)));
             }
         }
     }
