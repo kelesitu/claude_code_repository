@@ -1,6 +1,11 @@
-function o = optimset(varargin)
-%OPTIMSET  Options structure for fzero/fminbnd/fminsearch/lsqnonneg (mrt library).
-%   Holds the base MATLAB option names; values left out stay [].
+function o = ipcl_optimset(varargin)
+%IPCL_OPTIMSET  Options structure for fzero/fminbnd/fminsearch/lsqnonneg (mrt
+%   library). Holds the base MATLAB option names; values left out stay [].
+%   optimset is a C builtin of mrt (mrt_struct.c) with the same steps; it
+%   runs this file for the inputs it does not take (a name that is not a
+%   char row naming an option, a structure that is not 1-by-1 or has a
+%   field that names no option or holds a model object, a model object as
+%   an argument, more than one output).
 nm = {'Display', 'MaxFunEvals', 'MaxIter', 'TolFun', 'TolX', ...
     'FunValCheck', 'OutputFcn', 'PlotFcns'};
 o = struct();

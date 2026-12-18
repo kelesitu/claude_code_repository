@@ -100,7 +100,7 @@ struct mrt_val {
                           element-major: element i field j at i*nf + j) /
                           mrt_fhandle (func) / mrt_object (object) */
     int nf;            /* struct: number of fields */
-    int pool;          /* 1, 2: the block comes from the small or medium value pool */
+    int pool;          /* 1-4: the block comes from the value pool of that size class */
     char **fn;         /* struct: field names (owned) */
     int fcap;          /* struct: slots allocated in fn, and in data when n == 1
                           (a scalar struct grows by doubling, not field by field) */

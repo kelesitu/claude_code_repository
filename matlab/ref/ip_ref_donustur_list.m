@@ -141,5 +141,9 @@ C = {
     'secenek/2', 'cv_secenek', {2}, 1
     'sinif/5', 'cv_sinif', {5}, 1
     'sinif/2', 'cv_sinif', {2}, 1
+    'ewsum/5', 'cv_ewsum', {5}, 1
+    'ewsum/2', 'cv_ewsum', {2}, 1
+    'optset/5', 'cv_optset', {5}, 1
+    'optset/2', 'cv_optset', {2}, 1
     };
 end

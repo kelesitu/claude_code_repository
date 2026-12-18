@@ -325,6 +325,13 @@ int mrt_g_hcat_to(mrt_ctx *c, mrt_val **x, int n, ...);
    when nothing else holds it and its size is the result's */
 int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...);
 
+/* sum(<element-wise expression>) in one loop: 0 and *len the number of
+   elements when the operands pass mrt_g_ew's checks and the result is a
+   2-D vector with at least one element (sum then adds its elements from
+   the first, as the builtin does for a real double vector), else 1 (the
+   code computes the expression and calls sum) */
+int mrt_g_ewv(mrt_ctx *c, mrt_int *len, unsigned req, int n, ...);
+
 /* the ':' subscript (an immortal char value) */
 mrt_val *mrt_g_colon(void);
 int mrt_g_icolon(mrt_ctx *c, const mrt_val *x, int nin, mrt_val *const *in, mrt_val **out);
@@ -345,6 +352,11 @@ int mrt_g_unview(mrt_ctx *c, mrt_val *vw, mrt_val **tmp, mrt_val **out);
 /* scalar functions as the element-wise builtins compute them (real
    arguments; mrt_k_pow only where the result is real) */
 double mrt_k_pow(double x, double y);
+/* x .^ 2 as mrt_k_pow(x, 2.0) computes it, inline */
+static MRT_INLINE double mrt_k_sq(double x)
+{
+    return isnan(x) ? NAN : x * x;
+}
 double mrt_k_mod(double x, double y);
 double mrt_k_rem(double x, double y);
 double mrt_k_atan2(double y, double x);

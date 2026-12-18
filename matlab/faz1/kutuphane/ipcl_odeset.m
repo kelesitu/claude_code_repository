@@ -1,5 +1,10 @@
-function o = odeset(varargin)
-%ODESET  ODE options structure with MATLAB's field list (mrt library).
+function o = ipcl_odeset(varargin)
+%IPCL_ODESET  ODE options structure with MATLAB's field list (mrt library).
+%   odeset is a C builtin of mrt (mrt_struct.c) with the same steps; it
+%   runs this file for the inputs it does not take (a name that is not a
+%   char row naming an option, a structure that is not 1-by-1 or has a
+%   field that names no option or holds a model object, a model object as
+%   an argument, more than one output).
 nm = {'AbsTol', 'BDF', 'Events', 'InitialStep', 'Jacobian', 'JConstant', ...
     'JPattern', 'Mass', 'MassSingular', 'MaxOrder', 'MaxStep', ...
     'NonNegative', 'NormControl', 'OutputFcn', 'OutputSel', 'Refine', ...

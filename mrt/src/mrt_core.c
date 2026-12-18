@@ -187,11 +187,15 @@ int mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *di
    malloc/free pair, which costs 3-10 times more on Windows' heap. */
 #define POOL_SZ (HDR + 64u)
 #define POOL_MAX 4096
-/* a second pool for medium values (up to 512 bytes of data: an 8x8 double
-   matrix, a 64-element vector), which otherwise go to the heap at every
-   step of a loop */
-#define POOL2_SZ (HDR + 512u)
-#define POOL2_MAX 1024
+/* pools for larger values (classes 2-4: up to 512 bytes of data, an 8x8
+   double matrix or a 64-element vector; 4 KB, a 22x22 matrix; 32 KB, a
+   64x64 matrix), which otherwise go to the heap at every step of a loop
+   (on Windows a heap block of 1 KB costs about ten times a pool block);
+   at most POOLK_MAX[k] blocks of class k are kept per thread (about 1.7 MB
+   in all for classes 2-4) */
+#define NPOOLK 5
+static const size_t POOLK_SZ[NPOOLK] = { 0, HDR + 64u, HDR + 512u, HDR + 4096u, HDR + 32768u };
+static const int POOLK_MAX[NPOOLK] = { 0, 4096, 1024, 128, 16 };
 #if defined(__SANITIZE_ADDRESS__) || defined(MRT_NO_POOL)
 #define USE_POOL 0
 #else
@@ -204,8 +208,8 @@ int mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *di
 #endif
 static MRT_TLS void *g_pool = NULL;
 static MRT_TLS int g_npool = 0;
-static MRT_TLS void *g_pool2 = NULL;
-static MRT_TLS int g_npool2 = 0;
+static MRT_TLS void *g_poolk[NPOOLK];
+static MRT_TLS int g_npoolk[NPOOLK];
 
 static mrt_val *pool_get(void)
 {
@@ -218,28 +222,30 @@ static mrt_val *pool_get(void)
     return (mrt_val *)malloc(POOL_SZ);
 }
 
-static mrt_val *pool2_get(void)
+/* a block of pool class k (2-4) */
+static mrt_val *poolk_get(int k)
 {
-    void *b = g_pool2;
+    void *b = g_poolk[k];
     if (b) {
-        g_pool2 = *(void **)b;
-        g_npool2--;
+        g_poolk[k] = *(void **)b;
+        g_npoolk[k]--;
         return (mrt_val *)b;
     }
-    return (mrt_val *)malloc(POOL2_SZ);
+    return (mrt_val *)malloc(POOLK_SZ[k]);
 }
 
-/* a block back to its pool (v->pool: 1 small, 2 medium) */
+/* a block back to its pool (v->pool: its class, 1 the small values) */
 static void pool_put(mrt_val *v)
 {
-    if (v->pool == 2) {
-        if (g_npool2 >= POOL2_MAX) {
+    if (v->pool > 1) {
+        int k = v->pool;
+        if (g_npoolk[k] >= POOLK_MAX[k]) {
             free(v);
             return;
         }
-        *(void **)v = g_pool2;
-        g_pool2 = v;
-        g_npool2++;
+        *(void **)v = g_poolk[k];
+        g_poolk[k] = v;
+        g_npoolk[k]++;
         return;
     }
     if (g_npool >= POOL_MAX) {
@@ -253,18 +259,21 @@ static void pool_put(mrt_val *v)
 
 void mrt_pool_trim(void)
 {
+    int k;
     while (g_pool) {
         void *b = g_pool;
         g_pool = *(void **)b;
         free(b);
     }
     g_npool = 0;
-    while (g_pool2) {
-        void *b = g_pool2;
-        g_pool2 = *(void **)b;
-        free(b);
+    for (k = 2; k < NPOOLK; k++) {
+        while (g_poolk[k]) {
+            void *b = g_poolk[k];
+            g_poolk[k] = *(void **)b;
+            free(b);
+        }
+        g_npoolk[k] = 0;
     }
-    g_npool2 = 0;
 }
 
 /* usable size of a malloc block (0: unknown, then every growth asks
@@ -308,7 +317,7 @@ int mrt__grow_lin(mrt_val **a, int nd, const mrt_int *dim)
     need = HDR + (size_t)(n1 > 0 ? n1 : 1) * es;
     old = HDR + (size_t)(n0 > 0 ? n0 : 1) * es;
     if (v->pool) {
-        if (need > (v->pool == 2 ? POOL2_SZ : POOL_SZ)) {
+        if (need > POOLK_SZ[v->pool]) {
             mrt_val *w = (mrt_val *)malloc(need + need / 2);
             if (!w) {
                 return 1;
@@ -422,17 +431,15 @@ static MRT_NOINL mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd,
             mrt_error(c, "MATLAB:nomem", "Out of memory.");
             return NULL;
         }
-        if (USE_POOL && HDR + nb <= POOL_SZ) {
-            v = pool_get();
+        int k = 1;
+        while (USE_POOL && k < NPOOLK && HDR + nb > POOLK_SZ[k]) {
+            k++;
+        }
+        if (USE_POOL && k < NPOOLK) {
+            v = k == 1 ? pool_get() : poolk_get(k);
             if (v) {
                 memset(v, 0, HDR + nb);
-                v->pool = 1;
-            }
-        } else if (USE_POOL && HDR + nb <= POOL2_SZ) {
-            v = pool2_get();
-            if (v) {
-                memset(v, 0, HDR + nb);
-                v->pool = 2;
+                v->pool = k;
             }
         } else {
             v = (mrt_val *)calloc(1, HDR + nb);

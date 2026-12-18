@@ -2,7 +2,8 @@
  * mrt_struct.c - structures, cell arrays and functions applied over them:
  * struct, cell, fieldnames, isfield, getfield, setfield, rmfield,
  * orderfields, struct2cell, cell2struct, num2cell, cell2mat, deal,
- * cellfun, arrayfun, structfun, isa, cast, iscellstr, optimget, odeget.
+ * cellfun, arrayfun, structfun, isa, cast, iscellstr, optimget, odeget,
+ * optimset, odeset.
  */
 #include "mrt_internal.h"
 
@@ -954,6 +955,150 @@ int mrt_bi_optimget(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
 int mrt_bi_odeget(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     return option_get(c, nout, out, nin, in);
+}
+
+/* o = optimset(...) / odeset(...): the steps of the library files
+   ipcl_optimset.m and ipcl_odeset.m. o is a 1-by-1 structure with the
+   option names of the file in their order, values []; then each argument
+   in turn: a structure sets the options named by its fields (any case)
+   to the field values that are not empty, a name and a value set that
+   option (optimset also passes over an empty argument that is not char),
+   a name without a value is an error. The library file runs the inputs
+   the C code does not take: a name that is not a char row naming an
+   option, a structure that is not 1-by-1 or has a field that names no
+   option or holds a model object, an argument that is a model object. */
+static const char *const OPTIMSET_NAMES[] = {
+    "Display", "MaxFunEvals", "MaxIter", "TolFun", "TolX", "FunValCheck", "OutputFcn", "PlotFcns"
+};
+static const char *const ODESET_NAMES[] = {
+    "AbsTol", "BDF", "Events", "InitialStep", "Jacobian", "JConstant", "JPattern", "Mass", "MassSingular",
+    "MaxOrder", "MaxStep", "NonNegative", "NormControl", "OutputFcn", "OutputSel", "Refine", "RelTol",
+    "Stats", "Vectorized", "MvPattern", "MStateDependence", "InitialSlope"
+};
+
+/* the option of names[0..nn-1] that the char row v names ignoring case, or -1 */
+static int optset_index_chars(const char *const *names, int nn, const mrt_val *v)
+{
+    int j;
+    mrt_int k;
+    if (v->cls != MRT_CHAR || v->nd != 2 || v->dim[0] != 1) {
+        return -1;
+    }
+    for (j = 0; j < nn; j++) {
+        const char *p = names[j];
+        if ((mrt_int)strlen(p) != v->n) {
+            continue;
+        }
+        for (k = 0; k < v->n; k++) {
+            mrt_char ch = mrt_ch(v)[k];
+            if (ch >= 128 || tolower((unsigned char)p[k]) != tolower((int)ch)) {
+                break;
+            }
+        }
+        if (k == v->n) {
+            return j;
+        }
+    }
+    return -1;
+}
+
+/* the same for a field name */
+static int optset_index_str(const char *const *names, int nn, const char *s)
+{
+    int j;
+    for (j = 0; j < nn; j++) {
+        const char *p = names[j];
+        size_t k = 0;
+        while (p[k] && s[k] && tolower((unsigned char)p[k]) == tolower((unsigned char)s[k])) {
+            k++;
+        }
+        if (!p[k] && !s[k]) {
+            return j;
+        }
+    }
+    return -1;
+}
+
+static int optset(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in, int ode)
+{
+    const char *const *names = ode ? ODESET_NAMES : OPTIMSET_NAMES;
+    int nn = ode ? (int)(sizeof ODESET_NAMES / sizeof ODESET_NAMES[0])
+                 : (int)(sizeof OPTIMSET_NAMES / sizeof OPTIMSET_NAMES[0]);
+    const char *lib = ode ? "ipcl_odeset" : "ipcl_optimset";
+    const char *name = ode ? "odeset" : "optimset";
+    mrt_int d[2] = { 1, 1 };
+    mrt_val *o, **slot;
+    int i, k;
+    if (nout > 1) {
+        return mrt__lib_call(c, name, lib, nout, out, nin, in);
+    }
+    /* what the arguments do, checked before anything is made */
+    for (i = 0; i < nin;) {
+        const mrt_val *a = in[i];
+        if (a->cls == MRT_OBJECT) {
+            return mrt__lib_call(c, name, lib, nout, out, nin, in);
+        }
+        if (a->cls == MRT_STRUCT) {
+            if (a->n != 1) {
+                return mrt__lib_call(c, name, lib, nout, out, nin, in);
+            }
+            for (k = 0; k < a->nf; k++) {
+                if (optset_index_str(names, nn, a->fn[k]) < 0 || mrt_cells(a)[k]->cls == MRT_OBJECT) {
+                    return mrt__lib_call(c, name, lib, nout, out, nin, in);
+                }
+            }
+            i++;
+        } else if (!ode && a->n == 0 && a->cls != MRT_CHAR) {
+            i++;
+        } else {
+            if (i == nin - 1) {
+                return mrt_error(c, ode ? "MATLAB:odeset:NoValueForParam" : "MATLAB:optimset:NoValueForParam",
+                                 "Expected argument %d to be a value for parameter.", i + 2);
+            }
+            if (optset_index_chars(names, nn, a) < 0) {
+                return mrt__lib_call(c, name, lib, nout, out, nin, in);
+            }
+            i += 2;
+        }
+    }
+    o = mrt_new_struct(c, 2, d, nn, names);
+    if (!o) {
+        return MRT_ERR;
+    }
+    slot = (mrt_val **)o->data;
+    for (i = 0; i < nin;) {
+        const mrt_val *a = in[i];
+        if (a->cls == MRT_STRUCT) {
+            for (k = 0; k < a->nf; k++) {
+                mrt_val *v = mrt_cells(a)[k];
+                if (v->n != 0) {
+                    int j = optset_index_str(names, nn, a->fn[k]);
+                    mrt_free(slot[j]);
+                    slot[j] = mrt_ref(v);
+                }
+            }
+            i++;
+        } else if (!ode && a->n == 0 && a->cls != MRT_CHAR) {
+            i++;
+        } else {
+            int j = optset_index_chars(names, nn, a);
+            mrt_free(slot[j]);
+            slot[j] = mrt_ref(in[i + 1]);
+            i += 2;
+        }
+    }
+    out[0] = o;
+    return 0;
+}
+
+int mrt_bi_optimset(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    return optset(c, nout, out, nin, in, 0);
+}
+
+int mrt_bi_odeset(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    return optset(c, nout, out, nin, in, 1);
 }
 
 /* ---- class queries and conversions ------------------------------------------------- */

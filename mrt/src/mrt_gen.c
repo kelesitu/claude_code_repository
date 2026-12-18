@@ -1798,6 +1798,21 @@ double mrt_k_min(double a, double b)
     return a <= b ? a : b;
 }
 
+/* a and b have the same dimensions (a loop: nd is small, mostly 2) */
+static int same_size(const mrt_val *a, const mrt_val *b)
+{
+    int k;
+    if (a->nd != b->nd) {
+        return 0;
+    }
+    for (k = 0; k < a->nd; k++) {
+        if (a->dim[k] != b->dim[k]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...)
 {
     va_list ap;
@@ -1812,8 +1827,7 @@ int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...)
         }
         if (!sh) {
             sh = v;
-        } else if (v->n != 1 && (sh->n == 1 || v->nd != sh->nd ||
-                                 memcmp(v->dim, sh->dim, (size_t)v->nd * sizeof(mrt_int)) != 0)) {
+        } else if (v->n != 1 && (sh->n == 1 || !same_size(v, sh))) {
             if (sh->n != 1) {
                 rc = 1;
                 break;
@@ -1828,14 +1842,44 @@ int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...)
     /* x = <element-wise expression>: the result goes into x's storage when
        only x holds it and it has the result's class and size (each element
        of the result reads only the same element of x) */
-    if (dst && dst->refs == 1 && dst->cls == MRT_DOUBLE && !dst->cplx && dst->nd == sh->nd &&
-        memcmp(dst->dim, sh->dim, (size_t)sh->nd * sizeof(mrt_int)) == 0) {
+    if (dst && dst->refs == 1 && dst->cls == MRT_DOUBLE && !dst->cplx && same_size(dst, sh)) {
         dst->refs++;
         *r = dst;
         return 0;
     }
     *r = mrt_new(c, MRT_DOUBLE, 0, sh->nd, sh->dim);
     return *r ? 0 : MRT_ERR;
+}
+
+int mrt_g_ewv(mrt_ctx *c, mrt_int *len, unsigned req, int n, ...)
+{
+    va_list ap;
+    const mrt_val *sh = NULL;
+    int i, rc = 0;
+    (void)c;
+    va_start(ap, n);
+    for (i = 0; i < n; i++) {
+        const mrt_val *v = va_arg(ap, const mrt_val *);
+        if (v->cls != MRT_DOUBLE || v->cplx || ((req >> i) & 1u && v->n != 1)) {
+            rc = 1;
+            break;
+        }
+        if (!sh) {
+            sh = v;
+        } else if (v->n != 1 && (sh->n == 1 || !same_size(v, sh))) {
+            if (sh->n != 1) {
+                rc = 1;
+                break;
+            }
+            sh = v;
+        }
+    }
+    va_end(ap);
+    if (rc || !sh || sh->nd != 2 || (sh->dim[0] != 1 && sh->dim[1] != 1) || sh->n < 1) {
+        return 1;
+    }
+    *len = sh->n;
+    return 0;
 }
 
 /* x = [x, a1, ..., an] with x defined: the new columns go at the end of
