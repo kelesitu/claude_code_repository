@@ -1,28 +1,13 @@
-ipc_mex_test  2026-12-17 17:26:13  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
+ipc_mex_test  2026-12-19 00:43:44  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
 compiler: Microsoft Visual C++ 2017 (C) 15.0
-build: 392.2 s, 25 MEX files, rng 1, missing: qqq_tanimsiz
-cases: 114 same, 23 different
-one pass over the list: MATLAB 246.56 ms, MEX 36.15 ms
-FARK yokla3/1: output 1: class double vs char
-FARK yokla3/2: output 1: class double vs char
-FARK yokla3/3: output 1: class double vs char
-FARK yokla3/4: output 1: class double vs char
-FARK yokla3/5: output 1: class double vs char
-FARK yokla3/6: output 1: class double vs char
-FARK yokla3/7: output 1: class double vs char
-FARK yokla3/8: output 1: class double vs char
-FARK yokla3/9: output 1: class double vs char
-FARK yokla3/11: output 1: class double vs char
-FARK yokla3/12: output 1: class double vs char
-FARK dilim/4: output 1: {5} {1} class double vs char
-FARK dilim/2: output 1: {5} {1} class double vs char
-FARK ewfn/5: output 1: {9} element 2: 0.090237857670603883 vs 0.090237857670603827
-FARK ewfn/1: output 1: {10} element 2: 2.788592263888841 vs 2.7885922638888414
+build: 485.1 s, 27 MEX files, rng 1, missing: qqq_tanimsiz
+cases: 133 same, 8 different
+one pass over the list: MATLAB 360.35 ms, MEX 40.86 ms
+FARK dilim/4: output 1: {245} class int16 vs char
+FARK dilim/2: output 1: {245} class int16 vs char
+FARK ewfn/5: output 1: {40} element 2: 1.2857022285461426 vs 1.2857024669647217
 FARK ewmat/5: output 1: {23} element 1: 2.9680268990474783 vs 2.9680268990474779
-FARK ewmat/2: output 1: {21} element 38: NaN vs 1
-FARK gorunum/5: error id: MATLAB [MATLAB:mixedClasses], C []
-FARK gorunum/2: error id: MATLAB [MATLAB:mixedClasses], C []
-FARK secenek/5: output 1: {16} class double vs char
-FARK secenek/2: output 1: {16} class double vs char
-FARK sinif/5: output 1: {57} class int32 vs double
-FARK sinif/2: output 1: {57} class int32 vs double
+FARK ewsum/5: output 1: {76} size [1 13] vs [1 21]
+FARK ewsum/2: output 1: {76} size [1 13] vs [1 21]
+FARK optset/5: output 1: {1} size [1 55] vs [1 8]
+FARK optset/2: output 1: {1} size [1 55] vs [1 8]

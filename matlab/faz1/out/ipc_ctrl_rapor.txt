@@ -1,20 +1,20 @@
-ipc_ctrl_test  2026-12-14 01:19:57  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
+ipc_ctrl_test  2026-12-19 01:03:11  MATLAB 9.7.0.1737446 (R2019b) Update 9  PCWIN64
 compiler: Microsoft Visual C++ 2017 (C) 15.0
-build: 68.5 s, 7 MEX files, ctrl 1, missing: 
+build: 12.5 s, 7 MEX files, ctrl 1, missing: 
 cases: 4 AYNI, 0 YAKIN (rel <= 1e-6), 11 FARK
 case               grade     max rel  MATLAB ms     MEX ms  note
-pi_amac_1          FARK     3.34e-03    201.269      3.898  
-pi_amac_2          FARK     8.01e-03     33.708      4.235  
-pi_amac_hata       AYNI     0.00e+00      0.416      0.311  
-pi_kisit_1         FARK     1.32e-06     44.576      1.866  
-pi_kisit_2         FARK     5.25e-04     18.264      2.221  
-genss_amac_1       FARK     1.94e-04    228.282      7.548  
-genss_amac_2       FARK     8.17e-05     75.136      7.749  
-robust_kisit_1     FARK     1.37e-03    234.436     26.243  
-robust_kisit_2     FARK     2.17e-03     96.869     25.987  
-ss_amac_1          AYNI     3.29e-15     57.863      2.222  
-ss_amac_2          AYNI     2.28e-14     11.458      2.331  
-gecikme_amac_1     FARK     1.13e-05     14.838     29.474  
-gecikme_amac_2     FARK     1.69e-05     29.152    112.015  
-model_gc_1         AYNI     0.00e+00     14.896     82.773  
-model_gc_2         FARK     0.00e+00     16.058     92.946  output 4: {1} StateName differs
+pi_amac_1          FARK     3.34e-03     37.804      2.666  
+pi_amac_2          FARK     8.01e-03     36.876      2.925  
+pi_amac_hata       AYNI     0.00e+00      0.467      0.326  
+pi_kisit_1         FARK     1.32e-06     19.538      0.947  
+pi_kisit_2         FARK     5.25e-04     20.298      0.944  
+genss_amac_1       FARK     1.94e-04     87.397      5.131  
+genss_amac_2       FARK     8.17e-05     88.579      5.261  
+robust_kisit_1     FARK     1.37e-03     98.614     25.811  
+robust_kisit_2     FARK     2.17e-03    118.842     39.423  
+ss_amac_1          AYNI     3.29e-15     12.009      1.316  
+ss_amac_2          AYNI     2.28e-14     11.637      1.249  
+gecikme_amac_1     FARK     1.13e-05     15.583     14.796  
+gecikme_amac_2     FARK     1.69e-05     29.519     24.313  
+model_gc_1         AYNI     0.00e+00     16.652     82.126  
+model_gc_2         FARK     0.00e+00     17.752     87.813  output 4: {1} StateName differs
