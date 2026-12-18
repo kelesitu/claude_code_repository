@@ -28,6 +28,19 @@ Başlangıç noktası (19.12.2026 Windows raporu, Coder'ın derlediği 19 fonksi
 3. `ref_temel3.mat` analizi: derece fonksiyonları, `sinpi`/`cospi`, karmaşık `expm1`/üs, özel değerler. Bu analiz km_trig'deki 1–2 ulp farkları da kapsar.
 4. Ölçümde bulunan eksik: `a * b`'de hangi tarafın skaler olduğu bilinmeyince dönüştürücü sol tarafı skaler varsayıyor. Bu yüzden `x.^2 * w` tek döngüye alınamıyor.
 
+**Durum (18.12):** Linux tarafı bitti, Windows koşusu bekleniyor.
+- B: `ip_tum_testler` yazıldı. `ip_ref_run('temel4')` probu eklendi: C tablolarındaki her adın `exist` sonucu, fazla girdi/çıktı hata kimlikleri, gerçel × karmaşık matris çarpımları.
+- C: paralel regresyon yaklaşık 3 dakika.
+- D: `ip_karsilastir` ('Profil') ve `ip_hiz_dogruluk` her MATLAB/Control fonksiyonunun süresini döker (`mrt_prof.c`, `<ad>_c('__ipc_fprof__')`).
+- 2: `optset` düzeldi.
+  - `dilim` {245} karmaşık tamsayı gerektiriyor, 3b'ye kaldı.
+  - `ewsum` {76} hata kimliği temel4 verisini bekliyor.
+  - `ewsum`/5 yalnızca Linux LAPACK'te 3 ulp veriyor; Windows'ta eşit.
+- 3: temel3'teki 32 farkın hepsi kapandı.
+  - Kapananlar: karmaşık çarpma/bölme/üs/log/log1p/sqrt/exp/abs özel değerleri, `sind`/`sinpi` sıfır işareti, `trapz`.
+  - `sinpi`/`cospi` artık doğru yuvarlanmış sonuç veriyor. MATLAB bazı noktalarda 4 ulp sapıyor; denetimde bu iki fonksiyona 4 ulp izin verildi.
+- 4: tamam (commit 279fd3e).
+
 ## Aşama 1: Control hızlı yolları (büyük)
 
 Ölçüm (4 durumlu model, `ss` + `freqresp` + `max(abs)`, 10 nokta): çağrı başına yaklaşık 44 µs. Bu sürenin %78'i ara katmanda (MATLAB dilinde yazılıp genel gövdeye çevrilen glue); `ss(A,B,C,D)` tek başına %57, frekans yanıtı çekirdeği %2,5.

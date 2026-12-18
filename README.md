@@ -30,6 +30,17 @@ ip_ref_run('donustur')   % dönüştürücünün deneme fonksiyonları (birkaç 
 
 Yüklenecekler: `matlab/ref/out/ref_rasgele.mat`, `ref_temel2.mat`, `ref_donustur.mat` ve `ref_ozet.txt`.
 
+## Faz1 — bütün Windows testleri tek komutla (sizin makinenizde)
+
+Aşağıdaki iki denemeyi (`ipc_mex_test`, `ipc_ctrl_test`), hız/doğruluk ölçümünü (`ip_hiz_dogruluk`) ve yeni referans probunu (`ip_ref_run('temel4')`) sırayla çalıştırır. Bir bölüm hata verirse diğerleri yine çalışır; hata kimliği ve iletisi (dosya yolları silinmiş olarak) özete yazılır.
+
+```matlab
+addpath matlab/faz1 matlab/ref
+ip_tum_testler
+```
+
+Yüklenecek tek dosya: `matlab/faz1/out/tum_raporlar.zip`. Bir bölümü atlamak için: `ip_tum_testler('Atla', {'hiz'})`.
+
 ## Faz1 — dönüştürücü denemesi (sizin makinenizde)
 
 Deneme fonksiyonlarımızı (`tests/m/conv`) C'ye çevirir, Visual C++ 2017 ile MEX olarak derler ve MATLAB ile karşılaştırır. Derleyici seçili olmalı (`mex -setup C`). İlk çalıştırmada kütüphane derlendiği için birkaç dakika sürebilir.

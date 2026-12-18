@@ -759,7 +759,28 @@ static mrt_fn find_fn(mrt_ctx *c, const char *name)
     return f;
 }
 
+static int g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in);
+
 int mrt_g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    if (mrt__fprof_on && !mrt__fprof_depth && fn != mrt_bi_feval) {
+        /* per-function timing: this builtin's own time (feval is not
+           timed: what it calls is) */
+        double t0, cb = mrt__fprof_cb;
+        int rc;
+        mrt__fprof_cb = 0.0;
+        mrt__fprof_depth = 1;
+        t0 = mrt__fprof_now();
+        rc = g_bi(c, fn, nout, out, nin, in);
+        mrt__fprof_add(fn, mrt__fprof_now() - t0 - mrt__fprof_cb);
+        mrt__fprof_depth = 0;
+        mrt__fprof_cb = cb;
+        return rc;
+    }
+    return g_bi(c, fn, nout, out, nin, in);
+}
+
+static int g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     int k;
     if (fn == mrt_bi_feval && nin >= 1 && in[0]->cls == MRT_FUNC) {

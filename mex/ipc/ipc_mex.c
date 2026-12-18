@@ -48,7 +48,10 @@
  * part of the calls since the last such call (input conversion, the
  * converted code, MATLAB's random stream, output conversion, values
  * created); <name>_c('__ipc_bench__') times malloc/free and small mrt
- * values on this machine.
+ * values on this machine; <name>_c('__ipc_fprof__', true/false) starts
+ * (cleared) / stops the time per MATLAB function the converted code
+ * calls, <name>_c('__ipc_fprof__') returns it (mrt_prof.c: MATLAB and
+ * Control function names only).
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 199309L      /* clock_gettime */
@@ -100,8 +103,33 @@ static int prof_request(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs
 {
     char buf[16];
     int k;
-    if (nrhs != 1 || !mxIsChar(prhs[0]) || mxGetNumberOfElements(prhs[0]) >= sizeof buf ||
+    if (nrhs < 1 || nrhs > 2 || !mxIsChar(prhs[0]) || mxGetNumberOfElements(prhs[0]) >= sizeof buf ||
         mxGetString(prhs[0], buf, sizeof buf)) {
+        return 0;
+    }
+    if (!strcmp(buf, "__ipc_fprof__")) {
+        /* per MATLAB function time: ('__ipc_fprof__', true) clears and
+           starts, ('__ipc_fprof__', false) stops; ('__ipc_fprof__')
+           returns ad / sayi / sure_us (slowest first) and keeps going */
+        static const char *const fn[3] = { "ad", "sayi", "sure_us" };
+        int n, i;
+        if (nrhs == 2) {
+            mrt_fprof_set(mxIsLogicalScalarTrue(prhs[1]) ||
+                          (mxIsNumeric(prhs[1]) && mxGetNumberOfElements(prhs[1]) == 1 && mxGetScalar(prhs[1]) != 0));
+            return 1;
+        }
+        n = mrt_fprof_count();
+        plhs[0] = mxCreateStructMatrix((mwSize)n, 1, 3, (const char **)fn);
+        for (i = 0; i < n; i++) {
+            double calls = 0, us = 0;
+            const char *name = mrt_fprof_get(i, &calls, &us);
+            mxSetField(plhs[0], (mwIndex)i, "ad", mxCreateString(name ? name : "?"));
+            mxSetField(plhs[0], (mwIndex)i, "sayi", mxCreateDoubleScalar(calls));
+            mxSetField(plhs[0], (mwIndex)i, "sure_us", mxCreateDoubleScalar(us));
+        }
+        return 1;
+    }
+    if (nrhs != 1) {
         return 0;
     }
     if (!strcmp(buf, "__ipc_prof__")) {
@@ -1176,7 +1204,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     int i, rc, nslot;
     double t0, t1, t2;
     long long n0 = mrt__nnew;
-    if (nrhs == 1 && mxIsChar(prhs[0]) && prof_request(nlhs, plhs, nrhs, prhs)) {
+    if ((nrhs == 1 || nrhs == 2) && mxIsChar(prhs[0]) && prof_request(nlhs, plhs, nrhs, prhs)) {
         return;
     }
     mexAtExit(mrt_pool_trim);       /* free the small-value pool at unload */

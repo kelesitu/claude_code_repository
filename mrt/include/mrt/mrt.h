@@ -257,6 +257,13 @@ int    mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, 
 int    mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in);
 /* name of the i-th builtin (NULL past the end) */
 const char *mrt_builtin_name(int i);
+/* time per MATLAB function of converted code (mrt_prof.c, a diagnostic):
+   mrt_fprof_set(1) clears and starts, mrt_fprof_set(0) clears and stops;
+   mrt_fprof_get(i, ...) gives the i-th slowest function's name, calls and
+   microseconds (NULL for i >= mrt_fprof_count()) */
+void mrt_fprof_set(int on);
+int mrt_fprof_count(void);
+const char *mrt_fprof_get(int i, double *calls, double *us);
 
 #ifdef __cplusplus
 }

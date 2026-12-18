@@ -22,6 +22,13 @@ function S = ip_karsilastir(dosya, girdiler, varargin)
 %               where the ctrl library is more accurate (stepinfo on
 %               MATLAB's time grid), so differences show the conversion;
 %               'kesin' compares the production results
+%     'Profil'  true (default): after the comparison every case runs
+%               once more (Tekrar calls) with the time per MATLAB / Control
+%               function inside the MEX measured; the report lists them,
+%               slowest first, and the rest (code converted inline:
+%               loops, indexing, element-wise expressions), input and
+%               output conversion. Only MATLAB and toolbox function names
+%               appear, never those of your functions.
 %     other name/value pairs go to ipc_build (e.g. 'Ctrl', false)
 %
 %   S.ozet   one line per case and output: ESIT (bit-exact), YAKIN (within
@@ -37,7 +44,7 @@ function S = ip_karsilastir(dosya, girdiler, varargin)
 %   See also ipc_build.
 
 o = struct('Ekler', {{}}, 'Nout', [], 'Tekrar', 1, 'Tol', 1e-12, 'Derle', true, ...
-           'Uyum', 'matlab');
+           'Uyum', 'matlab', 'Profil', true);
 bo = {};
 for i = 1:2:numel(varargin)
     if isfield(o, varargin{i})
@@ -123,12 +130,63 @@ end
 d = {sonuc.durum};
 satir{end + 1} = sprintf('total: ESIT %d, YAKIN %d, FARKLI %d', sum(strcmp(d, 'ESIT')), ...
     sum(strcmp(d, 'YAKIN')), sum(strcmp(d, 'FARKLI')));
+if o.Profil
+    satir = [satir, profil(fC, girdiler, nout, max(1, o.Tekrar))];
+end
 fprintf('%s\n', satir{:});
 fid = fopen(fullfile(klasor, [ad '_karsilastirma.txt']), 'w');
 fprintf(fid, '%s\n', satir{:});
 fclose(fid);
 S.ozet = satir(:);
 S.sonuc = sonuc;
+end
+
+function s = profil(fC, girdiler, nout, tekrar)
+% every case once more (tekrar calls each) with the time per MATLAB /
+% Control function inside the MEX (mrt_prof.c) and per part of the call
+s = {};
+try
+    fC('__ipc_prof__');               % clears the part times
+    fC('__ipc_fprof__', true);        % clears and starts the function times
+catch
+    s = {'profile: this MEX has no per-function timing (build it again)'};
+    return;
+end
+durum = rng;
+for v = 1:numel(girdiler)
+    arg = girdiler{v};
+    y = cell(1, nout);
+    for r = 1:tekrar
+        try
+            [y{:}] = fC(arg{:});
+        catch
+        end
+    end
+end
+rng(durum);
+F = fC('__ipc_fprof__');
+fC('__ipc_fprof__', false);
+P = fC('__ipc_prof__');
+if P.calls == 0
+    return;
+end
+fs = sum([F.sure_us]);
+s{end + 1} = sprintf(['profile: %d MEX calls, %.3g ms in all: input %.3g ms, code %.3g ms ' ...
+    '(MATLAB functions %.3g ms, the rest %.3g ms), random stream %.3g ms, output %.3g ms'], ...
+    P.calls, P.total_us / 1e3, P.in_us / 1e3, P.run_us / 1e3, fs / 1e3, ...
+    max(0, P.run_us - fs) / 1e3, P.rng_us / 1e3, P.out_us / 1e3);
+s{end + 1} = sprintf('  %-22s %10s %10s %6s %10s', 'function', 'calls', 'ms', '%code', 'us/call');
+for i = 1:min(numel(F), 30)
+    s{end + 1} = sprintf('  %-22s %10d %10.3f %5.1f%% %10.3f', F(i).ad, F(i).sayi, ...
+        F(i).sure_us / 1e3, 100 * F(i).sure_us / max(P.run_us, eps), ...
+        F(i).sure_us / max(F(i).sayi, 1)); %#ok<AGROW>
+end
+if numel(F) > 30
+    s{end + 1} = sprintf('  (%d more functions, %.3f ms)', numel(F) - 30, ...
+        sum([F(31:end).sure_us]) / 1e3);
+end
+s{end + 1} = sprintf('  %-22s %10s %10.3f %5.1f%%', '(the rest: inline code)', '', ...
+    max(0, P.run_us - fs) / 1e3, 100 * max(0, P.run_us - fs) / max(P.run_us, eps));
 end
 
 function uyumGeri(m)

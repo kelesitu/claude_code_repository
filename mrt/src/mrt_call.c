@@ -115,7 +115,29 @@ int mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt
 
 /* call a function handle: named handles call their builtin; anonymous
    functions get their captured values ahead of the arguments */
+static int feval1(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in);
+
 int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    if (mrt__fprof_on && mrt__fprof_depth && f->cls == MRT_FUNC) {
+        const mrt_fhandle *h = (const mrt_fhandle *)f->data;
+        if (h->anon || !h->fn || !mrt__builtin_of(h->fn)) {
+            /* converted code called back from inside a timed builtin
+               (ode45's function, ...): timed where it spends its time,
+               taken out of the builtin's */
+            int d = mrt__fprof_depth, rc;
+            double t0 = mrt__fprof_now();
+            mrt__fprof_depth = 0;
+            rc = feval1(c, f, nout, out, nin, in);
+            mrt__fprof_depth = d;
+            mrt__fprof_cb += mrt__fprof_now() - t0;
+            return rc;
+        }
+    }
+    return feval1(c, f, nout, out, nin, in);
+}
+
+static int feval1(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     const mrt_fhandle *h;
     mrt_val **args;

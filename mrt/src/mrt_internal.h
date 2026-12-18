@@ -226,6 +226,13 @@ int mrt__obj_index(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_
 int mrt__obj_end(mrt_ctx *c, const mrt_val *a, int k, int n, mrt_val **out);
 /* name of a builtin by its function (NULL: not a builtin) */
 const char *mrt__builtin_of(mrt_fn fn);
+/* per-function timing (mrt_prof.c): on, depth of timed builtins, time of
+   converted code called back from inside the timed builtin */
+extern int mrt__fprof_on;
+extern int mrt__fprof_depth;
+extern double mrt__fprof_cb;
+double mrt__fprof_now(void);
+void mrt__fprof_add(mrt_fn fn, double us);
 int mrt__table_check(void);   /* 0: builtin tables sorted (self test) */
 
 /* builtins written in C after a library file (mrt_ode.c, mrt_optim.c):

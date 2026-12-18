@@ -140,12 +140,13 @@ rehash;
 
 % ---- accuracy (warnings of both sides are shown and compared) ---------------
 S = struct('ad', {}, 'nalan', {}, 'say', {}, 'maxRel', {}, 'maxUlp', {}, 'cg', {}, ...
-           'fark', {}, 'tM', {}, 'tC', {}, 'tG', {}, 'prof', {});
+           'fark', {}, 'tM', {}, 'tC', {}, 'tG', {}, 'prof', {}, 'fprof', {}, 'fprofP', {});
 for i = 1:numel(L)
     f = L(i).ad;
     hasCg = exist([f '_cg'], 'file') == 3;
     r = struct('ad', f, 'nalan', 0, 'say', zeros(1, 4), 'maxRel', 0, 'maxUlp', 0, ...
-               'cg', [], 'fark', {{}}, 'tM', NaN, 'tC', NaN, 'tG', NaN, 'prof', []);
+               'cg', [], 'fark', {{}}, 'tM', NaN, 'tC', NaN, 'tG', NaN, 'prof', [], ...
+               'fprof', [], 'fprofP', []);
     if hasCg
         r.cg = struct('say', zeros(1, 4), 'maxRel', 0, 'maxUlp', 0);
     end
@@ -196,6 +197,17 @@ for i = 1:numel(S)
     try, S(i).prof = feval([f '_c'], '__ipc_prof__'); catch, end
     if ~isempty(S(i).cg)
         S(i).tG = olc([f '_cg'], V, o.Sure);
+    end
+    % a separate run with the time per MATLAB function inside the C
+    % (timing every builtin call costs a little, so not in tC)
+    try
+        feval([f '_c'], '__ipc_prof__');
+        feval([f '_c'], '__ipc_fprof__', true);
+        olc([f '_c'], V, o.Sure / 2);
+        S(i).fprof = feval([f '_c'], '__ipc_fprof__');
+        feval([f '_c'], '__ipc_fprof__', false);
+        S(i).fprofP = feval([f '_c'], '__ipc_prof__');
+    catch
     end
 end
 warning(ws);
@@ -264,6 +276,22 @@ end
 if isstruct(bench)
     p('machine: malloc+free %.1f ns, mrt scalar %.1f ns, mrt 10x10 %.1f ns, clock %.1f ns\n', ...
       bench.malloc_free_ns, bench.mrt_scalar_ns, bench.mrt_new_100_ns, bench.clock_ns);
+end
+p('\nTime per MATLAB function inside our C (a separate timed run): the slowest functions\n');
+p('with %% of the code time and microseconds per MEX call, then the code converted inline\n');
+for i = 1:numel(S)
+    F = S(i).fprof;
+    P = S(i).fprofP;
+    if ~isstruct(P) || ~isstruct(F) || P.calls == 0 || P.run_us <= 0, continue; end
+    n = P.calls;
+    q = {};
+    for j = 1:min(6, numel(F))
+        q{end + 1} = sprintf('%s %.0f%% %.2f', F(j).ad, 100 * F(j).sure_us / P.run_us, ...
+            F(j).sure_us / n); %#ok<AGROW>
+    end
+    rest = max(0, P.run_us - sum([F.sure_us]));
+    q{end + 1} = sprintf('inline %.0f%% %.2f', 100 * rest / P.run_us, rest / n); %#ok<AGROW>
+    p('%-14s %s\n', S(i).ad, strjoin(q, ' | '));
 end
 p('\nDifferences of our C (field: kind, details):\n');
 for i = 1:numel(S)
