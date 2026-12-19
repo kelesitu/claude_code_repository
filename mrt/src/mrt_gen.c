@@ -1709,6 +1709,125 @@ int mrt_g_get2_slow(mrt_ctx *c, const mrt_val *a, double i, double j, double *x)
     return get_slow(c, a, 2, k, x);
 }
 
+static int getz_slow(mrt_ctx *c, const mrt_val *a, int ns, const double *k, mrt_z *x)
+{
+    mrt_val *s[2] = { NULL, NULL }, *y = NULL;
+    int j, rc;
+    for (j = 0; j < ns; j++) {
+        s[j] = mrt_scalar(c, k[j]);
+        if (!s[j]) {
+            mrt_free(s[0]);
+            return MRT_ERR;
+        }
+    }
+    rc = mrt_g_paren(c, a, 1, &y, ns, s);
+    for (j = 0; j < ns; j++) {
+        mrt_free(s[j]);
+    }
+    if (rc) {
+        return MRT_ERR;
+    }
+    if (y->cls == MRT_DOUBLE && y->n == 1 && y->cplx) {
+        *x = mrt_gz(mrt_cx(y)[0], mrt_cx(y)[1]);
+    } else {
+        rc = mrt_g_unbox_d(c, y, &x->re);
+        x->im = 0.0;
+    }
+    mrt_free(y);
+    return rc;
+}
+
+int mrt_g_get1z_slow(mrt_ctx *c, const mrt_val *a, double k, mrt_z *x)
+{
+    return getz_slow(c, a, 1, &k, x);
+}
+
+int mrt_g_get2z_slow(mrt_ctx *c, const mrt_val *a, double i, double j, mrt_z *x)
+{
+    double k[2];
+    k[0] = i;
+    k[1] = j;
+    return getz_slow(c, a, 2, k, x);
+}
+
+int mrt_g_setz_at(mrt_ctx *c, mrt_val **a, mrt_int p, mrt_z x)
+{
+    double *q;
+    if (!(*a)->cplx) {
+        if (x.im == 0.0) {
+            ((double *)(*a)->data)[p] = x.re;
+            return 0;
+        }
+        if (mrt_to_complex(c, a)) {
+            return MRT_ERR;
+        }
+    }
+    q = (double *)(*a)->data + 2 * p;
+    q[0] = x.re;
+    q[1] = x.im == 0.0 ? 0.0 : x.im;
+    return x.im == 0.0 ? mrt_clean_complex(c, a) : 0;
+}
+
+int mrt_g_setz_slow(mrt_ctx *c, mrt_val **a, int ns, double i, double j, mrt_z x)
+{
+    mrt_val *s[2] = { NULL, NULL }, *b;
+    mrt_level lv;
+    int t, rc;
+    double k[2];
+    if (x.im == 0.0) {
+        return ns == 1 ? mrt_g_set1_slow(c, a, i, x.re) : mrt_g_set2_slow(c, a, i, j, x.re);
+    }
+    if (*a && (*a)->refs != 1 && (*a)->cls == MRT_DOUBLE) {
+        /* a shared double array, the element within its bounds: copied (as
+           the assignment would copy it), then set in place */
+        mrt_val *v = *a;
+        mrt_int p = -1;
+        if (ns == 1) {
+            if (i >= 1.0 && i <= (double)v->n && i == floor(i)) {
+                p = (mrt_int)i - 1;
+            }
+        } else {
+            mrt_int d0 = v->dim[0], d1 = v->n / (d0 > 0 ? d0 : 1);
+            if (i >= 1.0 && j >= 1.0 && i <= (double)d0 && j <= (double)d1 && i == floor(i) && j == floor(j)) {
+                p = ((mrt_int)i - 1) + ((mrt_int)j - 1) * d0;
+            }
+        }
+        if (p >= 0) {
+            if (mrt_unshare(c, a)) {
+                return MRT_ERR;
+            }
+            return mrt_g_setz_at(c, a, p, x);
+        }
+    }
+    if (!*a) {
+        *a = mrt_empty();
+    }
+    b = mrt_cscalar(c, x.re, x.im);
+    if (!b) {
+        return MRT_ERR;
+    }
+    k[0] = i;
+    k[1] = j;
+    for (t = 0; t < ns; t++) {
+        s[t] = mrt_scalar(c, k[t]);
+        if (!s[t]) {
+            mrt_free(s[0]);
+            mrt_free(b);
+            return MRT_ERR;
+        }
+    }
+    lv.kind = MRT_LV_PAREN;
+    lv.ns = ns;
+    lv.s = s;
+    lv.field = NULL;
+    rc = mrt_subsasgn_chain(c, a, 1, &lv, b);
+    for (t = 0; t < ns; t++) {
+        mrt_free(s[t]);
+    }
+    mrt_free(b);
+    return rc;
+}
+
 static int set_slow(mrt_ctx *c, mrt_val **a, int ns, const double *k, double x)
 {
     mrt_val *s[2] = { NULL, NULL }, *b, *v = *a;
@@ -2005,6 +2124,90 @@ int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...)
     }
     *r = mrt_new(c, MRT_DOUBLE, 0, sh->nd, sh->dim);
     return *r ? 0 : MRT_ERR;
+}
+
+/* the operands of a fused loop whose operands may be complex: 0 and *shp
+   the one that gives the size (*cx: one of them is complex), 1 when one is
+   not a double array or the sizes do not fit */
+static int ewz_scan(unsigned req, int n, va_list ap, const mrt_val **shp, int *cx)
+{
+    const mrt_val *sh = NULL;
+    int i;
+    *cx = 0;
+    for (i = 0; i < n; i++) {
+        const mrt_val *v = va_arg(ap, const mrt_val *);
+        if (v->cls != MRT_DOUBLE || ((req >> i) & 1u && v->n != 1)) {
+            return 1;
+        }
+        *cx |= v->cplx != 0;
+        if (!sh) {
+            sh = v;
+        } else if (v->n != 1 && (sh->n == 1 || !same_size(v, sh))) {
+            if (sh->n != 1) {
+                return 1;
+            }
+            sh = v;
+        }
+    }
+    *shp = sh;
+    return sh ? 0 : 1;
+}
+
+int mrt_g_ewz(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int zcx, int rcx, int n, ...)
+{
+    va_list ap;
+    const mrt_val *sh = NULL;
+    int rc, cx = 0;
+    va_start(ap, n);
+    rc = ewz_scan(req, n, ap, &sh, &cx);
+    va_end(ap);
+    if (rc) {
+        return 1;
+    }
+    if (!cx && !zcx) {
+        if (dst && dst->refs == 1 && dst->cls == MRT_DOUBLE && !dst->cplx && same_size(dst, sh)) {
+            dst->refs++;
+            *r = dst;
+            return 0;
+        }
+        *r = mrt_new(c, MRT_DOUBLE, 0, sh->nd, sh->dim);
+        return *r ? 0 : MRT_ERR;
+    }
+    if (rcx < 0) {
+        return 1;   /* no complex loop: the builtins */
+    }
+    /* (not into dst's storage: the builtins may still need the operands) */
+    *r = mrt_new(c, MRT_DOUBLE, rcx != 0, sh->nd, sh->dim);
+    return *r ? 2 : MRT_ERR;
+}
+
+int mrt_g_ewvz(mrt_ctx *c, mrt_int *len, unsigned req, int zcx, int n, ...)
+{
+    va_list ap;
+    const mrt_val *sh = NULL;
+    int rc, cx = 0;
+    (void)c;
+    va_start(ap, n);
+    rc = ewz_scan(req, n, ap, &sh, &cx);
+    va_end(ap);
+    if (rc || sh->nd != 2 || (sh->dim[0] != 1 && sh->dim[1] != 1) || sh->n < 1) {
+        return 1;
+    }
+    *len = sh->n;
+    return cx || zcx ? 2 : 0;
+}
+
+int mrt_g_ewz_end(mrt_ctx *c, mrt_val **r, int ok)
+{
+    if (!ok) {
+        mrt_free(*r);
+        *r = NULL;
+        return 1;
+    }
+    if ((*r)->cplx && mrt_clean_complex(c, r)) {
+        return MRT_ERR;
+    }
+    return 0;
 }
 
 int mrt_g_ewv(mrt_ctx *c, mrt_int *len, unsigned req, int n, ...)

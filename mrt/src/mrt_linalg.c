@@ -30,7 +30,7 @@ int mrt__lm_alloc(mrt_ctx *c, mrt_lm *A, mrt_int m, mrt_int n, int cx)
     A->m = m;
     A->n = n;
     A->cx = cx;
-    A->a = (double *)calloc(cnt ? cnt : 1u, sizeof(double));
+    A->a = (double *)mrt__zmalloc(cnt ? cnt : 1u, sizeof(double));
     if (!A->a) {
         return mrt_error(c, "MATLAB:nomem", "Out of memory.");
     }
@@ -46,6 +46,21 @@ void mrt__lm_free(mrt_lm *A)
 int mrt__lm_from(mrt_ctx *c, const mrt_val *v, int cx, mrt_lm *A)
 {
     mrt_int k, cnt;
+    if (v->cls == MRT_DOUBLE && v->cplx == cx) {
+        /* every element copied: no zeroing */
+        size_t b = (size_t)mrt_rows(v) * (size_t)mrt_cols(v) * (cx ? 2u : 1u) * sizeof(double);
+        A->m = mrt_rows(v);
+        A->n = mrt_cols(v);
+        A->cx = cx;
+        A->a = (double *)malloc(b ? b : sizeof(double));
+        if (!A->a) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+        if (b) {
+            memcpy(A->a, v->data, b);
+        }
+        return 0;
+    }
     if (mrt__lm_alloc(c, A, mrt_rows(v), mrt_cols(v), cx)) {
         return MRT_ERR;
     }
@@ -506,7 +521,7 @@ static int solve_sq(mrt_ctx *c, const mrt_lm *A, mrt_lm *X, int how, int tr, int
         mrt__lm_free(&F);
         return MRT_ERR;
     }
-    ipiv = (mrt_lint *)calloc((size_t)(n + 1), sizeof(mrt_lint));
+    ipiv = (mrt_lint *)mrt__zmalloc((size_t)(n + 1), sizeof(mrt_lint));
     if (!ipiv) {
         mrt__lm_free(&F);
         work_free(&W);
@@ -656,9 +671,9 @@ static int solve_qr(mrt_ctx *c, const mrt_lm *A, const mrt_lm *B, mrt_lm *X, int
         mrt__lm_free(&F);
         return MRT_ERR;
     }
-    jpvt = (mrt_lint *)calloc((size_t)n + 1, sizeof(mrt_lint));
-    tau = (double *)calloc(2 * ((size_t)mn + 1), sizeof(double));
-    rwork = (double *)calloc(2 * ((size_t)n + 1), sizeof(double));
+    jpvt = (mrt_lint *)mrt__zmalloc((size_t)n + 1, sizeof(mrt_lint));
+    tau = (double *)mrt__zmalloc(2 * ((size_t)mn + 1), sizeof(double));
+    rwork = (double *)mrt__zmalloc(2 * ((size_t)n + 1), sizeof(double));
     lw = -1;
     if (cx) {
         MRT_F77(zgeqp3)(&m, &n, F.a, &m, jpvt, tau, q, &lw, rwork, &info);
@@ -666,7 +681,7 @@ static int solve_qr(mrt_ctx *c, const mrt_lm *A, const mrt_lm *B, mrt_lm *X, int
         MRT_F77(dgeqp3)(&m, &n, F.a, &m, jpvt, tau, q, &lw, &info);
     }
     lw = (mrt_lint)q[0] + 64 * (n + k + 1);
-    work = (double *)calloc(2 * (size_t)lw, sizeof(double));
+    work = (double *)mrt__zmalloc(2 * (size_t)lw, sizeof(double));
     if (!jpvt || !tau || !rwork || !work) {
         mrt__lm_free(&F);
         mrt__lm_free(&C);
@@ -823,7 +838,7 @@ int mrt__lm_inv(mrt_ctx *c, const mrt_lm *A, mrt_lm *X)
         mrt__lm_free(X);
         return MRT_ERR;
     }
-    ipiv = (mrt_lint *)calloc((size_t)n + 1, sizeof(mrt_lint));
+    ipiv = (mrt_lint *)mrt__zmalloc((size_t)n + 1, sizeof(mrt_lint));
     if (!ipiv) {
         mrt__lm_free(X);
         work_free(&W);
@@ -1176,7 +1191,7 @@ int mrt_bi_det(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
         return MRT_ERR;
     }
     n = A.n;
-    ipiv = (mrt_lint *)calloc((size_t)n + 1, sizeof(mrt_lint));
+    ipiv = (mrt_lint *)mrt__zmalloc((size_t)n + 1, sizeof(mrt_lint));
     if (!ipiv) {
         mrt__lm_free(&A);
         return mrt_error(c, "MATLAB:nomem", "Out of memory.");
@@ -1261,7 +1276,7 @@ int mrt_bi_rcond(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
         mrt__lm_free(&A);
         return MRT_ERR;
     }
-    ipiv = (mrt_lint *)calloc((size_t)n + 1, sizeof(mrt_lint));
+    ipiv = (mrt_lint *)mrt__zmalloc((size_t)n + 1, sizeof(mrt_lint));
     if (!ipiv) {
         mrt__lm_free(&A);
         work_free(&W);

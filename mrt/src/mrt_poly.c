@@ -206,6 +206,60 @@ int mrt_bi_polyval(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
     if (!(mrt_is_vector(p) || p->n == 0)) {
         return mrt_error(c, "MATLAB:polyval:InvalidP", "Input argument P must be a vector.");
     }
+    if (nin == 2 && p->cls == MRT_DOUBLE && !p->cplx && p->n > 0 && x->cls == MRT_DOUBLE) {
+        /* real coefficients, x a double array: the loop below, element by
+           element, without the copies (each element's steps and rules
+           are the same: the first product real times x, then complex
+           products) */
+        const double *pc = mrt_re(p);
+        mrt_int n = x->n, m = p->n;
+        r = mrt_new(c, MRT_DOUBLE, x->cplx, x->nd, x->dim);
+        if (!r) {
+            return MRT_ERR;
+        }
+        if (!x->cplx) {
+            const double *xs = mrt_re(x);
+            double *ys = mrt_re(r);
+            for (k = 0; k < n; k++) {
+                double v = pc[0], xv = xs[k];
+                for (i = 1; i < m; i++) {
+                    v = xv * v + pc[i];
+                }
+                ys[k] = v;
+            }
+            return mrt__ret(out, r);
+        }
+        if (m == 1) {
+            mrt_free(r);
+            r = mrt_new(c, MRT_DOUBLE, 0, x->nd, x->dim);
+            if (!r) {
+                return MRT_ERR;
+            }
+            for (k = 0; k < n; k++) {
+                mrt_re(r)[k] = pc[0];
+            }
+            return mrt__ret(out, r);
+        }
+        {
+            const double *xs = mrt_cx(x);
+            double *ys = mrt_cx(r);
+            for (k = 0; k < n; k++) {
+                mrt_z xv = mrt_z_make(xs[2 * k], xs[2 * k + 1]), v;
+                v = mrt_z_make(xv.re * pc[0] + pc[1], xv.im * pc[0]);
+                for (i = 2; i < m; i++) {
+                    v = mrt_z_mul(xv, v);
+                    v.re += pc[i];
+                }
+                ys[2 * k] = v.re;
+                ys[2 * k + 1] = v.im;
+            }
+        }
+        if (mrt_clean_complex(c, &r)) {
+            mrt_free(r);
+            return MRT_ERR;
+        }
+        return mrt__ret(out, r);
+    }
     if (getz(c, "polyval", p, &pz, &pcx) || getz(c, "polyval", x, &xz, &xcx)) {
         free(pz);
         return MRT_ERR;

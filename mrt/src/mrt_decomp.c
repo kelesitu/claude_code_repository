@@ -25,7 +25,7 @@
 
 static void *xcalloc(mrt_ctx *c, size_t n, size_t sz)
 {
-    void *p = calloc(n ? n : 1u, sz);
+    void *p = mrt__zmalloc(n ? n : 1u, sz);
     if (!p) {
         mrt_error(c, "MATLAB:nomem", "Out of memory.");
     }

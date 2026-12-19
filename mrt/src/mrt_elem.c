@@ -1112,11 +1112,13 @@ int mrt_k_real1(int op, double x, double *r)
    argument as unary() computes it for a scalar (a zero imaginary part: the
    real function, which may leave the real line), the result real when
    its imaginary part is zero */
+static const int GZ_U[] = { U_ABS, U_SIGN, U_SQRT, U_EXP, U_LOG, U_LOG2, U_LOG10, U_SIN, U_COS, U_TAN, U_SINH,
+                            U_COSH, U_TANH, U_ASIN, U_ACOS, U_ATAN, U_ASINH, U_ACOSH, U_ATANH, U_ANGLE,
+                            U_ROUND, U_FIX, U_FLOOR, U_CEIL, U_UMINUS, U_CONJ, U_LOG1P, U_EXPM1 };
+
 mrt_z mrt_gz_fn(int op, mrt_z a)
 {
-    static const int u[] = { U_ABS, U_SIGN, U_SQRT, U_EXP, U_LOG, U_LOG2, U_LOG10, U_SIN, U_COS, U_TAN, U_SINH,
-                             U_COSH, U_TANH, U_ASIN, U_ACOS, U_ATAN, U_ASINH, U_ACOSH, U_ATANH, U_ANGLE,
-                             U_ROUND, U_FIX, U_FLOOR, U_CEIL, U_UMINUS, U_CONJ, U_LOG1P, U_EXPM1 };
+    const int *u = GZ_U;
     mrt_z w;
     if (a.im == 0.0) {
         int cx = 0;
@@ -1132,6 +1134,27 @@ mrt_z mrt_gz_fn(int op, mrt_z a)
     }
     if (w.im == 0.0) {
         w.im = 0.0;
+    }
+    return w;
+}
+
+/* an element of a fused loop's array, complex (cx) or real: unary()'s
+   rules for each (no narrowing) */
+mrt_z mrt_gz_fna(int op, mrt_z a, int cx)
+{
+    int u = GZ_U[op];
+    mrt_z w;
+    if (!cx || (a.im == 0.0 && u != U_ROUND && u != U_FIX && u != U_FLOOR && u != U_CEIL && u != U_ANGLE)) {
+        int k = 0;
+        mrt_z zr = { 0.0, 0.0 };
+        double v = ureal(u, a.re, &k, &zr);
+        return k ? zr : mrt_z_make(v, 0.0);
+    } else {
+        int isr = 0;
+        w = ucplx(u, a, &isr);
+        if (isr) {
+            w.im = 0.0;
+        }
     }
     return w;
 }

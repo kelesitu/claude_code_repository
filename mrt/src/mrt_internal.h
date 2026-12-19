@@ -20,6 +20,30 @@
 #define MRT_INLINE inline
 #endif
 
+#include <stdlib.h>
+#include <string.h>
+
+/* calloc by malloc and memset: glibc's calloc bypasses the per-thread
+   cache that malloc uses for small blocks (the many short-lived work
+   arrays of the linear algebra) */
+static MRT_INLINE void *mrt__zmalloc(size_t n, size_t sz)
+{
+    size_t b;
+    void *p;
+    if (n == 0) {
+        n = 1;
+    }
+    if (sz == 0 || n > (size_t)-1 / sz) {
+        return NULL;
+    }
+    b = n * sz;
+    p = malloc(b);
+    if (p) {
+        memset(p, 0, b);
+    }
+    return p;
+}
+
 /* MATLAB's NaN has the sign bit set (0xFFF8000000000000, the x86 default
    NaN; MSVC's NAN macro gives the same). glibc's NAN has it clear, so
    num2hex/typecast of a NaN constant differed on Linux. Use MATLAB's. */

@@ -489,12 +489,14 @@ mrt_z mrt_gz_pow(mrt_z a, mrt_z b);
 /* a .^ e for an integer e, |e| <= 1024, as mrt_gz_pow computes it: the
    real power of a real a, else repeated squaring with the element-wise
    product, and Smith's quotient of 1 - 0i for e < 0 */
-static MRT_INLINE mrt_z mrt_gz_powi(mrt_z a, int e)
+static MRT_INLINE mrt_z mrt_gz_powi0(mrt_z a, int e)
 {
     mrt_z r;
     int n = e < 0 ? -e : e;
     if (a.im == 0.0) {
-        return mrt_gz(e == 2 ? mrt_k_sq(a.re) : mrt_k_pow(a.re, (double)e), 0.0);
+        r.re = e == 2 ? mrt_k_sq(a.re) : mrt_k_pow(a.re, (double)e);
+        r.im = 0.0;
+        return r;
     }
     r.re = 1.0;
     r.im = 0.0;
@@ -513,6 +515,11 @@ static MRT_INLINE mrt_z mrt_gz_powi(mrt_z a, int e)
         one.im = -0.0;
         r = mrt__zdiv(one, r);
     }
+    return r;
+}
+static MRT_INLINE mrt_z mrt_gz_powi(mrt_z a, int e)
+{
+    mrt_z r = mrt_gz_powi0(a, e);
     return mrt_gz(r.re, r.im);
 }
 /* the functions of one argument, by their builtin's rules for a scalar
@@ -534,6 +541,151 @@ static MRT_INLINE mrt_z mrt_gz_conj(mrt_z a)
 {
     return mrt_gz(a.re, -a.im);
 }
+/* an element of a complex double array in a fused element-wise loop: the
+   parts as stored (no narrowing). The loop computes each element of each
+   intermediate array as the builtins compute it (element by element, by
+   value: an operand with a zero imaginary part is real to times, rdivide
+   and the functions), a real intermediate carrying the imaginary part +0
+   that the builtins read from a real value; the code checks that no
+   complex intermediate had only zero imaginary parts (the builtins would
+   have made it real, dropping the signs of its zeros) */
+static MRT_INLINE mrt_z mrt_gz_mk(double re, double im)
+{
+    mrt_z z;
+    z.re = re;
+    z.im = im;
+    return z;
+}
+static MRT_INLINE mrt_z mrt_gz_add0(mrt_z a, mrt_z b)
+{
+    return mrt_gz_mk(a.re + b.re, a.im + b.im);
+}
+static MRT_INLINE mrt_z mrt_gz_sub0(mrt_z a, mrt_z b)
+{
+    return mrt_gz_mk(a.re - b.re, a.im - b.im);
+}
+static MRT_INLINE mrt_z mrt_gz_div0(mrt_z a, mrt_z b)
+{
+    return mrt__zdiv(a, b);
+}
+/* uminus and conj: an element with a zero imaginary part by the real
+   function (imaginary part +0), as unary() */
+static MRT_INLINE mrt_z mrt_gz_neg0(mrt_z a)
+{
+    return mrt_gz_mk(-a.re, a.im == 0.0 ? 0.0 : -a.im);
+}
+static MRT_INLINE mrt_z mrt_gz_conj0(mrt_z a)
+{
+    return mrt_gz_mk(a.re, a.im == 0.0 ? 0.0 : -a.im);
+}
+/* a function of one argument (MRT_KZ_*) of an element of an array that is
+   complex (cx) or real, as unary() computes it */
+mrt_z mrt_gz_fna(int op, mrt_z a, int cx);
+/* angle of a real double */
+static MRT_INLINE double mrt_k_angle(double x)
+{
+    return x != x ? x : (x < 0.0 ? 3.141592653589793 : 0.0);
+}
+/* a fused element-wise expression whose operands may be complex (as
+   mrt_g_ew): 0 with a real double result when no operand is complex and
+   zcx is 0 (zcx: a complex scalar of the typed code among the operands
+   has a nonzero imaginary part), 2 with a new double result, complex when
+   rcx (the expression's result is complex for these operands), when an
+   operand is complex or zcx (1 for rcx < 0: no complex loop), 1 when an operand is not a double array or
+   the sizes do not fit (the builtins), MRT_ERR on error. mrt_g_ewz_end
+   after the complex loop: ok 0 (an intermediate would have been made
+   real) frees *r and gives 1 (the builtins), else the result made real
+   when its imaginary parts are zero, 0 */
+int mrt_g_ewz(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int zcx, int rcx, int n, ...);
+int mrt_g_ewz_end(mrt_ctx *c, mrt_val **r, int ok);
+/* sum(<expression>) of such operands, the expression real (mrt_g_ewv): 0
+   (real operands: the loop of real doubles), 2 (a complex operand or zcx:
+   the complex loop), 1 (the builtins); *len the number of elements */
+int mrt_g_ewvz(mrt_ctx *c, mrt_int *len, unsigned req, int zcx, int n, ...);
+
+/* a(k) and a(i, j) of a double array (real or complex) as a complex double
+   scalar (real when its imaginary part is zero, as indexing makes a
+   scalar) */
+int mrt_g_get1z_slow(mrt_ctx *c, const mrt_val *a, double k, mrt_z *x);
+int mrt_g_get2z_slow(mrt_ctx *c, const mrt_val *a, double i, double j, mrt_z *x);
+static MRT_INLINE int mrt_g_get1z(mrt_ctx *c, const mrt_val *a, double k, mrt_z *x)
+{
+    if (k >= 1.0 && k <= (double)a->n && a->cls == MRT_DOUBLE) {
+        mrt_int i = (mrt_int)k;
+        if ((double)i == k) {
+            if (a->cplx) {
+                const double *p = (const double *)a->data + 2 * (i - 1);
+                *x = mrt_gz(p[0], p[1]);
+            } else {
+                x->re = ((const double *)a->data)[i - 1];
+                x->im = 0.0;
+            }
+            return 0;
+        }
+    }
+    return mrt_g_get1z_slow(c, a, k, x);
+}
+static MRT_INLINE int mrt_g_get2z(mrt_ctx *c, const mrt_val *a, double i, double j, mrt_z *x)
+{
+    mrt_int m = a->dim[0];
+    if (i >= 1.0 && j >= 1.0 && i <= (double)m &&
+        j <= (double)(a->nd == 2 ? a->dim[1] : a->n / (m > 0 ? m : 1)) && a->cls == MRT_DOUBLE) {
+        mrt_int ii = (mrt_int)i, jj = (mrt_int)j;
+        if ((double)ii == i && (double)jj == j) {
+            mrt_int p = (ii - 1) + (jj - 1) * m;
+            if (a->cplx) {
+                const double *q = (const double *)a->data + 2 * p;
+                *x = mrt_gz(q[0], q[1]);
+            } else {
+                x->re = ((const double *)a->data)[p];
+                x->im = 0.0;
+            }
+            return 0;
+        }
+    }
+    return mrt_g_get2z_slow(c, a, i, j, x);
+}
+/* a(k) = x and a(i, j) = x of a complex double scalar x: in place when a
+   is an unshared double array and the element exists (a real array made
+   complex for an x that is not real; a complex array made real when its
+   imaginary parts are then all zero, as the assignment does), else the
+   generic assignment */
+int mrt_g_setz_slow(mrt_ctx *c, mrt_val **a, int ns, double i, double j, mrt_z x);
+int mrt_g_setz_at(mrt_ctx *c, mrt_val **a, mrt_int p, mrt_z x);
+static MRT_INLINE int mrt_g_set1z(mrt_ctx *c, mrt_val **a, double k, mrt_z x)
+{
+    mrt_val *v = *a;
+    if (v && v->refs == 1 && k >= 1.0 && k <= (double)v->n && v->cls == MRT_DOUBLE) {
+        mrt_int i = (mrt_int)k;
+        if ((double)i == k) {
+            if (!v->cplx && x.im == 0.0) {
+                ((double *)v->data)[i - 1] = x.re;
+                return 0;
+            }
+            if (v->cplx && x.im != 0.0) {
+                double *q = (double *)v->data + 2 * (i - 1);
+                q[0] = x.re;
+                q[1] = x.im;
+                return 0;
+            }
+            return mrt_g_setz_at(c, a, i - 1, x);
+        }
+    }
+    return mrt_g_setz_slow(c, a, 1, k, 0.0, x);
+}
+static MRT_INLINE int mrt_g_set2z(mrt_ctx *c, mrt_val **a, double i, double j, mrt_z x)
+{
+    mrt_val *v = *a;
+    if (v && v->refs == 1 && i >= 1.0 && j >= 1.0 && i <= (double)v->dim[0] &&
+        j <= (double)(v->nd == 2 ? v->dim[1] : v->n / (v->dim[0] > 0 ? v->dim[0] : 1)) && v->cls == MRT_DOUBLE) {
+        mrt_int ii = (mrt_int)i, jj = (mrt_int)j;
+        if ((double)ii == i && (double)jj == j) {
+            return mrt_g_setz_at(c, a, (ii - 1) + (jj - 1) * v->dim[0], x);
+        }
+    }
+    return mrt_g_setz_slow(c, a, 2, i, j, x);
+}
+
 /* the value of a complex double scalar (a real one when im is zero) */
 static MRT_INLINE mrt_val *mrt_g_zbox(mrt_ctx *c, mrt_z a)
 {
