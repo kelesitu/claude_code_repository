@@ -209,6 +209,17 @@ static int sum_prod(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
         y = mrt_scalar(c, s);
         return y ? mrt__ret(out, y) : MRT_ERR;
     }
+    if (nin == 1 && x->cls == MRT_LOGICAL && x->nd == 2 && x->n >= 1 &&
+        (x->dim[0] == 1 || x->dim[1] == 1)) {
+        /* a logical vector: a count (or all-true test), exact in any order */
+        const mrt_bool *p = mrt_lg(x);
+        mrt_int cnt = 0;
+        for (k = 0; k < x->n; k++) {
+            cnt += p[k] != 0;
+        }
+        y = mrt_scalar(c, prod ? (cnt == x->n ? 1.0 : 0.0) : (double)cnt);
+        return y ? mrt__ret(out, y) : MRT_ERR;
+    }
     if (!num_like(x)) {
         return undefined_for(c, prod ? "prod" : "sum", x);
     }
@@ -242,6 +253,51 @@ static int sum_prod(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const
     y = mrt_new(c, MRT_DOUBLE, x->cplx, g.nd, g.od);
     if (!y) {
         return MRT_ERR;
+    }
+    if (x->cls == MRT_DOUBLE && !x->cplx && o.nan != 1) {
+        /* real double: the operations of the loop below, each output
+           accumulated in the same order (across a row of outputs at a time
+           when reducing a later dimension) */
+        const double *p = (const double *)x->data;
+        double *r = (double *)y->data;
+        for (q = 0; q < g.outer; q++) {
+            double *rq = r + q * g.inner;
+            if (g.len == 0) {
+                for (i = 0; i < g.inner; i++) {
+                    rq[i] = prod ? 1.0 : 0.0;
+                }
+                continue;
+            }
+            if (g.inner == 1) {
+                const double *pq = p + AT(&g, 0, 0, q);
+                double a = pq[0];
+                if (prod) {
+                    for (k = 1; k < g.len; k++) {
+                        a *= pq[k];
+                    }
+                } else {
+                    for (k = 1; k < g.len; k++) {
+                        a += pq[k];
+                    }
+                }
+                rq[0] = a;
+                continue;
+            }
+            memcpy(rq, p + AT(&g, 0, 0, q), (size_t)g.inner * sizeof(double));
+            for (k = 1; k < g.len; k++) {
+                const double *pk = p + AT(&g, 0, k, q);
+                if (prod) {
+                    for (i = 0; i < g.inner; i++) {
+                        rq[i] *= pk[i];
+                    }
+                } else {
+                    for (i = 0; i < g.inner; i++) {
+                        rq[i] += pk[i];
+                    }
+                }
+            }
+        }
+        return mrt__ret(out, y);
     }
     for (q = 0; q < g.outer; q++) {
         for (i = 0; i < g.inner; i++) {
@@ -1004,6 +1060,28 @@ static int anyall(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
     if (!y) {
         return MRT_ERR;
     }
+    if (x->cls == MRT_LOGICAL || (x->cls == MRT_DOUBLE && !x->cplx)) {
+        /* logical and real double: the loop below on the flat data (any
+           skips NaN, all counts it as nonzero) */
+        int lg = x->cls == MRT_LOGICAL;
+        const mrt_bool *pl = lg ? mrt_lg(x) : NULL;
+        const double *pd = lg ? NULL : (const double *)x->data;
+        for (q = 0; q < g.outer; q++) {
+            for (i = 0; i < g.inner; i++) {
+                int r = isall;
+                for (k = 0; k < g.len; k++) {
+                    mrt_int e = AT(&g, i, k, q);
+                    int nz = lg ? pl[e] != 0 : (pd[e] != 0.0 && (isall || !isnan(pd[e])));
+                    if (isall ? !nz : nz) {
+                        r = !isall;
+                        break;
+                    }
+                }
+                mrt_lg(y)[i + q * g.inner] = (mrt_bool)r;
+            }
+        }
+        return mrt__ret(out, y);
+    }
     for (q = 0; q < g.outer; q++) {
         for (i = 0; i < g.inner; i++) {
             int r = isall;
@@ -1073,6 +1151,23 @@ static int cumulative(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *con
         mrt_free(y);
         mrt_free(ix);
         return MRT_ERR;
+    }
+    if (!mm && x->cls == MRT_DOUBLE && !x->cplx && o.nan != 1) {
+        /* real double cumsum / cumprod: the loop below on the flat data */
+        const double *p = (const double *)x->data;
+        double *r = (double *)y->data;
+        for (q = 0; q < g.outer; q++) {
+            for (i = 0; i < g.inner; i++) {
+                mrt_int j;
+                double s = 0.0;
+                for (j = 0; j < g.len; j++) {
+                    mrt_int e = AT(&g, i, o.reverse ? g.len - 1 - j : j, q);
+                    s = j == 0 ? p[e] : (op == C_SUM ? s + p[e] : s * p[e]);
+                    r[e] = s;
+                }
+            }
+        }
+        return mrt__ret(out, y);
     }
     for (q = 0; q < g.outer; q++) {
         for (i = 0; i < g.inner; i++) {
@@ -1174,7 +1269,7 @@ static mrt_val *diff1(mrt_ctx *c, const mrt_val *x, int dim)
         d[j] = j < x->nd ? x->dim[j] : 1;
     }
     d[dim] = g.len > 0 ? g.len - 1 : 0;
-    y = mrt_new(c, MRT_DOUBLE, x->cplx, nd, d);
+    y = mrt__new_nz(c, MRT_DOUBLE, x->cplx, nd, d);   /* (every element is written) */
     if (!y) {
         return NULL;
     }
@@ -1182,6 +1277,26 @@ static mrt_val *diff1(mrt_ctx *c, const mrt_val *x, int dim)
     if (d[dim] == 0 && dim >= y->nd) {
         y->nd = dim + 1;
         y->dim[dim] = 0;
+    }
+    if (x->cls == MRT_DOUBLE && !x->cplx) {
+        const double *p = (const double *)x->data;
+        double *r = (double *)y->data;
+        if (g.inner == 1 && g.outer == 1) {
+            for (k = 0; k + 1 < g.len; k++) {
+                r[k] = p[k + 1] - p[k];
+            }
+            return y;
+        }
+        for (q = 0; q < g.outer; q++) {
+            for (k = 0; k + 1 < g.len; k++) {
+                const double *pa = p + AT(&g, 0, k, q), *pb = p + AT(&g, 0, k + 1, q);
+                double *rt = r + k * g.inner + q * g.inner * (g.len - 1);
+                for (i = 0; i < g.inner; i++) {
+                    rt[i] = pb[i] - pa[i];
+                }
+            }
+        }
+        return y;
     }
     for (q = 0; q < g.outer; q++) {
         for (i = 0; i < g.inner; i++) {
@@ -1225,10 +1340,7 @@ int mrt_bi_diff(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
         }
         dim = d > MRT_MAXND ? MRT_MAXND - 1 : (int)d - 1;
     }
-    y = mrt_copy(c, x);
-    if (!y) {
-        return MRT_ERR;
-    }
+    y = mrt_ref((mrt_val *)x);
     if (y->cls != MRT_DOUBLE) {
         mrt_val *t = NULL;
         if (mrt__convert(c, y, MRT_DOUBLE, 0, &t)) {

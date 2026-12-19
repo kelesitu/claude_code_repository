@@ -335,9 +335,46 @@ int mrt_bi_repmat(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
         d[k] = ad[k] * r[k];
         i[k] = 0;
     }
-    y = mrt__new_as(c, a, a->cplx, nd, d);
+    if (a->cls != MRT_CELL && a->cls != MRT_STRUCT && a->cls != MRT_OBJECT && a->cls != MRT_FUNC) {
+        y = mrt__new_nz(c, a->cls, a->cplx, nd, d);
+    } else {
+        y = mrt__new_as(c, a, a->cplx, nd, d);
+    }
     if (!y) {
         return MRT_ERR;
+    }
+    if (a->cls != MRT_CELL && a->cls != MRT_STRUCT && a->cls != MRT_OBJECT && a->cls != MRT_FUNC &&
+        y->n > 0) {
+        /* plain data: each output column is the source column r[0] times */
+        size_t es = mrt__esize(y), cb = (size_t)ad[0] * es;
+        mrt_int j;
+        for (t = 0; t < y->n; t += d[0]) {
+            mrt_int q = 0, st = ad[0];
+            char *dst = (char *)y->data + (size_t)t * es;
+            const char *src;
+            for (k = 1; k < nd; k++) {
+                q += (i[k] % ad[k]) * st;
+                st *= ad[k];
+            }
+            src = (const char *)a->data + (size_t)q * es;
+            if (ad[0] == 1 && es == 8) {
+                double v = *(const double *)src;
+                for (j = 0; j < r[0]; j++) {
+                    ((double *)dst)[j] = v;
+                }
+            } else {
+                for (j = 0; j < r[0]; j++) {
+                    memcpy(dst + (size_t)j * cb, src, cb);
+                }
+            }
+            for (k = 1; k < nd; k++) {
+                if (++i[k] < d[k]) {
+                    break;
+                }
+                i[k] = 0;
+            }
+        }
+        return mrt__ret(out, y);
     }
     for (t = 0; t < y->n; t++) {
         mrt_int q = 0, st = 1;

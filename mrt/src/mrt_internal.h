@@ -77,12 +77,40 @@ typedef struct {
 /* core */
 int     mrt__norm_dims(mrt_ctx *c, int nd, const mrt_int *dim, int *ndo, mrt_int *dimo, mrt_int *n);
 mrt_int mrt__prod(const mrt_int *d, int n);
-double  mrt__getd(const mrt_val *v, mrt_int k);
-double  mrt__geti(const mrt_val *v, mrt_int k);
+/* element k as a double (complex: the real part) and the imaginary part of
+   element k; double values inline, other classes in mrt__getd_g */
+double  mrt__getd_g(const mrt_val *v, mrt_int k);
+static MRT_INLINE double mrt__getd(const mrt_val *v, mrt_int k)
+{
+    if (v->cls == MRT_DOUBLE) {
+        return v->cplx ? ((const double *)v->data)[2 * k] : ((const double *)v->data)[k];
+    }
+    return mrt__getd_g(v, k);
+}
+static MRT_INLINE double mrt__geti(const mrt_val *v, mrt_int k)
+{
+    if (!v->cplx) {
+        return 0.0;
+    }
+    return v->cls == MRT_SINGLE ? (double)((const float *)v->data)[2 * k + 1] : ((const double *)v->data)[2 * k + 1];
+}
 /* single and integer classes (mrt_core.c): element k <- x (+ i*xi) with
    MATLAB's conversion (integers: round half away, saturate, NaN -> 0),
    exact 64-bit integer reads, class limits, class names */
-void    mrt__setd(mrt_val *v, mrt_int k, double x, double xi);
+void    mrt__setd_g(mrt_val *v, mrt_int k, double x, double xi);
+static MRT_INLINE void mrt__setd(mrt_val *v, mrt_int k, double x, double xi)
+{
+    if (v->cls == MRT_DOUBLE) {
+        if (v->cplx) {
+            ((double *)v->data)[2 * k] = x;
+            ((double *)v->data)[2 * k + 1] = xi;
+        } else {
+            ((double *)v->data)[k] = x;
+        }
+        return;
+    }
+    mrt__setd_g(v, k, x, xi);
+}
 void    mrt__set_i(mrt_val *v, mrt_int k, double x);
 int64_t  mrt__get_i64(const mrt_val *v, mrt_int k);
 uint64_t mrt__get_u64(const mrt_val *v, mrt_int k);
@@ -99,8 +127,20 @@ int     mrt__warning_enabled(const mrt_ctx *c, const char *id);
 /* element copies (cell/struct: references), values shaped like a
    prototype, conversions between double/logical/char (mrt_core.c) */
 size_t   mrt__esize(const mrt_val *v);
-void     mrt__elcpy(mrt_val *dst, mrt_int j, const mrt_val *src, mrt_int k, mrt_int cnt);
+void     mrt__elcpy_g(mrt_val *dst, mrt_int j, const mrt_val *src, mrt_int k, mrt_int cnt);
+/* (src has dst's class and complexity) */
+static MRT_INLINE void mrt__elcpy(mrt_val *dst, mrt_int j, const mrt_val *src, mrt_int k, mrt_int cnt)
+{
+    if (cnt == 1 && dst->cls == MRT_DOUBLE && !dst->cplx) {
+        ((double *)dst->data)[j] = ((const double *)src->data)[k];
+        return;
+    }
+    mrt__elcpy_g(dst, j, src, k, cnt);
+}
 mrt_val *mrt__new_as(mrt_ctx *c, const mrt_val *proto, int cplx, int nd, const mrt_int *dim);
+/* mrt_new whose data the caller writes in full (a large value is not
+   zero-filled; cells, structs, objects and handles as mrt_new) */
+mrt_val *mrt__new_nz(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim);
 /* in-place growth of an unshared array whose elements keep their linear
    positions (0 done, 1 not possible; mrt_core.c) */
 int mrt__grow_lin(mrt_val **a, int nd, const mrt_int *dim);

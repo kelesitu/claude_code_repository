@@ -22,16 +22,75 @@ static int int_arg(mrt_ctx *c, const mrt_val *v, double *x, const char *id, cons
     return 0;
 }
 
+/* classes whose elements are plain bytes (no references to copy) */
+static int flat_cls(const mrt_val *a)
+{
+    return a->cls != MRT_CELL && a->cls != MRT_STRUCT && a->cls != MRT_OBJECT && a->cls != MRT_FUNC;
+}
+
+/* n elements of es bytes: d[t] = s[t * ss] (ss in elements, may be negative) */
+static void copy_strided(char *d, const char *s, mrt_int n, mrt_int ss, size_t es)
+{
+    mrt_int t;
+    switch (es) {
+    case 8: {
+        double *dd = (double *)d;
+        const double *sd = (const double *)s;
+        for (t = 0; t < n; t++) {
+            dd[t] = sd[t * ss];
+        }
+        return;
+    }
+    case 16: {
+        double *dd = (double *)d;
+        const double *sd = (const double *)s;
+        for (t = 0; t < n; t++) {
+            dd[2 * t] = sd[2 * t * ss];
+            dd[2 * t + 1] = sd[2 * t * ss + 1];
+        }
+        return;
+    }
+    default:
+        if (ss == 1) {
+            memcpy(d, s, (size_t)n * es);
+            return;
+        }
+        for (t = 0; t < n; t++) {
+            memcpy(d + (size_t)t * es, s + (ptrdiff_t)(t * ss) * (ptrdiff_t)es, es);
+        }
+    }
+}
+
 /* y element t <- a element pos(t) for a permutation of the axes:
    out dims od, source strides st (per output axis) */
 static mrt_val *remap(mrt_ctx *c, const mrt_val *a, int nd, const mrt_int *od, const mrt_int *st,
                       const mrt_int *base, const mrt_int *step)
 {
-    mrt_val *y = mrt__new_as(c, a, a->cplx, nd, od);
+    mrt_val *y = flat_cls(a) ? mrt__new_nz(c, a->cls, a->cplx, nd, od) : mrt__new_as(c, a, a->cplx, nd, od);
     mrt_int i[MRT_MAXND] = { 0 }, t;
     int k;
     if (!y) {
         return NULL;
+    }
+    if (flat_cls(a) && nd >= 1 && od[0] > 0) {
+        /* runs along the first output axis, the other axes counted per run */
+        size_t es = mrt__esize(y);
+        mrt_int run = od[0], s0 = st[0] * (base ? step[0] : 1);
+        for (t = 0; t < y->n; t += run) {
+            mrt_int q = 0;
+            for (k = 0; k < nd; k++) {
+                mrt_int j = base ? base[k] + step[k] * i[k] : i[k];
+                q += j * st[k];
+            }
+            copy_strided((char *)y->data + (size_t)t * es, (const char *)a->data + (size_t)q * es, run, s0, es);
+            for (k = 1; k < nd; k++) {
+                if (++i[k] < od[k]) {
+                    break;
+                }
+                i[k] = 0;
+            }
+        }
+        return y;
     }
     for (t = 0; t < y->n; t++) {
         mrt_int q = 0;
@@ -484,11 +543,48 @@ int mrt_bi_circshift(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *cons
         }
     }
     nd = a->nd;
-    y = mrt__new_as(c, a, a->cplx, nd, a->dim);
+    y = flat_cls(a) ? mrt__new_nz(c, a->cls, a->cplx, nd, a->dim) : mrt__new_as(c, a, a->cplx, nd, a->dim);
     if (!y) {
         return MRT_ERR;
     }
     strides(a, nd, st);
+    if (flat_cls(a) && a->n > 0) {
+        /* rotate runs along the first non-singleton axis p (stride 1),
+           the axes after it counted per run */
+        size_t es = mrt__esize(y);
+        int p = 0;
+        mrt_int m, s0;
+        while (p < nd - 1 && a->dim[p] == 1) {
+            p++;
+        }
+        m = a->dim[p];
+        s0 = sh[p] % m;
+        if (s0 < 0) {
+            s0 += m;
+        }
+        for (t = 0; t < a->n; t += m) {
+            mrt_int q = 0;
+            const char *src = (const char *)a->data + (size_t)t * es;
+            char *dst;
+            for (k = p + 1; k < nd; k++) {
+                mrt_int n = a->dim[k], j = (i[k] + sh[k]) % n;
+                if (j < 0) {
+                    j += n;
+                }
+                q += j * st[k];
+            }
+            dst = (char *)y->data + (size_t)q * es;
+            memcpy(dst + (size_t)s0 * es, src, (size_t)(m - s0) * es);
+            memcpy(dst, src + (size_t)(m - s0) * es, (size_t)s0 * es);
+            for (k = p + 1; k < nd; k++) {
+                if (++i[k] < a->dim[k]) {
+                    break;
+                }
+                i[k] = 0;
+            }
+        }
+        return mrt__ret(out, y);
+    }
     for (t = 0; t < a->n; t++) {
         mrt_int q = 0;
         for (k = 0; k < nd; k++) {
@@ -793,11 +889,28 @@ int mrt_bi_ind2sub(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
 /* output j of a grid: size d (nd), element (i_0, i_1, ...) = x[i_ax] */
 static mrt_val *grid_out(mrt_ctx *c, const mrt_val *x, int nd, const mrt_int *d, int ax)
 {
-    mrt_val *y = mrt__new_as(c, x, x->cplx, nd, d);
+    int fast = x->cls == MRT_DOUBLE && !x->cplx && nd == 2 && ax < 2;
+    mrt_val *y = fast ? mrt__new_nz(c, MRT_DOUBLE, 0, nd, d) : mrt__new_as(c, x, x->cplx, nd, d);
     mrt_int i[MRT_MAXND] = { 0 }, t;
     int k;
     if (!y) {
         return NULL;
+    }
+    if (fast) {
+        /* real double grids: whole columns */
+        const double *xs = (const double *)x->data;
+        double *o = (double *)y->data;
+        mrt_int r, q;
+        for (q = 0; q < d[1]; q++) {
+            if (ax == 0) {
+                memcpy(o + q * d[0], xs, (size_t)d[0] * sizeof(double));
+            } else {
+                for (r = 0; r < d[0]; r++) {
+                    o[r + q * d[0]] = xs[q];
+                }
+            }
+        }
+        return y;
     }
     for (t = 0; t < y->n; t++) {
         mrt__elcpy(y, t, x, i[ax], 1);

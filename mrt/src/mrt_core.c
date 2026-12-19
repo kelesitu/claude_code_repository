@@ -449,7 +449,7 @@ static mrt_val *new_small2(mrt_cls cls, int cx, mrt_int m, mrt_int n2)
     return v;
 }
 
-static mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim);
+static mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim, int zero);
 
 mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
 {
@@ -462,7 +462,19 @@ mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
             return v;
         }
     }
-    return new_general(c, cls, cplx, nd, dim);
+    return new_general(c, cls, cplx, nd, dim, 1);
+}
+
+/* mrt_new for a numeric, logical or char value whose elements the caller
+   writes in full: a large value's data is not zero-filled first */
+mrt_val *mrt__new_nz(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
+{
+    if (cls == MRT_FUNC || cls == MRT_STRUCT || cls == MRT_OBJECT || cls == MRT_CELL ||
+        (nd == 2 && dim[0] >= 0 && dim[1] >= 0 && dim[0] <= 64 && dim[1] <= 64)) {
+        return mrt_new(c, cls, cplx, nd, dim);
+    }
+    mrt__nnew++;
+    return new_general(c, cls, cplx, nd, dim, 0);
 }
 
 /* the general case of mrt_new, kept out of line so that the small-value
@@ -474,7 +486,7 @@ mrt_val *mrt_new(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
 #else
 #define MRT_NOINL
 #endif
-static MRT_NOINL mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim)
+static MRT_NOINL mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd, const mrt_int *dim, int zero)
 {
     mrt_val *v;
     size_t es, bytes;
@@ -496,14 +508,22 @@ static MRT_NOINL mrt_val *new_general(mrt_ctx *c, mrt_cls cls, int cplx, int nd,
         while (USE_POOL && k < NPOOLK && HDR + nb > POOLK_SZ[k]) {
             k++;
         }
+        if (cls == MRT_CELL) {
+            zero = 1;
+        }
         if (USE_POOL && k < NPOOLK) {
             v = k == 1 ? pool_get() : poolk_get(k);
             if (v) {
-                memset(v, 0, HDR + nb);
+                memset(v, 0, zero ? HDR + nb : HDR);
                 v->pool = k;
             }
-        } else {
+        } else if (zero) {
             v = (mrt_val *)calloc(1, HDR + nb);
+        } else {
+            v = (mrt_val *)malloc(HDR + nb);
+            if (v) {
+                memset(v, 0, HDR);
+            }
         }
         if (!v) {
             mrt_error(c, "MATLAB:nomem", "Out of memory.");
@@ -962,7 +982,7 @@ int mrt_to_complex(mrt_ctx *c, mrt_val **v)
 }
 
 /* element k of a double/logical/char value as a double (real part) */
-double mrt__getd(const mrt_val *v, mrt_int k)
+double mrt__getd_g(const mrt_val *v, mrt_int k)
 {
     switch (v->cls) {
     case MRT_DOUBLE:
@@ -986,18 +1006,10 @@ double mrt__getd(const mrt_val *v, mrt_int k)
     }
 }
 
-double mrt__geti(const mrt_val *v, mrt_int k)
-{
-    if (!v->cplx) {
-        return 0.0;
-    }
-    return v->cls == MRT_SINGLE ? (double)((const float *)v->data)[2 * k + 1] : mrt_cx(v)[2 * k + 1];
-}
-
 /* element k <- x (and imaginary part xi when v is complex), with MATLAB's
    conversion: integers round half away from zero and saturate, NaN -> 0;
    single rounds to nearest; logical: x != 0; char: saturates to 0..65535 */
-void mrt__setd(mrt_val *v, mrt_int k, double x, double xi)
+void mrt__setd_g(mrt_val *v, mrt_int k, double x, double xi)
 {
     switch (v->cls) {
     case MRT_DOUBLE:
@@ -1167,7 +1179,7 @@ size_t mrt__esize(const mrt_val *v)
 /* dst elements j.. <- src elements k.. (cnt of them); same class, complex
    flag and (struct) field order. Cell/struct: the old values of dst are
    released and the copied ones referenced. */
-void mrt__elcpy(mrt_val *dst, mrt_int j, const mrt_val *src, mrt_int k, mrt_int cnt)
+void mrt__elcpy_g(mrt_val *dst, mrt_int j, const mrt_val *src, mrt_int k, mrt_int cnt)
 {
     if (cnt <= 0) {
         return;
