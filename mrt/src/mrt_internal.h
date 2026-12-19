@@ -162,7 +162,92 @@ double mrt__mt_double(mrt_rng *r);
 mrt_z mrt_z_make(double re, double im);
 mrt_z mrt_z_mul(mrt_z a, mrt_z b);
 mrt_z mrt__zmul(mrt_z x, mrt_z y);   /* MATLAB's element-wise product (times, prod) */
+/* mrt__zmul before its NaN rules: an operand with a zero imaginary part is
+   real, one with a zero real part and a nonzero imaginary part imaginary;
+   the zero part of such an operand only gives signed zeros (a zero with
+   the signs multiplied, whatever the other factor) */
+static MRT_INLINE double mrt__szero(double p, double q)
+{
+    return (signbit(p) != 0) != (signbit(q) != 0) ? -0.0 : 0.0;
+}
+static MRT_INLINE mrt_z mrt__zmul_raw(mrt_z x, mrt_z y)
+{
+    double a = x.re, b = x.im, c = y.re, d = y.im, ac, bd, ad, bc;
+    int kx = b == 0.0 ? 0 : (a == 0.0 ? 1 : 2);
+    int ky = d == 0.0 ? 0 : (c == 0.0 ? 1 : 2);
+    mrt_z z;
+    if (kx == 0 && ky == 0) {
+        z.re = a * c;
+        z.im = 0.0;
+        return z;
+    }
+    ac = (kx == 1 || ky == 1) ? mrt__szero(a, c) : a * c;
+    bd = (kx == 0 || ky == 0) ? mrt__szero(b, d) : b * d;
+    ad = (kx == 1 || ky == 0) ? mrt__szero(a, d) : a * d;
+    bc = (kx == 0 || ky == 1) ? mrt__szero(b, c) : b * c;
+    z.re = ac - bd;
+    z.im = ad + bc;
+    return z;
+}
 mrt_z mrt_z_div(mrt_z a, mrt_z b);
+/* mrt_z_div, inline: a / b as MATLAB's rdivide forms it (R2019b, temel2
+   karmasik/rdivide_* and the temel3 grids of Inf, NaN and signed zeros;
+   the same steps as the C of MATLAB Coder): a real divisor divides the
+   parts (a real or imaginary dividend keeps its zero part +0); an
+   imaginary divisor i*d gives (im/d, -(re/d)), an imaginary or zero
+   dividend imaginary part +0, a real dividend real part +0; otherwise
+   Smith's algorithm on the larger part of b, and for parts of equal size
+   the conjugate product with the signs of b halved, over |re b| (Inf
+   parts give signed zeros) */
+static MRT_INLINE mrt_z mrt__zdiv(mrt_z a, mrt_z b)
+{
+    double r, d, br = fabs(b.re), bi = fabs(b.im);
+    mrt_z z;
+    if (b.im == 0.0) {
+        if (a.im == 0.0) {
+            z.re = a.re / b.re;
+            z.im = 0.0;
+        } else if (a.re == 0.0) {
+            z.re = 0.0;
+            z.im = a.im / b.re;
+        } else {
+            z.re = a.re / b.re;
+            z.im = a.im / b.re;
+        }
+        return z;
+    }
+    if (b.re == 0.0) {
+        if (a.re == 0.0) {
+            z.re = a.im / b.im;
+            z.im = 0.0;
+        } else if (a.im == 0.0) {
+            z.re = 0.0;
+            z.im = -(a.re / b.im);
+        } else {
+            z.re = a.im / b.im;
+            z.im = -(a.re / b.im);
+        }
+        return z;
+    }
+    if (br > bi) {
+        r = b.im / b.re;
+        d = b.re + r * b.im;
+        z.re = (a.re + r * a.im) / d;
+        z.im = (a.im - r * a.re) / d;
+        return z;
+    }
+    if (br == bi) {
+        double sr = b.re > 0.0 ? 0.5 : -0.5, si = b.im > 0.0 ? 0.5 : -0.5;
+        z.re = (a.re * sr + a.im * si) / br;
+        z.im = (a.im * sr - a.re * si) / br;
+        return z;
+    }
+    r = b.re / b.im;
+    d = b.im + r * b.re;
+    z.re = (r * a.re + a.im) / d;
+    z.im = (r * a.im - a.re) / d;
+    return z;
+}
 double mrt_z_abs(mrt_z a);
 double mrt__hypot(double x, double y);
 double mrt__atan2(double y, double x);

@@ -443,6 +443,103 @@ enum { MRT_K_SQRT, MRT_K_LOG, MRT_K_LOG2, MRT_K_LOG10, MRT_K_LOG1P, MRT_K_ASIN, 
 int mrt_k_real1(int op, double x, double *r);
 int mrt_k_rpow(double x, double y, double *r);
 
+/* complex double scalars of typed code: (re, im) as mrt_z, real when im is
+   zero (MATLAB drops the zero imaginary part of a scalar result, so a value
+   with a zero imaginary part is real), and im is then +0, the imaginary
+   part the runtime reads from a real value. The operations round as the
+   element-wise builtins on such values (mrt_elem.c, mrt_cmath.c) */
+static MRT_INLINE mrt_z mrt_gz(double re, double im)
+{
+    mrt_z z;
+    z.re = re;
+    z.im = im == 0.0 ? 0.0 : im;
+    return z;
+}
+static MRT_INLINE mrt_z mrt_gz_add(mrt_z a, mrt_z b)
+{
+    return mrt_gz(a.re + b.re, a.im + b.im);
+}
+static MRT_INLINE mrt_z mrt_gz_sub(mrt_z a, mrt_z b)
+{
+    return mrt_gz(a.re - b.re, a.im - b.im);
+}
+/* times (mrt__zmul; its NaN rules out of line), before the real result
+   is made real (mrt_gz_mulf), and after */
+static MRT_INLINE mrt_z mrt_gz_mulf(mrt_z a, mrt_z b)
+{
+    mrt_z w = mrt__zmul_raw(a, b);
+    if (w.re != w.re || w.im != w.im) {
+        w = mrt__zmul(a, b);
+    }
+    return w;
+}
+static MRT_INLINE mrt_z mrt_gz_mul(mrt_z a, mrt_z b)
+{
+    mrt_z w = mrt_gz_mulf(a, b);
+    return mrt_gz(w.re, w.im);
+}
+/* rdivide a ./ b */
+static MRT_INLINE mrt_z mrt_gz_div(mrt_z a, mrt_z b)
+{
+    mrt_z w = mrt__zdiv(a, b);
+    return mrt_gz(w.re, w.im);
+}
+/* power a .^ b */
+mrt_z mrt_gz_pow(mrt_z a, mrt_z b);
+/* a .^ e for an integer e, |e| <= 1024, as mrt_gz_pow computes it: the
+   real power of a real a, else repeated squaring with the element-wise
+   product, and Smith's quotient of 1 - 0i for e < 0 */
+static MRT_INLINE mrt_z mrt_gz_powi(mrt_z a, int e)
+{
+    mrt_z r;
+    int n = e < 0 ? -e : e;
+    if (a.im == 0.0) {
+        return mrt_gz(e == 2 ? mrt_k_sq(a.re) : mrt_k_pow(a.re, (double)e), 0.0);
+    }
+    r.re = 1.0;
+    r.im = 0.0;
+    while (n > 0) {
+        if (n & 1) {
+            r = mrt_gz_mulf(r, a);
+        }
+        n >>= 1;
+        if (n > 0) {
+            a = mrt_gz_mulf(a, a);
+        }
+    }
+    if (e < 0) {
+        mrt_z one;
+        one.re = 1.0;
+        one.im = -0.0;
+        r = mrt__zdiv(one, r);
+    }
+    return mrt_gz(r.re, r.im);
+}
+/* the functions of one argument, by their builtin's rules for a scalar
+   (real argument: the real function, which may leave the real line) */
+enum { MRT_KZ_ABS, MRT_KZ_SIGN, MRT_KZ_SQRT, MRT_KZ_EXP, MRT_KZ_LOG, MRT_KZ_LOG2, MRT_KZ_LOG10, MRT_KZ_SIN,
+       MRT_KZ_COS, MRT_KZ_TAN, MRT_KZ_SINH, MRT_KZ_COSH, MRT_KZ_TANH, MRT_KZ_ASIN, MRT_KZ_ACOS, MRT_KZ_ATAN,
+       MRT_KZ_ASINH, MRT_KZ_ACOSH, MRT_KZ_ATANH, MRT_KZ_ANGLE, MRT_KZ_ROUND, MRT_KZ_FIX, MRT_KZ_FLOOR,
+       MRT_KZ_CEIL, MRT_KZ_UMINUS, MRT_KZ_CONJ, MRT_KZ_LOG1P, MRT_KZ_EXPM1 };
+mrt_z mrt_gz_fn(int op, mrt_z a);
+static MRT_INLINE double mrt_gz_abs(mrt_z a)
+{
+    return a.im == 0.0 ? fabs(a.re) : mrt__hypot(a.re, a.im);
+}
+static MRT_INLINE mrt_z mrt_gz_neg(mrt_z a)
+{
+    return mrt_gz(-a.re, -a.im);
+}
+static MRT_INLINE mrt_z mrt_gz_conj(mrt_z a)
+{
+    return mrt_gz(a.re, -a.im);
+}
+/* the value of a complex double scalar (a real one when im is zero) */
+static MRT_INLINE mrt_val *mrt_g_zbox(mrt_ctx *c, mrt_z a)
+{
+    return a.im == 0.0 ? mrt_scalar(c, a.re) : mrt_cscalar(c, a.re, a.im);
+}
+
 /* typed code handing over to the generic code (deopt): a note for tests
    (built with MRT_DEOPT_TRACE), nothing otherwise */
 #ifdef MRT_DEOPT_TRACE

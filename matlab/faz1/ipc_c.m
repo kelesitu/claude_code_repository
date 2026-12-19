@@ -461,7 +461,7 @@ function G = newctx(X, vars, file)
 G = struct('X', X, 'vars', {vars}, 'nt', 0, 'maxt', 0, 'nl', 0, 'maxl', 0, ...
     'nr', 0, 'rloop', false(1, 0), 'rnat', false(1, 0), 'fail', 'L_fail', 'nlab', 0, 'endctx', {{}}, 'file', file, 'fname', '', ...
     'ins', {{}}, 'outs', {{}}, 'anon', false, 'nfn', 0, 'ncv', 0, 'dynout', '', ...
-    'ty', false, 'S', struct(), 'loops', {{}}, 'noubox', false, 'nds', 0, 'nbs', 0, ...
+    'ty', false, 'S', struct(), 'loops', {{}}, 'noubox', false, 'nds', 0, 'nbs', 0, 'nzs', 0, ...
     'dop', struct('sid', {}, 'kind', {}, 'nf', {}, 'ln', {}), 'forstk', zeros(0, 2), 'spec', struct(), ...
     'dlab', struct('sid', {}, 'kind', {}, 'nf', {}, 'ln', {}), 'dres', {{}}, 'sv', false, 'svbad', false, ...
     'gok', false, 'gsid', 0, 'gln', 0, 'lonly', {{}}, 'svpure', false, 'svbail', false);
@@ -507,6 +507,10 @@ if nargin > 1 && G.ty
             L{end + 1} = sprintf('    int b_%s = 0;', x); %#ok<AGROW>
             useful = true;
         end
+        if ~isempty(regexp(txt, ['\<z_' x '\>'], 'once'))
+            L{end + 1} = sprintf('    mrt_z z_%s = { 0.0, 0.0 };', x); %#ok<AGROW>
+            useful = true;
+        end
         if ~isempty(regexp(txt, ['\<k_' x '\>'], 'once'))
             L{end + 1} = sprintf('    int k_%s = 0;', x); %#ok<AGROW>
         end
@@ -528,6 +532,12 @@ if nargin > 1
     if ~isempty(tk)
         n = max(cellfun(@(t) str2double(t{1}), tk)) + 1;
         L{end + 1} = ['    int ' strjoin(arrayfun(@(i) sprintf('bs%d = 0', i), 0:n - 1, 'UniformOutput', false), ', ') ';'];
+        useful = true;
+    end
+    tk = regexp(txt, '\<zs(\d+)\>', 'tokens');
+    if ~isempty(tk)
+        n = max(cellfun(@(t) str2double(t{1}), tk)) + 1;
+        L{end + 1} = ['    mrt_z ' strjoin(arrayfun(@(i) sprintf('zs%d = { 0.0, 0.0 }', i), 0:n - 1, 'UniformOutput', false), ', ') ';'];
         useful = true;
     end
 end
@@ -736,6 +746,7 @@ G.nt = 0;
 G.nl = 0;
 G.nds = 0;
 G.nbs = 0;
+G.nzs = 0;
 end
 
 function [L, G] = st_expr(s, G)
@@ -834,7 +845,7 @@ if ~done
             end
         elseif strcmp(lhs.k, 'id') && any(strcmp(rhs.k, {'binop', 'unop', 'paren', 'index'})) && ...
                 ewkind(rhs, G) == 'o' && (~G.ty || (isfield(G.S, lhs.s) && ...
-                any(G.S.(lhs.s) == 'DA') && ~(any(etype(rhs, G) == 'db') && isnat(rhs, G))))
+                any(G.S.(lhs.s) == 'DA') && ~(any(etype(rhs, G) == 'dbz') && isnat(rhs, G))))
             % x = <element-wise expression> (what ex gives it): x's
             % storage may take the result; only the fused loop of the whole
             % expression uses it (an operand that x's storage took would
@@ -1502,7 +1513,7 @@ function [L, r, G] = ex(e, G)
 % and boxed
 if G.ty
     t = etype(e, G);
-    if any(t == 'db') && isnat(e, G)
+    if any(t == 'dbz') && isnat(e, G)
         [L, x, G] = exs(e, G);
         if t == 'd'
             [r, G] = kval_c(x, G);
@@ -1513,6 +1524,8 @@ if G.ty
         [r, G] = newtemp(G);
         if t == 'b'
             L{end + 1} = sprintf('%s = mrt_bool_scalar(c, %s);', r, x);
+        elseif t == 'z'
+            L{end + 1} = sprintf('%s = mrt_g_zbox(c, %s);', r, x);
         else
             L{end + 1} = sprintf('%s = mrt_scalar(c, %s);', r, x);
         end
@@ -2817,17 +2830,19 @@ capref = cell(1, numel(cap));
 Lcap = {};
 for i = 1:numel(cap)
     capref{i} = sprintf('v_%s', cap{i});
-    if G.ty && any(G.S.(cap{i}) == 'debc')
+    if G.ty && any(G.S.(cap{i}) == 'debczf')
         % a typed scalar: boxed for the capture (NULL when undefined)
         st = G.S.(cap{i});
         [tc, G] = newtemp(G);
         if any(st == 'de')
             mk = sprintf('%s = mrt_scalar(c, d_%s);', tc, cap{i});
+        elseif any(st == 'zf')
+            mk = sprintf('%s = mrt_g_zbox(c, z_%s);', tc, cap{i});
         else
             mk = sprintf('%s = mrt_bool_scalar(c, b_%s);', tc, cap{i});
         end
         Lm = {mk, sprintf('if (!%s) {', tc), ['    ' gofail(G)], '}'};
-        if any(st == 'ec')
+        if any(st == 'ecf')
             Lm = [{sprintf('if (k_%s) {', cap{i})}, indent(Lm), {'}'}];
         end
         Lcap = [Lcap, Lm]; %#ok<AGROW>
@@ -3533,9 +3548,9 @@ switch name
     case 'exist'
         if numel(args) == 2 && strcmp(args{1}.k, 'str') && strcmp(args{2}.k, 'str') && strcmp(args{2}.s, 'var')
             [t, G] = newtemp(G);
-            if isvar(args{1}.s, G) && G.ty && any(G.S.(args{1}.s) == 'db')
+            if isvar(args{1}.s, G) && G.ty && any(G.S.(args{1}.s) == 'dbz')
                 L = {sprintf('%s = mrt_scalar(c, 1.0);', t)};
-            elseif isvar(args{1}.s, G) && G.ty && any(G.S.(args{1}.s) == 'ec')
+            elseif isvar(args{1}.s, G) && G.ty && any(G.S.(args{1}.s) == 'ecf')
                 L = {sprintf('%s = mrt_scalar(c, k_%s ? 1.0 : 0.0);', t, args{1}.s)};
             elseif isvar(args{1}.s, G)
                 L = {sprintf('%s = mrt_scalar(c, v_%s ? 1.0 : 0.0);', t, args{1}.s)};
@@ -3769,14 +3784,19 @@ end
 %   e  d_x when k_x, else undefined (v_x NULL)
 %   b  logical scalar held in int b_x (v_x NULL)
 %   c  b_x when k_x, else undefined (v_x NULL)
+%   z  double scalar, real or complex, held in mrt_z z_x (v_x NULL): real
+%      when its imaginary part is zero (MATLAB drops the zero imaginary
+%      part of a scalar result; the part is then +0)
+%   f  z_x when k_x, else undefined (v_x NULL)
 %   D  boxed real double array in v_x, or undefined (NULL)
 %   A  boxed value of any class in v_x, or undefined (NULL)
 % A state is a struct with one field per variable; [] marks code that
 % cannot be reached (after break, continue, return). Where control flow
 % joins, the states join (tjoin) and each incoming path converts its
 % variables to the joined representation (tconv), which only ever boxes
-% or marks definedness. Expressions have the types d, b (C double / int
-% values, exs), D or A (boxed values, ex).
+% or marks definedness (and makes a real scalar complex). Expressions have
+% the types d, b, z (C double / int / mrt_z values, exs), D or A (boxed
+% values, ex).
 
 function t = tjoin(a, b)
 if a == b
@@ -3790,6 +3810,13 @@ else
     db = any(b == 'de');
     if da && db
         t = 'e';
+    elseif any(a == 'dezf') && any(b == 'dezf')
+        % a double scalar real on one path, complex on another
+        if any(a == 'ef') || any(b == 'ef')
+            t = 'f';
+        else
+            t = 'z';
+        end
     elseif any(a == 'bc') && any(b == 'bc')
         t = 'c';
     elseif (da && b == 'D') || (db && a == 'D')
@@ -3806,6 +3833,8 @@ switch a
         t = 'e';
     case {'b', 'c'}
         t = 'c';
+    case {'z', 'f'}
+        t = 'f';
     otherwise
         t = a;
 end
@@ -3844,6 +3873,22 @@ L = {};
 if a == b
     return;
 end
+if any(b == 'zf') && any(a == 'udezf')
+    % a double scalar into the complex representation
+    if a == 'u'
+        L = {sprintf('k_%s = 0;', x)};
+        return;
+    end
+    if any(a == 'de')
+        L = {sprintf('z_%s = mrt_gz(d_%s, 0.0);', x, x)};
+    end
+    if b == 'f' && any(a == 'dz')
+        L{end + 1} = sprintf('k_%s = 1;', x);
+    elseif b == 'z' && any(a == 'ef')
+        error('ipc:c:tip', 'tip donusumu %s -> %s (%s)', a, b, x);
+    end
+    return;
+end
 if any(b == 'ec')
     if a == 'u'
         L = {sprintf('k_%s = 0;', x)};
@@ -3866,6 +3911,11 @@ switch a
         box = sprintf('v_%s = mrt_bool_scalar(c, b_%s);', x, x);
     case 'c'
         box = sprintf('v_%s = mrt_bool_scalar(c, b_%s);', x, x);
+    case {'z', 'f'}
+        if b == 'D'
+            error('ipc:c:tip', 'tip donusumu %s -> %s (%s)', a, b, x);
+        end
+        box = sprintf('v_%s = mrt_g_zbox(c, z_%s);', x, x);
     otherwise
         if b == 'D' && a == 'A'
             error('ipc:c:tip', 'tip donusumu %s -> %s (%s)', a, b, x);
@@ -3873,7 +3923,7 @@ switch a
         return;   % u, D, A: boxed (or NULL) already
 end
 L = {box, sprintf('if (!v_%s) {', x), ['    ' gofail(G)], '}'};
-if any(a == 'ec')
+if any(a == 'ecf')
     L = [{sprintf('if (k_%s) {', x)}, indent(L), {'}'}];
 end
 end
@@ -3881,7 +3931,7 @@ end
 function t = boxedof(t)
 if any(t == 'de')
     t = 'D';
-elseif any(t == 'bc')
+elseif any(t == 'bczf')
     t = 'A';
 end
 end
@@ -3893,6 +3943,8 @@ switch st
         t = 'd';
     case {'b', 'c'}
         t = 'b';
+    case {'z', 'f'}
+        t = 'z';
     case 'D'
         t = 'D';
     otherwise
@@ -3915,7 +3967,8 @@ end
 
 % ---- expression types ---------------------------------------------------
 function t = etype(e, G)
-% d / b: computed as a C value by exs; D: boxed real double array; A: any
+% d / b / z: computed as a C value by exs (z: a double scalar that may be
+% complex); D: boxed real double array; A: any
 t = 'A';
 if ~G.ty
     return;
@@ -3924,6 +3977,8 @@ switch e.k
     case 'num'
         if ~any(lower(e.s(end)) == 'ij') && isempty(regexp(e.s, '^0[xXbB]|[su](8|16|32|64)$', 'once'))
             t = 'd';
+        elseif imaglit(e)
+            t = 'z';
         end
     case 'id'
         if isvar(e.s, G)
@@ -3941,11 +3996,11 @@ switch e.k
             case '-'
                 if any(a == 'db')
                     t = 'd';
-                elseif a == 'D'
-                    t = 'D';
+                elseif any(a == 'Dz')
+                    t = a;
                 end
             case '+'
-                if any(a == 'dD')
+                if any(a == 'dDz')
                     t = a;
                 end
             case '~'
@@ -3955,7 +4010,7 @@ switch e.k
         end
     case 'postfix'
         a = etype(e.a{1}, G);
-        if any(a == 'dbD')
+        if any(a == 'dbDz')
             t = a;
         end
     case 'range'
@@ -3970,6 +4025,17 @@ switch e.k
         t = indextype(e, G);
     case 'matrix'
         t = matrixtype(e, G);
+end
+end
+
+function ok = imaglit(e)
+% an imaginary literal with a nonzero finite part (2i, 1.5e3j): a complex
+% double scalar (0i stays the generic value: MATLAB keeps it complex)
+ok = false;
+if strcmp(e.k, 'num') && numel(e.s) > 1 && any(lower(e.s(end)) == 'ij') && ...
+        isempty(regexp(e.s, '^0[xXbB]|[su](8|16|32|64)', 'once'))
+    v = str2double(e.s(1:end - 1));
+    ok = isfinite(v) && v ~= 0;
 end
 end
 
@@ -3994,6 +4060,8 @@ switch name
         t = 'b';
     case {'pi', 'eps', 'Inf', 'inf', 'NaN', 'nan'}
         t = 'd';
+    case {'i', 'j'}
+        t = 'z';
     case {'nargin', 'nargout'}
         if ~G.anon
             t = 'd';
@@ -4012,6 +4080,15 @@ a = etype(e.a{1}, G);
 b = etype(e.a{2}, G);
 sa = any(a == 'db');
 sb = any(b == 'db');
+if (a == 'z' && (sb || b == 'z')) || (b == 'z' && sa)
+    % a complex double scalar with a double (or logical) scalar
+    if any(strcmp(op, {'+', '-', '.*', './', '.\', '*', '/', '\', '^', '.^'}))
+        t = 'z';
+    elseif any(strcmp(op, {'==', '~=', '<', '<=', '>', '>='}))
+        t = 'b';
+    end
+    return;
+end
 switch op
     case {'+', '-', '.*', './', '.\', '*', '/', '\'}
         if sa && sb
@@ -4045,6 +4122,18 @@ if strcmp(e.k, 'num') && ~any(lower(e.s(end)) == 'ij')
     v = str2double(e.s);
     ok = isfinite(v) && v == fix(v);
 end
+end
+
+function v = litval(e)
+% the value of a real literal under parentheses and unary - / +
+sg = 1;
+while strcmp(e.k, 'paren') || (strcmp(e.k, 'unop') && any(strcmp(e.s, {'-', '+'})))
+    if strcmp(e.k, 'unop') && strcmp(e.s, '-')
+        sg = -sg;
+    end
+    e = e.a{1};
+end
+v = sg * str2double(e.s);
 end
 
 function ok = nonneglit(e)
@@ -4120,6 +4209,15 @@ end
 d1 = n == 1 && at(1) == 'd';
 D1 = n == 1 && any(at(1) == 'dD');
 strs = cellfun(@(a) strcmp(a.k, 'str'), args);
+if n == 1 && at(1) == 'z'
+    % a complex double scalar
+    t = zcalltype(name);
+    return;
+end
+if d1 && any(strcmp(name, {'real', 'imag', 'conj', 'angle'}))
+    t = 'd';
+    return;
+end
 switch name
     case {'abs', 'floor', 'ceil', 'fix', 'round', 'sign', 'exp', 'sin', 'cos', 'tan', 'atan', ...
             'sinh', 'cosh', 'tanh', 'asinh'}
@@ -4233,6 +4331,26 @@ switch name
 end
 end
 
+function t = zcalltype(name)
+% type of builtin name(z) of a complex double scalar z (A: not typed)
+t = 'A';
+switch name
+    case {'abs', 'angle', 'real', 'imag'}
+        t = 'd';
+    case {'isnan', 'isinf', 'isfinite', 'isreal'}
+        t = 'b';
+    case [zfns(), {'conj', 'double'}]
+        t = 'z';
+end
+end
+
+function f = zfns()
+% builtins of one argument computed for a complex double scalar by
+% mrt_gz_fn (MRT_KZ_<NAME>)
+f = {'sign', 'sqrt', 'exp', 'log', 'log2', 'log10', 'sin', 'cos', 'tan', 'sinh', 'cosh', 'tanh', 'asin', ...
+    'acos', 'atan', 'asinh', 'acosh', 'atanh', 'round', 'fix', 'floor', 'ceil', 'log1p', 'expm1'};
+end
+
 function ok = isemptymat(e)
 % the literal []
 ok = strcmp(e.k, 'matrix') && isempty(e.a);
@@ -4320,16 +4438,23 @@ switch e.k
     case 'paren'
         ok = isnat(e.a{1}, G);
     case 'id'
-        ok = ~isvar(e.s, G) || any(G.S.(e.s) == 'debc');
+        ok = ~isvar(e.s, G) || any(G.S.(e.s) == 'debczf');
     case 'index'
         b = e.a{1};
         ok = isvar(b.s, G) || any(strcmp(b.s, {'abs', 'floor', 'ceil', 'fix', 'round', 'sign', 'exp', ...
             'sin', 'cos', 'tan', 'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'mod', 'rem', 'atan2', 'hypot', ...
             'max', 'min', 'isnan', 'isinf', 'isfinite', 'double', 'numel', 'length', 'ndims', 'isempty', ...
-            'size', 'eps'})) || ucall_s(e, G) || (G.gok && any(strcmp(b.s, guarded_fns())));
+            'size', 'eps', 'real', 'imag', 'conj', 'angle'})) || ucall_s(e, G) || ...
+            (G.gok && any(strcmp(b.s, guarded_fns()))) || zcallnat(e, G);
     otherwise
         ok = false;
 end
+end
+
+function ok = zcallnat(e, G)
+% a builtin of one complex double scalar that exs computes (zcalltype)
+ok = numel(e.a) == 2 && strcmp(e.s, '()') && ~isvar(e.a{1}.s, G) && etype(e.a{2}, G) == 'z' && ...
+    zcalltype(e.a{1}.s) ~= 'A' && ~any(strcmp({G.X.U.name}, e.a{1}.s)) && any(strcmp(G.X.B.names, e.a{1}.s));
 end
 
 % ---- C values of typed expressions ----------------------------------------
@@ -4387,6 +4512,18 @@ if t == 'b'
 end
 end
 
+function x = zval(x, t)
+% a typed value as a complex double scalar (mrt_z)
+if t ~= 'z'
+    x = ['mrt_gz(' dval(x, t) ', 0.0)'];
+end
+end
+
+function [x, G] = newzs(G)
+x = sprintf('zs%d', G.nzs);
+G.nzs = G.nzs + 1;
+end
+
 function [L, x, G] = exs(e, G)
 % C value of expression e (etype d: double, b: int 0/1); L computes what
 % the value needs (and raises the errors in MATLAB's order)
@@ -4394,6 +4531,11 @@ t = etype(e, G);
 L = {};
 switch e.k
     case 'num'
+        if t == 'z'
+            [v, G] = dconst(str2double(e.s(1:end - 1)), G);
+            x = ['mrt_gz(0.0, ' v ')'];
+            return;
+        end
         [x, G] = dconst(str2double(e.s), G);
         return;
     case 'id'
@@ -4406,10 +4548,15 @@ switch e.k
                 case 'b'
                     x = ['b_' e.s];
                     return;
-                case {'e', 'c'}
+                case 'z'
+                    x = ['z_' e.s];
+                    return;
+                case {'e', 'c', 'f'}
                     L = {sprintf('if (!k_%s) {', e.s), ['    ' undef_call(e.s, G)], ['    ' gofail(G)], '}'};
                     if st == 'e'
                         x = ['d_' e.s];
+                    elseif st == 'f'
+                        x = ['z_' e.s];
                     else
                         x = ['b_' e.s];
                     end
@@ -4417,6 +4564,9 @@ switch e.k
             end
         else
             switch e.s
+                case {'i', 'j'}
+                    x = 'mrt_gz(0.0, 1.0)';
+                    return;
                 case 'true'
                     x = '1';
                     return;
@@ -4454,7 +4604,11 @@ switch e.k
         [L, x, G] = exs(e.a{1}, G);
         switch e.s
             case '-'
-                x = ['(-' dval(x, a) ')'];
+                if a == 'z'
+                    x = ['mrt_gz_neg(' x ')'];
+                else
+                    x = ['(-' dval(x, a) ')'];
+                end
             case '+'
             case '~'
                 if a == 'b'
@@ -4467,6 +4621,9 @@ switch e.k
         return;
     case 'postfix'
         [L, x, G] = exs(e.a{1}, G);
+        if t == 'z' && strcmp(e.s, '''')
+            x = ['mrt_gz_conj(' x ')'];
+        end
         return;
     case 'end'
         ec = G.endctx{end};
@@ -4523,6 +4680,10 @@ tb = etype(e.a{2}, G);
 [L, a, G] = exs(e.a{1}, G);
 [Lb, b, G] = exs(e.a{2}, G);
 L = [L, Lb];
+if ta == 'z' || tb == 'z'
+    [L, x, G] = exs_zbinop(e, a, ta, b, tb, L, G);
+    return;
+end
 A = dval(a, ta);
 B = dval(b, tb);
 switch op
@@ -4563,6 +4724,61 @@ switch op
         else
             x = ['(' a ' || ' b ')'];
         end
+    otherwise
+        error('ipc:c:tip', 'islec %s', op);
+end
+end
+
+function [L, x, G] = exs_zbinop(e, a, ta, b, tb, L, G)
+% a op b with a complex double scalar operand (mrt_gz_*: the element-wise
+% builtins' rules, the result real when its imaginary part is zero)
+op = e.s;
+A = zval(a, ta);
+B = zval(b, tb);
+switch op
+    case '+'
+        x = ['mrt_gz_add(' A ', ' B ')'];
+    case '-'
+        x = ['mrt_gz_sub(' A ', ' B ')'];
+    case {'*', '.*'}
+        x = ['mrt_gz_mul(' A ', ' B ')'];
+    case {'/', './'}
+        x = ['mrt_gz_div(' A ', ' B ')'];
+    case {'\', '.\'}
+        x = ['mrt_gz_div(' B ', ' A ')'];
+    case {'^', '.^'}
+        v = NaN;
+        if ta == 'z' && intlit(e.a{2})
+            v = litval(e.a{2});
+        end
+        if isfinite(v) && abs(v) <= 1024
+            x = sprintf('mrt_gz_powi(%s, %d)', A, v);
+        else
+            x = ['mrt_gz_pow(' A ', ' B ')'];
+        end
+    case {'==', '~='}
+        % both parts (each operand once)
+        [za, G] = newzs(G);
+        [zb, G] = newzs(G);
+        L{end + 1} = sprintf('%s = %s;', za, A);
+        L{end + 1} = sprintf('%s = %s;', zb, B);
+        x = sprintf('(%s.re == %s.re && %s.im == %s.im)', za, zb, za, zb);
+        if strcmp(op, '~=')
+            x = ['(!' x ')'];
+        end
+    case {'<', '<=', '>', '>='}
+        % the real parts
+        if ta == 'z'
+            A = ['(' a ').re'];
+        else
+            A = dval(a, ta);
+        end
+        if tb == 'z'
+            B = ['(' b ').re'];
+        else
+            B = dval(b, tb);
+        end
+        x = ['(' A ' ' op ' ' B ')'];
     otherwise
         error('ipc:c:tip', 'islec %s', op);
 end
@@ -4653,6 +4869,51 @@ for j = 1:n
     L = [L, Lj]; %#ok<AGROW>
 end
 name = b.s;
+if n == 1 && ts(1) == 'z'
+    % a complex double scalar
+    x = xs{1};
+    switch name
+        case 'abs'
+            x = ['mrt_gz_abs(' x ')'];
+        case 'real'
+            x = ['(' x ').re'];
+        case 'imag'
+            x = ['(' x ').im'];
+        case 'conj'
+            x = ['mrt_gz_conj(' x ')'];
+        case 'double'
+        case 'angle'
+            x = ['mrt_gz_fn(MRT_KZ_ANGLE, ' x ').re'];
+        case {'isnan', 'isinf', 'isfinite', 'isreal'}
+            [z, G] = newzs(G);
+            L{end + 1} = sprintf('%s = %s;', z, x);
+            switch name
+                case 'isreal'
+                    x = sprintf('(%s.im == 0.0)', z);
+                case 'isfinite'
+                    x = sprintf('(isfinite(%s.re) && isfinite(%s.im))', z, z);
+                otherwise
+                    x = sprintf('(%s(%s.re) || %s(%s.im))', name, z, name, z);
+            end
+        otherwise
+            x = sprintf('mrt_gz_fn(MRT_KZ_%s, %s)', upper(name), x);
+    end
+    return;
+end
+switch name
+    case 'real'
+        x = dval(xs{1}, ts(1));
+        return;
+    case 'conj'
+        x = dval(xs{1}, ts(1));
+        return;
+    case 'imag'
+        x = '0.0';
+        return;
+    case 'angle'
+        x = sprintf('mrt_gz_fn(MRT_KZ_ANGLE, mrt_gz(%s, 0.0)).re', dval(xs{1}, ts(1)));
+        return;
+end
 switch name
     case 'abs'
         x = ['fabs(' xs{1} ')'];
@@ -4699,7 +4960,8 @@ f = [guarded_fns(), {'abs', 'floor', 'ceil', 'fix', 'round', 'sign', 'exp', 'sin
     'sinh', 'cosh', 'tanh', 'asinh', 'mod', 'rem', 'atan2', 'hypot', 'max', 'min', 'eps', 'isnan', 'isinf', ...
     'isfinite', 'double', 'numel', 'length', 'ndims', 'isempty', 'size', 'sum', 'prod', 'norm', 'mean', ...
     'zeros', 'ones', 'power', 'times', 'plus', 'minus', 'rdivide', 'mtimes', 'mpower', 'real', 'imag', ...
-    'conj', 'transpose', 'ctranspose'}];
+    'conj', 'transpose', 'ctranspose', 'angle', 'log', 'log2', 'log10', 'log1p', 'expm1', 'asin', 'acos', ...
+    'acosh', 'atanh', 'isreal'}];
 end
 
 function ok = upure(u, X)
@@ -4732,7 +4994,7 @@ switch n.k
         ok = ~strcmp(n.s, 'p');
     case 'id'
         ok = any(strcmp(vars, n.s)) || any(strcmp(n.s, {'pi', 'eps', 'Inf', 'inf', 'NaN', 'nan', 'true', ...
-            'false', 'end', 'nargin', 'nargout'}));
+            'false', 'end', 'nargin', 'nargout', 'i', 'j'}));
         return;
     case 'index'
         b = n.a{1};
@@ -4815,7 +5077,7 @@ switch e.k
         b = e.a{1};
         if strcmp(b.k, 'id')
             if isvar(b.s, G)
-                ok = ~strcmp(e.s, '()') || (isstruct(G.S) && isfield(G.S, b.s) && any(G.S.(b.s) == 'dDbeu'));
+                ok = ~strcmp(e.s, '()') || (isstruct(G.S) && isfield(G.S, b.s) && any(G.S.(b.s) == 'dDbeuzf'));
             else
                 k = [];
                 if any(strcmp({G.X.U.name}, b.s))
@@ -4841,7 +5103,7 @@ switch e.k
         end
     case 'id'
         ok = isvar(e.s, G) || any(strcmp(e.s, {'pi', 'eps', 'Inf', 'inf', 'NaN', 'nan', 'true', 'false', ...
-            'end', 'nargin', 'nargout'}));
+            'end', 'nargin', 'nargout', 'i', 'j'}));
     case {'num', 'str', 'colon', 'end'}
         ok = true;
     case {'binop', 'unop', 'postfix', 'paren', 'range', 'matrix', 'cell', 'row', 'field', 'dynfield'}
@@ -4906,7 +5168,7 @@ if strcmp(rhs.k, 'matrix') && isempty(rhs.a)
 end
 if strcmp(lhs.k, 'id')
     t = etype(rhs, G);
-    if any(t == 'db') && ~G.noubox
+    if any(t == 'dbz') && ~G.noubox
         [L, x, G] = exs(rhs, G);
         [La, G] = set_scalar(lhs.s, t, x, G);
         L = [L, La];

@@ -1108,6 +1108,34 @@ int mrt_k_real1(int op, double x, double *r)
     return !cx;
 }
 
+/* the typed code's complex double scalars (mrt_gen.h): a function of one
+   argument as unary() computes it for a scalar (a zero imaginary part: the
+   real function, which may leave the real line), the result real when
+   its imaginary part is zero */
+mrt_z mrt_gz_fn(int op, mrt_z a)
+{
+    static const int u[] = { U_ABS, U_SIGN, U_SQRT, U_EXP, U_LOG, U_LOG2, U_LOG10, U_SIN, U_COS, U_TAN, U_SINH,
+                             U_COSH, U_TANH, U_ASIN, U_ACOS, U_ATAN, U_ASINH, U_ACOSH, U_ATANH, U_ANGLE,
+                             U_ROUND, U_FIX, U_FLOOR, U_CEIL, U_UMINUS, U_CONJ, U_LOG1P, U_EXPM1 };
+    mrt_z w;
+    if (a.im == 0.0) {
+        int cx = 0;
+        mrt_z zr = { 0.0, 0.0 };
+        double v = ureal(u[op], a.re, &cx, &zr);
+        w = cx ? zr : mrt_z_make(v, 0.0);
+    } else {
+        int isr = 0;
+        w = ucplx(u[op], a, &isr);
+        if (isr) {
+            w.im = 0.0;
+        }
+    }
+    if (w.im == 0.0) {
+        w.im = 0.0;
+    }
+    return w;
+}
+
 double mrt_k_mod(double x, double y) { return mod_r(x, y); }
 double mrt_k_rem(double x, double y) { return rem_r(x, y); }
 double mrt_k_atan2(double y, double x) { return atan2_r(y, x); }
@@ -1366,6 +1394,17 @@ static int binary(mrt_ctx *c, int op, int nout, mrt_val **out, int nin, mrt_val 
         return MRT_ERR;
     }
     return mrt__ret(out, y);
+}
+
+/* a .^ b of the typed code's complex double scalars (mrt_gen.h), as
+   binary() computes it, the result real when its imaginary part is zero */
+mrt_z mrt_gz_pow(mrt_z a, mrt_z b)
+{
+    mrt_z w = bcplx(B_POWER, a, b);
+    if (w.im == 0.0) {
+        w.im = 0.0;
+    }
+    return w;
 }
 
 #define BINARY(cname, op) \

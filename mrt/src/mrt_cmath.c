@@ -20,14 +20,6 @@ mrt_z mrt_z_mul(mrt_z a, mrt_z b)
     return mrt_z_make(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
 }
 
-/* the product of a zero part that is there only because its operand is
-   real or imaginary: a zero with the signs multiplied, whatever the
-   other factor (so Inf times it makes no NaN) */
-static double szero(double p, double q)
-{
-    return (signbit(p) != 0) != (signbit(q) != 0) ? -0.0 : 0.0;
-}
-
 static double zbox(double x)
 {
     return copysign(isinf(x) ? 1.0 : 0.0, x);
@@ -51,19 +43,13 @@ static double zbox(double x)
    - otherwise a NaN in either part makes both parts NaN. */
 mrt_z mrt__zmul(mrt_z x, mrt_z y)
 {
-    double a = x.re, b = x.im, c = y.re, d = y.im, ac, bd, ad, bc, re, im;
+    double a = x.re, b = x.im, c = y.re, d = y.im, re, im;
     int kx = b == 0.0 ? 0 : (a == 0.0 ? 1 : 2);
     int ky = d == 0.0 ? 0 : (c == 0.0 ? 1 : 2);
-    if (kx == 0 && ky == 0) {
-        return mrt_z_make(a * c, 0.0);
-    }
-    ac = (kx == 1 || ky == 1) ? szero(a, c) : a * c;
-    bd = (kx == 0 || ky == 0) ? szero(b, d) : b * d;
-    ad = (kx == 1 || ky == 0) ? szero(a, d) : a * d;
-    bc = (kx == 0 || ky == 1) ? szero(b, c) : b * c;
-    re = ac - bd;
-    im = ad + bc;
-    if (isnan(re) || isnan(im)) {
+    mrt_z w = mrt__zmul_raw(x, y);   /* (the product of two real operands has no NaN rule) */
+    re = w.re;
+    im = w.im;
+    if ((kx || ky) && (isnan(re) || isnan(im))) {
         int nn = isnan(a) || isnan(b) || isnan(c) || isnan(d);
         int xinf = isinf(a) || isinf(b), yinf = isinf(c) || isinf(d);
         int xall = isinf(a) && isinf(b), yall = isinf(c) && isinf(d);
@@ -99,47 +85,10 @@ mrt_z mrt__zmul(mrt_z x, mrt_z y)
     return mrt_z_make(re, im);
 }
 
-/* a / b as MATLAB's rdivide forms it (R2019b, temel2 karmasik/rdivide_*
-   and the temel3 grids of Inf, NaN and signed zeros; the same steps as
-   the C of MATLAB Coder): a real divisor divides the parts (a real or
-   imaginary dividend keeps its zero part +0); an imaginary divisor i*d
-   gives (im/d, -(re/d)), an imaginary or zero dividend imaginary part +0,
-   a real dividend real part +0; otherwise Smith's algorithm on the
-   larger part of b, and for parts of equal size the conjugate product
-   with the signs of b halved, over |re b| (Inf parts give signed zeros) */
+/* a / b as MATLAB's rdivide forms it (mrt__zdiv) */
 mrt_z mrt_z_div(mrt_z a, mrt_z b)
 {
-    double r, d, br = fabs(b.re), bi = fabs(b.im);
-    if (b.im == 0.0) {
-        if (a.im == 0.0) {
-            return mrt_z_make(a.re / b.re, 0.0);
-        }
-        if (a.re == 0.0) {
-            return mrt_z_make(0.0, a.im / b.re);
-        }
-        return mrt_z_make(a.re / b.re, a.im / b.re);
-    }
-    if (b.re == 0.0) {
-        if (a.re == 0.0) {
-            return mrt_z_make(a.im / b.im, 0.0);
-        }
-        if (a.im == 0.0) {
-            return mrt_z_make(0.0, -(a.re / b.im));
-        }
-        return mrt_z_make(a.im / b.im, -(a.re / b.im));
-    }
-    if (br > bi) {
-        r = b.im / b.re;
-        d = b.re + r * b.im;
-        return mrt_z_make((a.re + r * a.im) / d, (a.im - r * a.re) / d);
-    }
-    if (br == bi) {
-        double sr = b.re > 0.0 ? 0.5 : -0.5, si = b.im > 0.0 ? 0.5 : -0.5;
-        return mrt_z_make((a.re * sr + a.im * si) / br, (a.im * sr - a.re * si) / br);
-    }
-    r = b.re / b.im;
-    d = b.im + r * b.re;
-    return mrt_z_make((r * a.re + a.im) / d, (r * a.im - a.re) / d);
+    return mrt__zdiv(a, b);
 }
 
 /* sqrt(x^2 + y^2) as MATLAB's abs and hypot round: fdlibm's hypot (an
