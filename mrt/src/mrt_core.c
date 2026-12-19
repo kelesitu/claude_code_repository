@@ -35,6 +35,15 @@ static void copy_str(char *dst, size_t size, const char *src)
 int mrt_error(mrt_ctx *c, const char *id, const char *fmt, ...)
 {
     va_list ap;
+    if (id && c->bi_cur && id[0] == 'M' && strncmp(id, "MATLAB:TooMany", 14) == 0 &&
+        mrt__is_mlbuiltin(c->bi_cur)) {
+        /* a function MATLAB builds in (not a .m file) */
+        if (strcmp(id + 14, "Outputs") == 0) {
+            id = "MATLAB:maxlhs";
+        } else if (strcmp(id + 14, "Inputs") == 0) {
+            id = "MATLAB:maxrhs";
+        }
+    }
     copy_str(c->errid, sizeof(c->errid), id ? id : "");
     va_start(ap, fmt);
     vsnprintf(c->errmsg, sizeof(c->errmsg), fmt, ap);
@@ -208,6 +217,13 @@ static const int POOLK_MAX[NPOOLK] = { 0, 4096, 1024, 128, 16 };
 #endif
 static MRT_TLS void *g_pool = NULL;
 static MRT_TLS int g_npool = 0;
+/* struct field names up to NAME_SZ - 1 characters: blocks of a per-thread
+   list (a struct of 50 fields is 50 names; on Windows' heap each
+   malloc/free pair costs ~40 ns) */
+#define NAME_SZ 32u
+#define NAME_MAX_POOL 8192
+static MRT_TLS void *g_names = NULL;
+static MRT_TLS int g_nnames = 0;
 static MRT_TLS void *g_poolk[NPOOLK];
 static MRT_TLS int g_npoolk[NPOOLK];
 
@@ -257,8 +273,49 @@ static void pool_put(mrt_val *v)
     g_npool++;
 }
 
+char *mrt__name_dup(const char *s)
+{
+    size_t n = strlen(s);
+    char *d;
+    if (USE_POOL && n < NAME_SZ) {
+        d = (char *)g_names;
+        if (d) {
+            g_names = *(void **)d;
+            g_nnames--;
+        } else {
+            d = (char *)malloc(NAME_SZ);
+        }
+    } else {
+        d = (char *)malloc(n + 1);
+    }
+    if (d) {
+        memcpy(d, s, n + 1);
+    }
+    return d;
+}
+
+void mrt__name_free(char *s)
+{
+    if (!s) {
+        return;
+    }
+    if (USE_POOL && strlen(s) < NAME_SZ && g_nnames < NAME_MAX_POOL) {
+        *(void **)s = g_names;
+        g_names = s;
+        g_nnames++;
+        return;
+    }
+    free(s);
+}
+
 void mrt_pool_trim(void)
 {
+    while (g_names) {
+        void *b = g_names;
+        g_names = *(void **)b;
+        free(b);
+    }
+    g_nnames = 0;
     int k;
     while (g_pool) {
         void *b = g_pool;
@@ -596,7 +653,7 @@ mrt_val *mrt_new_struct(mrt_ctx *c, int nd, const mrt_int *dim, int nf, const ch
         }
     }
     for (j = 0; j < nf; j++) {
-        v->fn[j] = dup_str(names[j]);
+        v->fn[j] = mrt__name_dup(names[j]);
         if (!v->fn[j]) {
             mrt_free(v);
             mrt_error(c, "MATLAB:nomem", "Out of memory.");
@@ -673,7 +730,7 @@ static void free_contents(mrt_val *v)
         if (v->fn) {
             int j;
             for (j = 0; j < v->nf; j++) {
-                free(v->fn[j]);
+                mrt__name_free(v->fn[j]);
             }
             free(v->fn);
         }

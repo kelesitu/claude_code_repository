@@ -422,14 +422,13 @@ int mrt_mx_AddField(mxArray *a, const char *name)
     nf = a->nf + 1;
     fn = (char **)malloc((size_t)nf * sizeof(char *));
     d = (mrt_val **)malloc((size_t)(a->n * nf > 0 ? a->n * nf : 1) * sizeof(mrt_val *));
-    s = (char *)malloc(strlen(name) + 1);
+    s = mrt__name_dup(name);
     if (!fn || !d || !s) {
         free(fn);
         free(d);
-        free(s);
+        mrt__name_free(s);
         nomem();
     }
-    strcpy(s, name);
     for (j = 0; j < a->nf; j++) {
         fn[j] = a->fn[j];
     }

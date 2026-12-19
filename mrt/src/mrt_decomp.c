@@ -678,8 +678,21 @@ static double vnorm(const mrt_lm *A, mrt_int k0, mrt_int st, mrt_int cnt, double
         return mx == HUGE_VAL && p > 0 ? HUGE_VAL : (p > 0 ? 0.0 : mx);
     }
     if (p == 2.0) {
-        /* scaled sum of squares (BLAS xNRM2 style) */
+        /* MATLAB: the square root of the plain sum of squares; the scaled
+           sum (BLAS xNRM2 style) where that would overflow or underflow */
         double scale = 0.0, ssq = 1.0;
+        for (i = 0; i < cnt; i++) {
+            if (A->cx) {
+                double re = A->a[2 * (k0 + i * st)], im = A->a[2 * (k0 + i * st) + 1];
+                s += re * re + im * im;
+            } else {
+                x = A->a[k0 + i * st];
+                s += x * x;
+            }
+        }
+        if (s < HUGE_VAL && s >= 0x1p-968) {
+            return sqrt(s);
+        }
         for (i = 0; i < cnt; i++) {
             x = el_abs(A, k0 + i * st);
             if (x != 0.0) {

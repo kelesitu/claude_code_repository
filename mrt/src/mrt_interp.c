@@ -42,20 +42,25 @@ static int sgn(double v)
 }
 
 /* ---- piecewise polynomials ---------------------------------------------- */
-/* real pp: npc pieces of the given order; co column-major npc x order */
+/* real pp: npc pieces of the given order; co column-major npc x order;
+   blk: the block br and co live in when the pp owns it (NULL otherwise) */
 typedef struct {
     mrt_int nb;
     double *br;
     mrt_int npc;
     int order;
     double *co;
+    double *blk;
 } pp1;
+
+/* doubles of workspace make_pp needs for n points: breaks n, coefficients
+   4n, slopes n, temporaries 7n + 8 (spline's six vectors and pivots) */
+#define PP_WS(n) (13 * (size_t)(n) + 8)
 
 static void pp_free(pp1 *p)
 {
-    free(p->br);
-    free(p->co);
-    p->br = p->co = NULL;
+    free(p->blk);
+    p->br = p->co = p->blk = NULL;
 }
 
 static double pp_eval(const pp1 *p, double xq)
@@ -92,19 +97,13 @@ static double pp_eval(const pp1 *p, double xq)
     return r;
 }
 
-/* coefficients of the cubic Hermite pieces (MATLAB's pwch) */
-static int pwch(mrt_ctx *c, const double *x, const double *y, const double *d, mrt_int n, pp1 *p)
+/* coefficients of the cubic Hermite pieces (MATLAB's pwch) into p->br, p->co */
+static void pwch(const double *x, const double *y, const double *d, mrt_int n, pp1 *p)
 {
     mrt_int k, m = n - 1;
     p->nb = n;
     p->npc = m;
     p->order = 4;
-    p->br = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    p->co = (double *)xcalloc(c, 4 * (size_t)m, sizeof(double));
-    if (!p->br || !p->co) {
-        pp_free(p);
-        return MRT_ERR;
-    }
     memcpy(p->br, x, (size_t)n * sizeof(double));
     for (k = 0; k < m; k++) {
         double h = x[k + 1] - x[k], dd = (y[k + 1] - y[k]) / h;
@@ -114,7 +113,6 @@ static int pwch(mrt_ctx *c, const double *x, const double *y, const double *d, m
         p->co[k + 2 * m] = d[k];
         p->co[k + 3 * m] = y[k];
     }
-    return 0;
 }
 
 static double pchip_end(double h1, double h2, double d1, double d2)
@@ -128,15 +126,11 @@ static double pchip_end(double h1, double h2, double d1, double d2)
     return d;
 }
 
-static int slopes_pchip(mrt_ctx *c, const double *x, const double *y, mrt_int n, double *d)
+/* t: 2n doubles of workspace */
+static void slopes_pchip(const double *x, const double *y, mrt_int n, double *d, double *t)
 {
-    double *h = (double *)xcalloc(c, (size_t)n, sizeof(double)), *de = (double *)xcalloc(c, (size_t)n, sizeof(double));
+    double *h = t, *de = t + n;
     mrt_int k;
-    if (!h || !de) {
-        free(h);
-        free(de);
-        return MRT_ERR;
-    }
     for (k = 0; k < n - 1; k++) {
         h[k] = x[k + 1] - x[k];
         de[k] = (y[k + 1] - y[k]) / h[k];
@@ -154,26 +148,20 @@ static int slopes_pchip(mrt_ctx *c, const double *x, const double *y, mrt_int n,
         d[0] = pchip_end(h[0], h[1], de[0], de[1]);
         d[n - 1] = pchip_end(h[n - 2], h[n - 3], de[n - 2], de[n - 3]);
     }
-    free(h);
-    free(de);
-    return 0;
 }
 
-static int slopes_makima(mrt_ctx *c, const double *x, const double *y, mrt_int n, double *d)
+/* t: n + 4 doubles of workspace */
+static void slopes_makima(const double *x, const double *y, mrt_int n, double *d, double *t)
 {
-    double *e = (double *)xcalloc(c, (size_t)n + 4, sizeof(double));
+    double *e = t;
     mrt_int k;
-    if (!e) {
-        return MRT_ERR;
-    }
     /* e[2..n] = slopes, two extrapolated slopes at each end */
     for (k = 0; k < n - 1; k++) {
         e[k + 2] = (y[k + 1] - y[k]) / (x[k + 1] - x[k]);
     }
     if (n == 2) {
         d[0] = d[1] = e[2];
-        free(e);
-        return 0;
+        return;
     }
     e[1] = 2 * e[2] - e[3];
     e[0] = 2 * e[1] - e[2];
@@ -184,29 +172,16 @@ static int slopes_makima(mrt_ctx *c, const double *x, const double *y, mrt_int n
         double w1 = fabs(dp1 - d0) + fabs(dp1 + d0) / 2, w2 = fabs(dm1 - dm2) + fabs(dm1 + dm2) / 2;
         d[k] = w1 + w2 == 0 ? 0.0 : (w1 * dm1 + w2 * d0) / (w1 + w2);
     }
-    free(e);
-    return 0;
 }
 
 /* spline slopes for n >= 2 (n >= 4 for not-a-knot): s*c = b solved with
-   c's factorisation, transposed */
-static int slopes_spline(mrt_ctx *c, const double *x, const double *y, mrt_int n, int clamped, double s1, double sn,
-                         double *s)
+   c's factorisation, transposed; t: 7n doubles of workspace */
+static void slopes_spline(const double *x, const double *y, mrt_int n, int clamped, double s1, double sn, double *s,
+                          double *t)
 {
-    double *dx, *dd, *dl, *dm, *du, *du2;
-    mrt_lint *ipiv, nn = n, one = 1, info = 0;
+    double *dx = t, *dd = t + n, *dl = t + 2 * n, *dm = t + 3 * n, *du = t + 4 * n, *du2 = t + 5 * n;
+    mrt_lint *ipiv = (mrt_lint *)(t + 6 * n), nn = n, one = 1, info = 0;
     mrt_int k;
-    int rc = MRT_ERR;
-    dx = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    dd = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    dl = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    dm = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    du = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    du2 = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    ipiv = (mrt_lint *)xcalloc(c, (size_t)n, sizeof(mrt_lint));
-    if (!dx || !dd || !dl || !dm || !du || !du2 || !ipiv) {
-        goto done;
-    }
     for (k = 0; k < n - 1; k++) {
         dx[k] = x[k + 1] - x[k];
         dd[k] = (y[k + 1] - y[k]) / dx[k];
@@ -243,36 +218,28 @@ static int slopes_spline(mrt_ctx *c, const double *x, const double *y, mrt_int n
             s[k] = NAN;
         }
     }
-    rc = 0;
-done:
-    free(dx);
-    free(dd);
-    free(dl);
-    free(dm);
-    free(du);
-    free(du2);
-    free(ipiv);
-    return rc;
 }
 
 enum { M_LINEAR, M_NEAREST, M_NEXT, M_PREVIOUS, M_PCHIP, M_CUBIC, M_SPLINE, M_MAKIMA, M_V5CUBIC };
 
-/* pp of one real data vector for the cubic methods */
+/* pp of one real data vector for the cubic methods; ws: PP_WS(n) doubles
+   the pp then lives in (NULL: the pp gets a block of its own) */
 static int make_pp(mrt_ctx *c, int method, const double *x, const double *y, mrt_int n, int clamped, double s1,
-                   double sn, pp1 *p)
+                   double sn, pp1 *p, double *ws)
 {
-    double *d;
-    int rc;
-    p->br = p->co = NULL;
+    double *d, *t;
+    p->br = p->co = p->blk = NULL;
+    if (!ws) {
+        ws = p->blk = (double *)malloc(PP_WS(n) * sizeof(double));
+        if (!ws) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+    }
+    p->br = ws;
+    p->co = ws + n;
     if (method == M_SPLINE && !clamped && n <= 3) {
         /* line (n = 2) or parabola (n = 3) */
         double d1 = (y[1] - y[0]) / (x[1] - x[0]);
-        p->br = (double *)xcalloc(c, 2, sizeof(double));
-        p->co = (double *)xcalloc(c, 3, sizeof(double));
-        if (!p->br || !p->co) {
-            pp_free(p);
-            return MRT_ERR;
-        }
         p->nb = 2;
         p->npc = 1;
         p->br[0] = x[0];
@@ -290,22 +257,17 @@ static int make_pp(mrt_ctx *c, int method, const double *x, const double *y, mrt
         }
         return 0;
     }
-    d = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    if (!d) {
-        return MRT_ERR;
-    }
+    d = ws + 5 * n;
+    t = ws + 6 * n;
     if (method == M_SPLINE) {
-        rc = slopes_spline(c, x, y, n, clamped, s1, sn, d);
+        slopes_spline(x, y, n, clamped, s1, sn, d, t);
     } else if (method == M_MAKIMA) {
-        rc = slopes_makima(c, x, y, n, d);
+        slopes_makima(x, y, n, d, t);
     } else {
-        rc = slopes_pchip(c, x, y, n, d);
+        slopes_pchip(x, y, n, d, t);
     }
-    if (rc == 0) {
-        rc = pwch(c, x, y, d, n, p);
-    }
-    free(d);
-    return rc;
+    pwch(x, y, d, n, p);
+    return 0;
 }
 
 /* ---- argument helpers ------------------------------------------------------- */
@@ -386,14 +348,21 @@ static mrt_val *pp_struct(mrt_ctx *c, const pp1 *pr, const pp1 *pi, int cx)
     return S;
 }
 
+/* real double data used in place, anything else copied to re/im arrays */
+static int is_real_double(const mrt_val *v)
+{
+    return v->cls == MRT_DOUBLE && !v->cplx;
+}
+
 /* x vector, y vector of length n (or n + 2: clamped) for spline/pchip */
 static int pp_from_args(mrt_ctx *c, const char *fn, int method, const mrt_val *xv, const mrt_val *yv, pp1 *pr,
                         pp1 *pim, int *cx)
 {
-    double *x = NULL, *xi = NULL, *yr = NULL, *yi = NULL;
+    double *xa = NULL, *xi = NULL, *ya = NULL, *yi = NULL;
+    const double *x, *yr;
     mrt_int n = xv->n, k;
     int xcx, clamped = 0, rc = MRT_ERR;
-    pr->br = pr->co = pim->br = pim->co = NULL;
+    pr->br = pr->co = pr->blk = pim->br = pim->co = pim->blk = NULL;
     if (!numeric_in(xv) || !numeric_in(yv)) {
         return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function '%s' for input arguments of type '%s'.",
                          fn, mrt_class_name(numeric_in(xv) ? yv : xv));
@@ -411,8 +380,20 @@ static int pp_from_args(mrt_ctx *c, const char *fn, int method, const mrt_val *x
                          "The number of sites, %d, is incompatible with the number of values, %d.", (int)n,
                          (int)yv->n);
     }
-    if (get_reals(c, xv, &x, &xi, &xcx) || get_reals(c, yv, &yr, &yi, cx)) {
+    if (is_real_double(xv)) {
+        x = mrt_re(xv);
+    } else if (get_reals(c, xv, &xa, &xi, &xcx)) {
         goto done;
+    } else {
+        x = xa;
+    }
+    if (is_real_double(yv)) {
+        yr = mrt_re(yv);
+        *cx = 0;
+    } else if (get_reals(c, yv, &ya, &yi, cx)) {
+        goto done;
+    } else {
+        yr = ya;
     }
     for (k = 1; k < n; k++) {
         if (!(x[k] > x[k - 1])) {
@@ -421,11 +402,12 @@ static int pp_from_args(mrt_ctx *c, const char *fn, int method, const mrt_val *x
         }
     }
     if (clamped) {
-        if (make_pp(c, method, x, yr + 1, n, 1, yr[0], yr[n + 1], pr) ||
-            (*cx && make_pp(c, method, x, yi + 1, n, 1, yi[0], yi[n + 1], pim))) {
+        if (make_pp(c, method, x, yr + 1, n, 1, yr[0], yr[n + 1], pr, NULL) ||
+            (*cx && make_pp(c, method, x, yi + 1, n, 1, yi[0], yi[n + 1], pim, NULL))) {
             goto done;
         }
-    } else if (make_pp(c, method, x, yr, n, 0, 0, 0, pr) || (*cx && make_pp(c, method, x, yi, n, 0, 0, 0, pim))) {
+    } else if (make_pp(c, method, x, yr, n, 0, 0, 0, pr, NULL) ||
+               (*cx && make_pp(c, method, x, yi, n, 0, 0, 0, pim, NULL))) {
         goto done;
     }
     rc = 0;
@@ -434,31 +416,49 @@ done:
         pp_free(pr);
         pp_free(pim);
     }
-    free(x);
+    free(xa);
     free(xi);
-    free(yr);
+    free(ya);
     free(yi);
     return rc;
 }
 
 static int pp_values(mrt_ctx *c, const pp1 *pr, const pp1 *pim, int cx, const mrt_val *xq, mrt_val **out)
 {
-    double *r = (double *)xcalloc(c, (size_t)xq->n + 1, sizeof(double));
-    double *i = (double *)xcalloc(c, (size_t)xq->n + 1, sizeof(double));
+    double *r, *i;
     mrt_int k;
-    if (!r || !i) {
-        free(r);
-        free(i);
+    if (!cx) {
+        /* real: straight into the result */
+        mrt_val *y = mrt_new(c, MRT_DOUBLE, 0, xq->nd, xq->dim);
+        if (!y) {
+            return MRT_ERR;
+        }
+        r = mrt_re(y);
+        if (is_real_double(xq)) {
+            const double *q = mrt_re(xq);
+            for (k = 0; k < xq->n; k++) {
+                r[k] = pp_eval(pr, q[k]);
+            }
+        } else {
+            for (k = 0; k < xq->n; k++) {
+                r[k] = pp_eval(pr, mrt__getd(xq, k));
+            }
+        }
+        *out = y;
+        return 0;
+    }
+    r = (double *)xcalloc(c, 2 * (size_t)xq->n + 1, sizeof(double));
+    if (!r) {
         return MRT_ERR;
     }
+    i = r + xq->n;
     for (k = 0; k < xq->n; k++) {
         double v = mrt__getd(xq, k);
         r[k] = pp_eval(pr, v);
-        i[k] = cx ? pp_eval(pim, v) : 0.0;
+        i[k] = pp_eval(pim, v);
     }
     *out = out_val(c, r, i, cx, xq->nd, xq->dim);
     free(r);
-    free(i);
     return *out ? 0 : MRT_ERR;
 }
 
@@ -525,6 +525,7 @@ int mrt_bi_ppval(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *i
         return mrt_error(c, "MATLAB:ppval:invalidPP", "Input is not a valid pp structure.");
     }
     cx = f->cls == MRT_DOUBLE && f->cplx;
+    pr.blk = pim.blk = NULL;
     pr.br = (double *)xcalloc(c, (size_t)pr.nb, sizeof(double));
     pr.co = (double *)xcalloc(c, (size_t)f->n, sizeof(double));
     pim.co = (double *)xcalloc(c, (size_t)f->n, sizeof(double));
@@ -636,20 +637,19 @@ static double yext(const double *y, mrt_int n, mrt_int j)
     return y[j];
 }
 
-/* one real column: y (n) at the queries q (nq) into r */
-static int interp_col(mrt_ctx *c, int method, int extrap, double xval, const double *x, const double *y, mrt_int n,
-                      const double *q, mrt_int nq, double *r)
+/* one real column: y (n) at the queries q (nq) into r; ws: PP_WS(n)
+   doubles for the cubic methods */
+static void interp_col(mrt_ctx *c, int method, int extrap, double xval, const double *x, const double *y, mrt_int n,
+                       const double *q, mrt_int nq, double *r, double *ws)
 {
     pp1 p;
     mrt_int k;
-    p.br = p.co = NULL;
+    p.br = p.co = p.blk = NULL;
     if (method == M_V5CUBIC && (n < 3 || !uniform(x, n))) {
         method = M_SPLINE;
     }
     if (method == M_PCHIP || method == M_CUBIC || method == M_SPLINE || method == M_MAKIMA) {
-        if (make_pp(c, method == M_CUBIC ? M_PCHIP : method, x, y, n, 0, 0, 0, &p)) {
-            return MRT_ERR;
-        }
+        (void)make_pp(c, method == M_CUBIC ? M_PCHIP : method, x, y, n, 0, 0, 0, &p, ws);
     }
     for (k = 0; k < nq; k++) {
         double v = q[k], res;
@@ -718,18 +718,18 @@ static int interp_col(mrt_ctx *c, int method, int extrap, double xval, const dou
         }
         r[k] = res;
     }
-    pp_free(&p);
-    return 0;
 }
 
 int mrt_bi_interp1(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     const mrt_val *xv = NULL, *vv, *qv;
-    int method = M_LINEAR, extrap = -1, vcx, xcx, rc = MRT_ERR, k, nopt;
-    double xval = NAN;
-    double *x = NULL, *xi = NULL, *vr = NULL, *vi = NULL, *q = NULL, *qi = NULL, *cr = NULL, *ci = NULL, *rr = NULL,
-           *ri = NULL, *outr = NULL, *outi = NULL;
+    int method = M_LINEAR, extrap = -1, vcx = 0, xcx, rc = MRT_ERR, k, nopt, sorted, cubic;
+    double xval = NAN, stk[512];
+    const double *x, *q, *vr;
+    double *va = NULL, *vi = NULL, *qa = NULL, *qi = NULL, *blk = NULL, *ws, *xs = NULL, *cr = NULL, *ci = NULL,
+           *outr = NULL, *outi = NULL, *pw = NULL;
     mrt_int n, m, nq, i, j, dim[MRT_MAXND + 1];
+    size_t need, nxo;
     int nd;
     xord *ord = NULL;
     mrt_val *y = NULL;
@@ -758,8 +758,9 @@ int mrt_bi_interp1(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
             extrap = 0;
         }
     }
+    cubic = method == M_PCHIP || method == M_CUBIC || method == M_SPLINE || method == M_MAKIMA;
     if (extrap < 0) {
-        extrap = (method == M_PCHIP || method == M_CUBIC || method == M_SPLINE || method == M_MAKIMA) ? 1 : 0;
+        extrap = cubic ? 1 : 0;
     }
     if (!numeric_in(vv) || !numeric_in(qv) || (xv && !numeric_in(xv))) {
         return mrt_error(c, "MATLAB:UndefinedFunction", "Undefined function 'interp1' for input arguments of type '%s'.",
@@ -783,60 +784,92 @@ int mrt_bi_interp1(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
         return mrt_error(c, "MATLAB:griddedInterpolant:DegenerateGridErrId",
                          "Interpolation requires at least two sample points in each dimension.");
     }
-    if (get_reals(c, vv, &vr, &vi, &vcx) || get_reals(c, qv, &q, &qi, &xcx)) {
+    /* data and queries: real doubles in place */
+    if (is_real_double(vv)) {
+        vr = mrt_re(vv);
+    } else if (get_reals(c, vv, &va, &vi, &vcx)) {
         goto done;
+    } else {
+        vr = va;
     }
-    x = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    ord = (xord *)xcalloc(c, (size_t)n, sizeof(xord));
-    cr = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    ci = (double *)xcalloc(c, (size_t)n, sizeof(double));
-    rr = (double *)xcalloc(c, (size_t)qv->n + 1, sizeof(double));
-    ri = (double *)xcalloc(c, (size_t)qv->n + 1, sizeof(double));
-    outr = (double *)xcalloc(c, (size_t)(qv->n * m) + 1, sizeof(double));
-    outi = (double *)xcalloc(c, (size_t)(qv->n * m) + 1, sizeof(double));
-    if (!x || !ord || !cr || !ci || !rr || !ri || !outr || !outi) {
+    if (is_real_double(qv)) {
+        q = mrt_re(qv);
+    } else if (get_reals(c, qv, &qa, &qi, &xcx)) {
         goto done;
+    } else {
+        q = qa;
     }
-    for (i = 0; i < n; i++) {
-        ord[i].i = i;
-        ord[i].x = xv ? mrt__getd(xv, i) : (double)(i + 1);
+    nq = qv->n;
+    /* sample points: a strictly increasing real double x in place,
+       anything else sorted (with the data rows) into xs */
+    sorted = 0;
+    x = NULL;
+    if (xv && is_real_double(xv)) {
+        const double *xr = mrt_re(xv);
+        for (i = 1; i < n && xr[i] > xr[i - 1]; i++) {
+        }
+        if (i == n) {
+            sorted = 1;
+            x = xr;
+        }
+    } else if (!xv) {
+        sorted = 2;
     }
-    qsort(ord, (size_t)n, sizeof(xord), by_x);
-    for (i = 0; i < n; i++) {
-        x[i] = ord[i].x;
-        if (i > 0 && x[i] == x[i - 1]) {
-            mrt_error(c, "MATLAB:griddedInterpolant:NonUniqueCompVecsPtsErrId",
-                      "The grid vectors must contain unique points.");
+    /* one workspace: xs n, ord, columns 2n, complex results 2*nq*m, pp */
+    nxo = sorted ? 0 : ((size_t)n * sizeof(xord) + sizeof(double) - 1) / sizeof(double);
+    need = (sorted == 1 ? 0 : (size_t)n) + nxo + (sorted ? 0 : 2 * (size_t)n) + (vcx ? 2 * (size_t)nq * m : 0) +
+           (cubic || method == M_V5CUBIC ? PP_WS(n) : 0) + 1;
+    if (need <= sizeof stk / sizeof stk[0]) {
+        ws = stk;
+    } else {
+        ws = blk = (double *)xcalloc(c, need, sizeof(double));
+        if (!blk) {
             goto done;
         }
     }
-    nq = qv->n;
+    if (sorted != 1) {
+        xs = ws;
+        ws += n;
+        x = xs;
+    }
+    if (!sorted) {
+        ord = (xord *)ws;
+        ws += nxo;
+        cr = ws;
+        ci = ws + n;
+        ws += 2 * n;
+    }
+    if (vcx) {
+        outr = ws;
+        outi = ws + nq * m;
+        ws += 2 * nq * m;
+    }
+    if (cubic || method == M_V5CUBIC) {
+        pw = ws;
+    }
+    if (sorted == 2) {
+        for (i = 0; i < n; i++) {
+            xs[i] = (double)(i + 1);
+        }
+    } else if (!sorted) {
+        for (i = 0; i < n; i++) {
+            ord[i].i = i;
+            ord[i].x = mrt__getd(xv, i);
+        }
+        qsort(ord, (size_t)n, sizeof(xord), by_x);
+        for (i = 0; i < n; i++) {
+            xs[i] = ord[i].x;
+            if (i > 0 && xs[i] == xs[i - 1]) {
+                mrt_error(c, "MATLAB:griddedInterpolant:NonUniqueCompVecsPtsErrId",
+                          "The grid vectors must contain unique points.");
+                goto done;
+            }
+        }
+    }
     if (method == M_V5CUBIC && n >= 3 && !uniform(x, n)) {
         mrt_warning(c, "MATLAB:griddedInterpolant:CubicUniformOnlyWarnId",
                     "The 'cubic' method requires the grid to have a uniform spacing.\n"
                     "Switching the method from 'cubic' to 'spline' because this condition is not met.");
-    }
-    for (j = 0; j < m; j++) {
-        for (i = 0; i < n; i++) {
-            cr[i] = vr[ord[i].i + j * n];
-            ci[i] = vi[ord[i].i + j * n];
-        }
-        if (interp_col(c, method, extrap, xval, x, cr, n, q, nq, rr) ||
-            (vcx && interp_col(c, method, extrap, xval, x, ci, n, q, nq, ri))) {
-            goto done;
-        }
-        for (i = 0; i < nq; i++) {
-            outr[i + j * nq] = rr[i];
-            outi[i + j * nq] = vcx ? ri[i] : 0.0;
-            /* an extrapolation value replaces the whole complex number */
-            if (vcx && extrap == 0 && q[i] == q[i] && (q[i] < x[0] || q[i] > x[n - 1])) {
-                outi[i + j * nq] = 0.0;
-            }
-        }
-    }
-    if (method == M_CUBIC) {
-        mrt_warning(c, "MATLAB:interp1:UsePCHIP",
-                    "INTERP1(...,'CUBIC') will change in a future release. Use INTERP1(...,'PCHIP') instead.");
     }
     /* output size: size(xq) for vector V; [numel(xq) m] or [size(xq) m] */
     if (m == 1 && (mrt_is_vector(vv))) {
@@ -857,25 +890,60 @@ int mrt_bi_interp1(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const 
             dim[nd++] = m;
         }
     }
-    y = out_val(c, outr, outi, vcx, nd, dim);
+    if (!vcx) {
+        y = mrt_new(c, MRT_DOUBLE, 0, nd, dim);
+        if (!y) {
+            goto done;
+        }
+        outr = mrt_re(y);
+    }
+    for (j = 0; j < m; j++) {
+        const double *colr, *coli = NULL;
+        if (sorted) {
+            colr = vr + j * n;
+            if (vcx) {
+                coli = vi + j * n;
+            }
+        } else {
+            for (i = 0; i < n; i++) {
+                cr[i] = vr[ord[i].i + j * n];
+                ci[i] = vcx ? vi[ord[i].i + j * n] : 0.0;
+            }
+            colr = cr;
+            coli = ci;
+        }
+        interp_col(c, method, extrap, xval, x, colr, n, q, nq, outr + j * nq, pw);
+        if (vcx) {
+            double *oi = outi + j * nq;
+            interp_col(c, method, extrap, xval, x, coli, n, q, nq, oi, pw);
+            /* an extrapolation value replaces the whole complex number */
+            if (extrap == 0) {
+                for (i = 0; i < nq; i++) {
+                    if (q[i] == q[i] && (q[i] < x[0] || q[i] > x[n - 1])) {
+                        oi[i] = 0.0;
+                    }
+                }
+            }
+        }
+    }
+    if (method == M_CUBIC) {
+        mrt_warning(c, "MATLAB:interp1:UsePCHIP",
+                    "INTERP1(...,'CUBIC') will change in a future release. Use INTERP1(...,'PCHIP') instead.");
+    }
+    if (vcx) {
+        y = out_val(c, outr, outi, vcx, nd, dim);
+    }
     if (y) {
         rc = 0;
     }
 done:
-    free(x);
-    free(xi);
-    free(vr);
+    free(blk);
+    free(va);
     free(vi);
-    free(q);
+    free(qa);
     free(qi);
-    free(cr);
-    free(ci);
-    free(rr);
-    free(ri);
-    free(outr);
-    free(outi);
-    free(ord);
     if (rc) {
+        mrt_free(y);
         return MRT_ERR;
     }
     return mrt__ret(out, y);
@@ -1003,7 +1071,7 @@ static int interp2_real(mrt_ctx *c, int method, double xval, const double *gx, m
                 for (i = 0; i < ny; i++) {
                     col[i] = z[i + j * ny];
                 }
-                if (make_pp(c, M_SPLINE, gy, col, ny, 0, 0, 0, &p)) {
+                if (make_pp(c, M_SPLINE, gy, col, ny, 0, 0, 0, &p, NULL)) {
                     free(col);
                     free(tmp);
                     return MRT_ERR;
@@ -1011,7 +1079,7 @@ static int interp2_real(mrt_ctx *c, int method, double xval, const double *gx, m
                 tmp[j] = pp_eval(&p, v);
                 pp_free(&p);
             }
-            if (make_pp(c, M_SPLINE, gx, tmp, nx, 0, 0, 0, &p)) {
+            if (make_pp(c, M_SPLINE, gx, tmp, nx, 0, 0, 0, &p, NULL)) {
                 free(col);
                 free(tmp);
                 return MRT_ERR;

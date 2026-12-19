@@ -89,12 +89,15 @@ int mrt__obj_isa(const mrt_val *x, const char *name)
 static int glue(mrt_ctx *c, int (*fn)(mrt_ctx *, int, mrt_val **, int, mrt_val *const *),
                 int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
+    mrt_fn sv = c->bi_cur;
     int rc;
     if (c->ctrl_depth >= MAX_DEPTH) {
         return mrt_error(c, "ctrl:recursion", "Control operations nested too deeply.");
     }
     c->ctrl_depth++;
+    c->bi_cur = NULL;   /* converted code */
     rc = fn(c, nout, out, nin, in);
+    c->bi_cur = sv;
     c->ctrl_depth--;
     return rc;
 }

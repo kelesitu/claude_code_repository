@@ -28,7 +28,7 @@ Başlangıç noktası (19.12.2026 Windows raporu, Coder'ın derlediği 19 fonksi
 3. `ref_temel3.mat` analizi: derece fonksiyonları, `sinpi`/`cospi`, karmaşık `expm1`/üs, özel değerler. Bu analiz km_trig'deki 1–2 ulp farkları da kapsar.
 4. Ölçümde bulunan eksik: `a * b`'de hangi tarafın skaler olduğu bilinmeyince dönüştürücü sol tarafı skaler varsayıyor. Bu yüzden `x.^2 * w` tek döngüye alınamıyor.
 
-**Durum (18.12):** Linux tarafı bitti, Windows koşusu bekleniyor.
+**Durum (18.12):** Linux tarafı bitti, Windows koşusu (19.12) geldi; sonuçlar aşağıda.
 - B: `ip_tum_testler` yazıldı. `ip_ref_run('temel4')` probu eklendi: C tablolarındaki her adın `exist` sonucu, fazla girdi/çıktı hata kimlikleri, gerçel × karmaşık matris çarpımları.
 - C: paralel regresyon yaklaşık 3 dakika.
 - D: `ip_karsilastir` ('Profil') ve `ip_hiz_dogruluk` her MATLAB/Control fonksiyonunun süresini döker (`mrt_prof.c`, `<ad>_c('__ipc_fprof__')`).
@@ -40,6 +40,21 @@ Başlangıç noktası (19.12.2026 Windows raporu, Coder'ın derlediği 19 fonksi
   - Kapananlar: karmaşık çarpma/bölme/üs/log/log1p/sqrt/exp/abs özel değerleri, `sind`/`sinpi` sıfır işareti, `trapz`.
   - `sinpi`/`cospi` artık doğru yuvarlanmış sonuç veriyor. MATLAB bazı noktalarda 4 ulp sapıyor; denetimde bu iki fonksiyona 4 ulp izin verildi.
 - 4: tamam (commit 279fd3e).
+
+**Durum (19.12, Windows raporu sonrası):** Aşama 0 kapandı.
+- Linux regresyonu (run 9): taban değerlerle aynı; dönüştürücü listesi 137/4 → 138/3. ASan temiz.
+- `ipc_mex`: 135 aynı, 6 fark.
+  - `ewmat`/5 (`norm(v,'fro')` 1 ulp): MATLAB vektör normunu kareler toplamının kökü olarak alıyor (ölçekli toplam değil). Düzeldi; taşma/alttaşma sınırında eski ölçekli yola düşüyor.
+  - `ewsum`/5 ve `ewsum`/2 {76}: anonim fonksiyon gövdesi (çağrı olmayan ifade) birden çok çıktıyla çağrılınca MATLAB `MATLAB:maxlhs` veriyor. Düzeldi.
+  - `ewfn`/5 {40}: MATLAB'ın single `atan2` sonucu doğru yuvarlanmamış (1–2 single ulp). Kabul edilen istisna.
+  - `dilim`/4 ve `dilim`/2 {245}: karmaşık tamsayı gerektiriyor, 3b'de.
+- temel4 (98 durum): hepsi geçiyor.
+  - MATLAB'ın içine gömülü fonksiyonları (`exist` = 5; 251 ad, `mrt_mlbuiltin.h`) fazla çıktı/girdide `MATLAB:maxlhs` / `MATLAB:maxrhs`, .m fonksiyonları `MATLAB:TooManyOutputs` / `TooManyInputs` veriyor. Bu kural `mrt_error` içinde, çağrılan fonksiyona göre uygulanıyor; `error`, `assert`, `rethrow` ve dönüştürülmüş kodun kendi girdi/çıktı denetimi kimliği değiştirmiyor.
+  - `numel(A, i1, i2, ...)` eski sözdizimi eklendi.
+- Hız (Windows'ta malloc pahalı):
+  - struct alan adları havuzdan alınıyor: `optimset` Linux'ta 20,4 → 13,4 µs.
+  - `interp1` tek çalışma alanıyla çalışıyor; gerçel double girdiler kopyalanmıyor, sonuç doğrudan çıktıya yazılıyor. `km_ara1` Linux'ta 112 → 72 µs (`interp1` 44,7 → 10,7 µs; `spline` 7,6 → 2,9 µs). Sonuçlar bit düzeyinde aynı.
+  - `km_rasgele`: 986 µs'nin 820 µs'si MATLAB'ın rastgele akımına geri yazma. Hızlı yol (global akımın `State` özelliği) Windows'ta devreye girmiyor olabilir. Gateway profili artık okuma/yazma sayılarını, kipini ve rng'ye düşme nedenini veriyor; `ip_hiz_dogruluk` raporu bunları yazıyor. Bir sonraki Windows raporunda nedene göre düzeltilecek. (Coder MEX MATLAB'ın akımıyla eşitlemediği için 60 µs, ama 3 alanda farklı.)
 
 ## Aşama 1: Control hızlı yolları (büyük)
 
@@ -125,7 +140,7 @@ Mathematics başlığındaki fonksiyonlar ve kütüphane `.m` dosyaları aynı t
 - doğrusal cebir, ara değer bulma, Fourier, ODE, optimizasyon, integral, polinomlar, temel matematik, rastgele sayılar;
 - sık çağrılan kütüphane `.m` fonksiyonları, `.m` ile bit bit aynı olacak şekilde elle C'ye taşınır (ode45'te yapıldığı gibi).
 
-Bilinen sınır maliyeti: `km_rasgele`'de MATLAB'ın rastgele sayı durumunu MEX sınırında okumak çağrı başına yaklaşık 570 µs. Bu Faz2'de ortadan kalkar.
+Bilinen sınır maliyeti: `km_rasgele`'de MATLAB'ın rastgele sayı durumunu MEX sınırında geri yazmak çağrı başına yaklaşık 820 µs (19.12). Nedeni yeni profil alanlarıyla bir sonraki Windows raporunda görülecek (Aşama 0 durumuna bakın). Faz2'de bu maliyet ortadan kalkar.
 
 ## Her aşamada doğrulama
 

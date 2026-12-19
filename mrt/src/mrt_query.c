@@ -83,8 +83,31 @@ int mrt_bi_size(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in
 
 int mrt_bi_numel(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    MRT_ARGS(1, 1, 1);
-    return ret_num(out, c, (double)in[0]->n);
+    double n = 1.0;
+    int k;
+    MRT_ARGS(1, -1, 1);
+    if (nin == 1) {
+        return ret_num(out, c, (double)in[0]->n);
+    }
+    /* numel(A, index1, ...): the number of elements A(index1, ...) would
+       select (':' the extent of its dimension, the last one taking the
+       rest) */
+    for (k = 1; k < nin; k++) {
+        const mrt_val *x = in[k];
+        if (x->cls == MRT_CHAR && x->n == 1 && ((const mrt_char *)x->data)[0] == ':') {
+            int d;
+            if (k < nin - 1) {
+                n *= (double)(k - 1 < in[0]->nd ? in[0]->dim[k - 1] : 1);
+            } else {
+                for (d = k - 1; d < in[0]->nd; d++) {
+                    n *= (double)in[0]->dim[d];
+                }
+            }
+        } else {
+            n *= (double)x->n;
+        }
+    }
+    return ret_num(out, c, n);
 }
 
 int mrt_bi_length(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)

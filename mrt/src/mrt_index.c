@@ -1134,7 +1134,6 @@ int mrt_field_set(mrt_ctx *c, mrt_val **a, const char *name, const mrt_val *b)
     if (j < 0 && A->refs == 1 && b != A) {
         /* a new field of an unshared scalar struct: grown in place (no copy
            of the other fields; o.a = ..; o.b = ..; stays linear) */
-        size_t ln = strlen(name);
         char **fn;
         mrt_val **d;
         char *nm;
@@ -1155,11 +1154,10 @@ int mrt_field_set(mrt_ctx *c, mrt_val **a, const char *name, const mrt_val *b)
         }
         fn = A->fn;
         d = (mrt_val **)A->data;
-        nm = (char *)malloc(ln + 1);
+        nm = mrt__name_dup(name);
         if (!nm) {
             return mrt_error(c, "MATLAB:nomem", "Out of memory.");
         }
-        memcpy(nm, name, ln + 1);
         fn[A->nf] = nm;
         d[A->nf] = mrt_ref((mrt_val *)b);
         A->nf++;

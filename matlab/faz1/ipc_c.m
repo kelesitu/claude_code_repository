@@ -2800,7 +2800,7 @@ function [Lres, multi] = anon_res(body, rb, H)
 % sum(E) computed in one loop (ewsum) gives the builtin's error for more
 % than one output, after E (as the call would)
 if ewsum(body, H)
-    Lres = {'if (nout > 1) {', '    mrt_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");', ...
+    Lres = {'if (nout > 1) {', '    mrt_error(c, "MATLAB:maxlhs", "Too many output arguments.");', ...
         ['    ' gofail(H)], '}', sprintf('out[0] = mrt_ref(%s);', rb)};
     multi = true;
 else

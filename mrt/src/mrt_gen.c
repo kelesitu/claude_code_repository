@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int m_error(mrt_ctx *c, const char *id, const char *msg);
+
 /* ---- argument lists ------------------------------------------------------ */
 
 void mrt_g_list_init(mrt_g_list *l)
@@ -270,7 +272,7 @@ int mrt_g_varargout(mrt_ctx *c, int nout, mrt_val **out, int nfix, const mrt_val
         return mrt_error(c, "MATLAB:varargoutNotCell", "varargout must be a cell array.");
     }
     if (vout->n < want) {
-        return mrt_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");
+        return m_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");
     }
     for (k = 0; k < want; k++) {
         out[nfix + k] = mrt_ref(mrt_cells(vout)[k]);
@@ -344,13 +346,25 @@ int mrt_g_notenough(mrt_ctx *c)
     return mrt_error(c, "MATLAB:minrhs", "Not enough input arguments.");
 }
 
+/* an error of converted code itself: never renamed as a builtin's
+   (MATLAB:maxlhs / maxrhs), whatever builtin called the code */
+static int m_error(mrt_ctx *c, const char *id, const char *msg)
+{
+    mrt_fn sv = c->bi_cur;
+    int rc;
+    c->bi_cur = NULL;
+    rc = mrt_error(c, id, "%s", msg);
+    c->bi_cur = sv;
+    return rc;
+}
+
 int mrt_g_nargchk(mrt_ctx *c, int nin, int maxin, int nout, int maxout)
 {
     if (maxin >= 0 && nin > maxin) {
-        return mrt_error(c, "MATLAB:TooManyInputs", "Too many input arguments.");
+        return m_error(c, "MATLAB:TooManyInputs", "Too many input arguments.");
     }
     if (maxout >= 0 && nout > maxout && nout > 1) {
-        return mrt_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");
+        return m_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");
     }
     return 0;
 }
@@ -763,11 +777,13 @@ static int g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val
 
 int mrt_g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
+    mrt_fn sv = c->bi_cur;
+    int rc;
+    c->bi_cur = fn;
     if (mrt__fprof_on && !mrt__fprof_depth && fn != mrt_bi_feval) {
         /* per-function timing: this builtin's own time (feval is not
            timed: what it calls is) */
         double t0, cb = mrt__fprof_cb;
-        int rc;
         mrt__fprof_cb = 0.0;
         mrt__fprof_depth = 1;
         t0 = mrt__fprof_now();
@@ -775,9 +791,11 @@ int mrt_g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *c
         mrt__fprof_add(fn, mrt__fprof_now() - t0 - mrt__fprof_cb);
         mrt__fprof_depth = 0;
         mrt__fprof_cb = cb;
-        return rc;
+    } else {
+        rc = g_bi(c, fn, nout, out, nin, in);
     }
-    return g_bi(c, fn, nout, out, nin, in);
+    c->bi_cur = sv;
+    return rc;
 }
 
 static int g_bi(mrt_ctx *c, mrt_fn fn, int nout, mrt_val **out, int nin, mrt_val *const *in)
@@ -868,7 +886,14 @@ int mrt_g_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, 
         for (k = 0; k < nout; k++) {
             out[k] = NULL;
         }
-        return fn(c, nout, out, nin, in);
+        {
+            mrt_fn sv = c->bi_cur;
+            int rc;
+            c->bi_cur = fn;
+            rc = fn(c, nout, out, nin, in);
+            c->bi_cur = sv;
+            return rc;
+        }
     }
     return mrt_error(c, "MATLAB:feval:argMustBeStringOrHandle",
                      "Argument must contain a character vector or function handle.");

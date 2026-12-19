@@ -155,6 +155,10 @@ struct mrt_ctx {
        file from the start (mrt__rng_mark); the stream is copied into the
        marks when it is first changed after them */
     void *rng_mark;
+    /* the builtin being called (mrt_call, mrt_feval, converted code's
+       builtin calls; NULL while converted code runs): too many outputs or
+       inputs of a function MATLAB builds in are MATLAB:maxlhs / maxrhs */
+    mrt_fn bi_cur;
 };
 
 /* ---- small-value pool ---------------------------------------------------

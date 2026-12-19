@@ -94,10 +94,19 @@ static double now_us(void)
 }
 #endif
 extern long long mrt__nnew;          /* values created (mrt_core.c) */
-/* calls, total, input, code, rng, output, values created, failed calls */
-static double g_prof[8];
-static const char *const PROF_NAMES[8] = { "calls", "total_us", "in_us", "run_us", "rng_us",
-                                           "out_us", "values", "errors" };
+/* calls, total, input, code, rng, output, values created, failed calls;
+   the random stream exchange: reads and writes of MATLAB's state through
+   the global stream's properties (fast) and through rng (slow), the
+   exchange mode (1 fast, -1 rng only, 0 not yet checked) and the reason
+   of the last fall back to rng (RNG_WHY_*) */
+#define PROF_N 14
+static double g_prof[PROF_N];
+static const char *const PROF_NAMES[PROF_N] = { "calls", "total_us", "in_us", "run_us", "rng_us",
+                                                "out_us", "values", "errors", "rng_pull_fast",
+                                                "rng_pull_slow", "rng_push_fast", "rng_push_slow",
+                                                "rng_mode", "rng_why" };
+static int g_rng_mode = 0;          /* 0: not yet checked, 1: checked, -1: rng only */
+static int g_rng_why = 0;
 
 static int prof_request(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
 {
@@ -133,8 +142,10 @@ static int prof_request(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs
         return 0;
     }
     if (!strcmp(buf, "__ipc_prof__")) {
-        plhs[0] = mxCreateStructMatrix(1, 1, 8, (const char **)PROF_NAMES);
-        for (k = 0; k < 8; k++) {
+        g_prof[12] = (double)g_rng_mode;
+        g_prof[13] = (double)g_rng_why;
+        plhs[0] = mxCreateStructMatrix(1, 1, PROF_N, (const char **)PROF_NAMES);
+        for (k = 0; k < PROF_N; k++) {
             mxSetField(plhs[0], 0, PROF_NAMES[k], mxCreateDoubleScalar(g_prof[k]));
             g_prof[k] = 0.0;
         }
@@ -769,7 +780,16 @@ static mxArray *num_to_double(const mxArray *a)
    rng from then on. Other generators and a call that changes the
    generator type always go through rng. */
 #define RNG_MT_WORDS 625
-static int g_rng_mode = 0;          /* 0: not yet checked, 1: checked, -1: rng only */
+/* why the exchange went through rng (g_rng_why) */
+enum {
+    RNG_WHY_PULL_STREAM = 1,  /* getGlobalStream not callable */
+    RNG_WHY_PULL_PROPS,       /* not the default generator, or Seed/State not readable */
+    RNG_WHY_PULL_CHECK,       /* first read: the stream's State is not rng's */
+    RNG_WHY_PUSH_STREAM,      /* write: stream not readable or not the default generator */
+    RNG_WHY_PUSH_TYPE,        /* write: the code left another generator */
+    RNG_WHY_PUSH_RESET,       /* write: reset(stream, seed) failed */
+    RNG_WHY_PUSH_CHECK        /* first write: MATLAB does not show the written State */
+};
 static mxArray *g_rng_gs = NULL;    /* the global stream read in this call */
 static double g_rng_seed = 0.0;     /* its Seed */
 
@@ -853,11 +873,13 @@ static int rng_pull_fast(mrt_ctx *c)
     gs = global_stream();
     if (!gs) {
         g_rng_mode = -1;
+        g_rng_why = RNG_WHY_PULL_STREAM;
         return 1;
     }
     if (!prop_is(gs, "Type", "mt19937ar") || !prop_is(gs, "NormalTransform", "Ziggurat")
         || !prop_flag(gs, "Antithetic", 0) || !prop_flag(gs, "FullPrecision", 1) || !mt_props(gs, &sd, &st)) {
         mxDestroyArray(gs);
+        g_rng_why = RNG_WHY_PULL_PROPS;
         return 1;
     }
     if (g_rng_mode == 0) {
@@ -876,6 +898,7 @@ static int rng_pull_fast(mrt_ctx *c)
         }
         if (!same) {
             g_rng_mode = -1;
+            g_rng_why = RNG_WHY_PULL_CHECK;
             mxDestroyArray(sd);
             mxDestroyArray(st);
             mxDestroyArray(gs);
@@ -950,6 +973,9 @@ static int rng_push_fast(mrt_ctx *c)
         }
     }
     if (!gs) {
+        if (g_rng_mode >= 0) {
+            g_rng_why = RNG_WHY_PUSH_STREAM;
+        }
         return 1;
     }
     if (mrt_call(c, "rng", 1, &s, 0, NULL) || to_mx(c, s, &a)) {
@@ -961,6 +987,7 @@ static int rng_push_fast(mrt_ctx *c)
     f = mxGetField(a, 0, "Type");
     if (!f || mxGetString(f, ty, sizeof ty) || strcmp(ty, "twister")) {
         ok = 0;
+        g_rng_why = RNG_WHY_PUSH_TYPE;
     }
     f = mxGetField(a, 0, "Seed");
     if (!f || !mxIsDouble(f) || mxGetNumberOfElements(f) != 1) {
@@ -996,6 +1023,9 @@ static int rng_push_fast(mrt_ctx *c)
             *(unsigned int *)mxGetData(in[1]) = (unsigned int)seed;
             ok = !callml(0, NULL, 2, in, "reset");
             mxDestroyArray(in[1]);
+            if (!ok) {
+                g_rng_why = RNG_WHY_PUSH_RESET;
+            }
         }
     }
     if (ok) {
@@ -1017,6 +1047,9 @@ static int rng_push_fast(mrt_ctx *c)
         }
         g_rng_mode = same ? 1 : -1;
         ok = same;
+        if (!same) {
+            g_rng_why = RNG_WHY_PUSH_CHECK;
+        }
     }
     if (u) {
         mxDestroyArray(u);
@@ -1033,8 +1066,10 @@ static int rng_from_matlab(mrt_ctx *c)
     static const char *const conv[2] = { "Seed", "State" };
     rc = rng_pull_fast(c);
     if (rc != 1) {
+        g_prof[8] += rc == 0;
         return rc;
     }
+    g_prof[9] += 1.0;
     if (callml(1, &s, 0, NULL, "rng") || !s) {
         return mrt_error(c, "ipc:mex:rng", "Could not read MATLAB's random number generator settings.");
     }
@@ -1074,8 +1109,10 @@ static int rng_to_matlab(mrt_ctx *c)
     static const char *const conv[2] = { "Seed", "State" };
     j = rng_push_fast(c);
     if (j != 1) {
+        g_prof[10] += j == 0;
         return j;
     }
+    g_prof[11] += 1.0;
     if (mrt_call(c, "rng", 1, &s, 0, NULL)) {
         return MRT_ERR;
     }

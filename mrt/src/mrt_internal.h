@@ -233,6 +233,11 @@ int mrt__ctrl_fast(mrt_ctx *c, const char *name, int nout, mrt_val **out, int ni
 int mrt__ctrl_fast_get(mrt_ctx *c, const mrt_val *a, const char *prop, mrt_val **out);
 /* name of a builtin by its function (NULL: not a builtin) */
 const char *mrt__builtin_of(mrt_fn fn);
+/* 1: MATLAB builds the function in (exist 5; mrt_mlbuiltin.h) */
+int mrt__is_mlbuiltin(mrt_fn fn);
+/* struct field names: allocated and freed only through these (pooled) */
+char *mrt__name_dup(const char *s);
+void mrt__name_free(char *s);
 /* per-function timing (mrt_prof.c): on, depth of timed builtins, time of
    converted code called back from inside the timed builtin */
 extern int mrt__fprof_on;

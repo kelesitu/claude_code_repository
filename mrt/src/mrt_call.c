@@ -41,6 +41,31 @@ const char *mrt__builtin_of(mrt_fn fn)
     return NULL;
 }
 
+#include "mrt_mlbuiltin.h"
+
+int mrt__is_mlbuiltin(mrt_fn fn)
+{
+    const char *name = mrt__builtin_of(fn);
+    int lo = 0, hi = (int)(sizeof MRT_MLBUILTIN / sizeof MRT_MLBUILTIN[0]) - 1;
+    /* error, assert and rethrow raise the caller's own identifier */
+    if (name && (!strcmp(name, "error") || !strcmp(name, "assert") || !strcmp(name, "rethrow"))) {
+        return 0;
+    }
+    while (name && lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int r = strcmp(name, MRT_MLBUILTIN[mid]);
+        if (r == 0) {
+            return 1;
+        }
+        if (r < 0) {
+            hi = mid - 1;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return 0;
+}
+
 static mrt_fn search(const mrt_entry *t, int n, const char *name)
 {
     int lo = 0, hi = n - 1;
@@ -94,16 +119,19 @@ const char *mrt_builtin_name(int i)
 
 int mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    mrt_fn f = mrt_lookup(name);
-    int k;
+    mrt_fn f = mrt_lookup(name), sv = c->bi_cur;
+    int k, rc;
     for (k = 0; k < nout; k++) {
         out[k] = NULL;
     }
     if (!f) {
         return mrt_error(c, "MATLAB:UndefinedFunction", "Unrecognized function or variable '%s'.", name);
     }
-    if (mrt__has_object(nin, in) ? mrt__obj_method(c, name, f, nout, out, nin, in) :
-        mrt__has_xnum(nin, in) ? mrt__num_call(c, name, f, nout, out, nin, in) : f(c, nout, out, nin, in)) {
+    c->bi_cur = f;
+    rc = mrt__has_object(nin, in) ? mrt__obj_method(c, name, f, nout, out, nin, in) :
+         mrt__has_xnum(nin, in) ? mrt__num_call(c, name, f, nout, out, nin, in) : f(c, nout, out, nin, in);
+    c->bi_cur = sv;
+    if (rc) {
         for (k = 0; k < nout; k++) {
             mrt_free(out[k]);
             out[k] = NULL;
@@ -117,7 +145,21 @@ int mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt
    functions get their captured values ahead of the arguments */
 static int feval1(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in);
 
+static int feval0(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in);
+
 int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in)
+{
+    /* the builtin a named handle calls (NULL: converted code runs) */
+    mrt_fn sv = c->bi_cur;
+    int rc;
+    c->bi_cur = (f->cls == MRT_FUNC && !((const mrt_fhandle *)f->data)->anon) ?
+                ((const mrt_fhandle *)f->data)->fn : NULL;
+    rc = feval0(c, f, nout, out, nin, in);
+    c->bi_cur = sv;
+    return rc;
+}
+
+static int feval0(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     if (mrt__fprof_on && mrt__fprof_depth && !c->ctrl_depth && f->cls == MRT_FUNC) {
         /* (inside the Control layer its own converted functions are part of

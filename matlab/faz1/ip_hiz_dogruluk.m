@@ -273,6 +273,15 @@ for i = 1:numel(S)
     p('%-14s %9.1f %9.1f %9.1f %9.1f %9.1f %9.1f %9.0f %6.2f\n', S(i).ad, 1e6 * S(i).tC, P.in_us / n, ...
       P.run_us / n, P.rng_us / n, P.out_us / n, 1e6 * S(i).tC - P.total_us / n, P.values / n, P.errors / n);
 end
+for i = 1:numel(S)
+    P = S(i).prof;
+    if isempty(P) || ~isstruct(P) || ~isfield(P, 'rng_mode') || P.rng_pull_fast + P.rng_pull_slow + ...
+            P.rng_push_fast + P.rng_push_slow == 0
+        continue;
+    end
+    p('%-14s random stream: read fast %d / rng %d, write fast %d / rng %d, mode %d, reason %d\n', ...
+      S(i).ad, P.rng_pull_fast, P.rng_pull_slow, P.rng_push_fast, P.rng_push_slow, P.rng_mode, P.rng_why);
+end
 if isstruct(bench)
     p('machine: malloc+free %.1f ns, mrt scalar %.1f ns, mrt 10x10 %.1f ns, clock %.1f ns\n', ...
       bench.malloc_free_ns, bench.mrt_scalar_ns, bench.mrt_new_100_ns, bench.clock_ns);
