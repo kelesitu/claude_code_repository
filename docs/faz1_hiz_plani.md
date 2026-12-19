@@ -136,6 +136,39 @@ Tip modeli Coder'ınkiyle aynı: sınıf, gerçel/karmaşık ve boyut (skaler, s
   - Gerçel ve sanal kısım yan yana (bugünkü düzen, Coder'ın `creal_T`'si ile aynı).
   - Dizi başına "şu an karmaşık" bayrağı, MATLAB'ın sanal kısmı sıfır olan sonucu gerçele çevirme kuralını korur.
   - Çarpma ve bölme mevcut MATLAB kurallı çekirdeklerden geçer.
+
+  **Durum 2b (19.12):** Linux tarafı bitti, Windows koşusu bekleniyor.
+  - **Karmaşık skalerler:** gerçel ya da karmaşık olabilen double skalerler kutulanmadan C'de (`mrt_z`: gerçel ve sanal kısım). Değişmezler, `i`/`j`, aritmetik, karşılaştırmalar ve eleman fonksiyonları kapsanıyor. Sanal kısım sıfır olunca değer MATLAB'daki gibi gerçele dönüyor.
+  - **Karmaşık diziler:** tipli kodda gerçel ya da karmaşık olabilen double dizi tipi eklendi. Gerçel dizi tipiyle birleşince bu tipe geçiliyor. `x(k)` / `x(i,j)` okuma ve yazma satır içi; yazmada gerçele çevirme kuralı korunuyor.
+  - **Karmaşık eleman eleman döngüler:** karmaşık yapraklı ifadeler tek C döngüsünde hesaplanıyor. Her eleman yerleşik fonksiyonlarla aynı formüllerden geçiyor; çarpma ve bölmenin NaN, Inf ve işaretli sıfır kuralları da dahil. Bir ara sonuç tümüyle gerçel çıkarsa işaretli sıfırlar kaybolabileceği için o deyim genel yoldan yeniden hesaplanıyor. Bu ifadelerin `sum`'ı da aynı döngüde.
+  - **`polyval`:** gerçel katsayı vektöründe kopyasız Horner. İşlem sırası genel yolla aynı; 200 000 uç durumda bit bit aynı.
+  - **Küçük matris işlemleri:** `*`, `\` ve `/` girdileri kopyalamadan okuyor. Gerçel×karmaşık çarpımın ara dizileri ve n ≤ 8 kare çözümlerin LAPACK çalışma dizileri yığıtta; diğer çalışma dizileri `calloc` yerine `malloc` ile ayrılıyor. BLAS/LAPACK çağrıları aynı kaldığı için sonuçlar değişmedi.
+  - **2b başındaki düzeltmeler:**
+    - `norm` vektörlerde MATLAB gibi doğru yuvarlanıyor;
+    - `\`, `/`, `inv` iyi koşullu olduğu kanıtlanan matrislerde koşul sayısı tahminini atlıyor (sonuçlar ve uyarılar aynı);
+    - MEX'te `rng` durumu MATLAB'ın genel akışına doğru aktarılıyor;
+    - `km_kucukcoz`: küçük `A\b` (n = 3…20) zaman testi.
+  - Ölçüm (`tests/bench2b`, 6 çekirdek, tek iş parçacığı, Linux, düz C ile oran; küçük olan iyi):
+
+    | Çekirdek | Başta (n=10) | Şimdi (n=10) | Başta (n=100) | Şimdi (n=100) |
+    |---|---|---|---|---|
+    | frekans ızgarasında transfer fonksiyonu (karmaşık `polyval`) | 15,0 | 5,1 | 10,1 | 2,5 |
+    | döngüde karmaşık skaler aritmetik | 74,2 | 2,5 | 73,1 | 2,3 |
+    | karmaşık eleman eleman ifade (dB, faz) | 7,6 | 3,3 | 6,7 | 2,4 |
+    | eleman eleman yazılan karmaşık dizi | 60,6 | 2,1 | 56,5 | 2,9 |
+    | polinom kökleri | 1,6 | 1,5 | 1,6 | 1,6 |
+    | karmaşık çözümle frekans yanıtı `C*((jwI-A)\B)` | 14,3 | 5,5 | 14,2 | 5,3 |
+    | toplam | 11,5 | 3,4 | 17,0 | 4,4 |
+
+    Frekans yanıtında kalan farkın çoğu iki kaynaktan geliyor. Birincisi LAPACK'in küçük matris çağrı yükü: MATLAB ile aynı sonuç için LAPACK'te kalındı. İkincisi boyut bilgisi: `abs(h)` ve `max` için `h`'nin skaler olduğu derlemede bilinmiyor.
+  - Doğrulama:
+    - tam regresyon önceki koşuyla aynı (rt 5377/8, ro 4247/0, rr 933/0, t2 377/3, t3 78/0, dn 138/3, km 1374/295, kg 1740/2; tüm FAIL'ler önceden var olanlar);
+    - tipli ve genel derleme karşılaştırması (`tests/tipz`, `tests/py/tipz_check.py`; Inf, NaN ve işaretli sıfırlı rastgele girdiler) 3×1500 durumda 0 fark;
+    - ASan: hata yok.
+  - Sonraya kalanlar:
+    - karmaşık dizi girdileri için dağıtıcıda ayrı tipli sürüm (şimdilik bu girdiler genel gövdeye gidiyor);
+    - boyut çıkarımı (en azından skaler olduğu kanıtlanan dizi ifadeleri);
+    - küçük `\` için LAPACK yerine satır içi LU: Windows `km_kucukcoz` sonucuna ve MATLAB ile bit bit aynılık karşılaştırmasına göre karar verilecek.
 - **2c. Kapsamdaki fonksiyonların tipli sürümleri.** Language Fundamentals altında:
   - Matrices and Arrays (47 Coder fonksiyonu);
   - Operators and Elementary Operations: aritmetik, ilişkisel, mantıksal, bit işlemleri, küme işlemleri;

@@ -268,77 +268,96 @@ static int join_cx(mrt_ctx *c, const mrt_lm *R, mrt_lm *X)
 }
 
 /* ---- product -------------------------------------------------------------- */
+/* o = A*B on column-major data: A is m x k, B is k x n, complex when acx /
+   bcx; o is m x n, complex when either is, and is not read. A real and a
+   complex operand are multiplied as two real products (the real operand
+   times the real and the imaginary parts), as MATLAB does. Work space for
+   small products is on the stack. */
+#define MUL_STK 512
+static int mul_raw(mrt_ctx *c, const double *a, int acx, const double *b, int bcx, mrt_lint m, mrt_lint k,
+                   mrt_lint n, double *o)
+{
+    double one = 1.0, zero = 0.0;
+    double stk[MUL_STK], *S, *P;
+    size_t ns, np;
+    mrt_lint i, j;
+    if (!acx && !bcx) {
+        MRT_F77(dgemm)("N", "N", &m, &n, &k, &one, (double *)a, &m, (double *)b, &k, &zero, o, &m MRT_SL2);
+        return 0;
+    }
+    if (acx && bcx) {
+        double zone[2], zzero[2];
+        zone[0] = 1.0;
+        zone[1] = 0.0;
+        zzero[0] = 0.0;
+        zzero[1] = 0.0;
+        MRT_F77(zgemm)("N", "N", &m, &n, &k, zone, (double *)a, &m, (double *)b, &k, zzero, o, &m MRT_SL2);
+        return 0;
+    }
+    /* S: the complex operand split into real parts; P: the real product */
+    ns = (size_t)(acx ? 2 * m * k : 2 * k * n);
+    np = (size_t)(2 * m * n);
+    if (ns + np <= MUL_STK) {
+        S = stk;
+    } else {
+        S = (double *)malloc((ns + np) * sizeof(double));
+        if (!S) {
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
+    }
+    P = S + ns;
+    if (!acx) {
+        /* real A, complex B: A*[re(B) im(B)] */
+        mrt_lint n2 = 2 * n;
+        for (j = 0; j < n; j++) {
+            for (i = 0; i < k; i++) {
+                S[i + j * k] = b[2 * (i + j * k)];
+                S[i + (j + n) * k] = b[2 * (i + j * k) + 1];
+            }
+        }
+        MRT_F77(dgemm)("N", "N", &m, &n2, &k, &one, (double *)a, &m, S, &k, &zero, P, &m MRT_SL2);
+        for (j = 0; j < n; j++) {
+            for (i = 0; i < m; i++) {
+                o[2 * (i + j * m)] = P[i + j * m];
+                o[2 * (i + j * m) + 1] = P[i + (j + n) * m];
+            }
+        }
+    } else {
+        /* complex A, real B: [re(A); im(A)]*B */
+        mrt_lint m2 = 2 * m;
+        for (j = 0; j < k; j++) {
+            for (i = 0; i < m; i++) {
+                S[i + j * m2] = a[2 * (i + j * m)];
+                S[i + m + j * m2] = a[2 * (i + j * m) + 1];
+            }
+        }
+        MRT_F77(dgemm)("N", "N", &m2, &n, &k, &one, S, &m2, (double *)b, &k, &zero, P, &m2 MRT_SL2);
+        for (j = 0; j < n; j++) {
+            for (i = 0; i < m; i++) {
+                o[2 * (i + j * m)] = P[i + j * m2];
+                o[2 * (i + j * m) + 1] = P[i + m + j * m2];
+            }
+        }
+    }
+    if (S != stk) {
+        free(S);
+    }
+    return 0;
+}
+
 int mrt__lm_mul(mrt_ctx *c, const mrt_lm *A, const mrt_lm *B, mrt_lm *C)
 {
-    mrt_lint m = A->m, n = B->n, k = A->n, ldc;
-    int cx = A->cx || B->cx;
-    double one = 1.0, zero = 0.0;
-    double zone[2], zzero[2];
-    mrt_lm S, P;
-    zone[0] = 1.0;
-    zone[1] = 0.0;
-    zzero[0] = 0.0;
-    zzero[1] = 0.0;
-    S.a = NULL;
-    P.a = NULL;
-    if (mrt__lm_alloc(c, C, m, n, cx)) {
+    mrt_lint m = A->m, n = B->n, k = A->n;
+    if (mrt__lm_alloc(c, C, m, n, A->cx || B->cx)) {
         return MRT_ERR;
     }
     if (m == 0 || n == 0 || k == 0) {
         return 0;
     }
-    ldc = m;
-    if (!cx) {
-        MRT_F77(dgemm)("N", "N", &m, &n, &k, &one, A->a, &m, B->a, &k, &zero, C->a, &ldc MRT_SL2);
-        return 0;
+    if (mul_raw(c, A->a, A->cx, B->a, B->cx, m, k, n, C->a)) {
+        mrt__lm_free(C);
+        return MRT_ERR;
     }
-    if (A->cx && B->cx) {
-        MRT_F77(zgemm)("N", "N", &m, &n, &k, zone, A->a, &m, B->a, &k, zzero, C->a, &ldc MRT_SL2);
-        return 0;
-    }
-    if (!A->cx) {
-        /* real A, complex B: A*re(B) + i*A*im(B) */
-        mrt_lint n2 = 2 * n;
-        if (split_cx(c, B, &S) || mrt__lm_alloc(c, &P, m, 2 * n, 0)) {
-            mrt__lm_free(&S);
-            return MRT_ERR;
-        }
-        MRT_F77(dgemm)("N", "N", &m, &n2, &k, &one, A->a, &m, S.a, &k, &zero, P.a, &ldc MRT_SL2);
-    } else {
-        /* complex A, real B: re(A)*B + i*im(A)*B, as [re(A); im(A)]*B */
-        mrt_lint m2 = 2 * m, i, j;
-        if (mrt__lm_alloc(c, &S, 2 * m, k, 0) || mrt__lm_alloc(c, &P, 2 * m, n, 0)) {
-            mrt__lm_free(&S);
-            return MRT_ERR;
-        }
-        for (j = 0; j < k; j++) {
-            for (i = 0; i < m; i++) {
-                LM_RE(&S, i, j) = LM_ZR(A, i, j);
-                LM_RE(&S, i + m, j) = LM_ZI(A, i, j);
-            }
-        }
-        MRT_F77(dgemm)("N", "N", &m2, &n, &k, &one, S.a, &m2, B->a, &k, &zero, P.a, &m2 MRT_SL2);
-        for (j = 0; j < n; j++) {
-            for (i = 0; i < m; i++) {
-                LM_ZR(C, i, j) = LM_RE(&P, i, j);
-                LM_ZI(C, i, j) = LM_RE(&P, i + m, j);
-            }
-        }
-        mrt__lm_free(&S);
-        mrt__lm_free(&P);
-        return 0;
-    }
-    {
-        mrt_lint i, j;
-        for (j = 0; j < n; j++) {
-            for (i = 0; i < m; i++) {
-                LM_ZR(C, i, j) = LM_RE(&P, i, j);
-                LM_ZI(C, i, j) = LM_RE(&P, i, j + n);
-            }
-        }
-    }
-    mrt__lm_free(&S);
-    mrt__lm_free(&P);
     return 0;
 }
 
@@ -361,11 +380,18 @@ typedef struct {
     double *w;          /* work (doubles; complex arrays use pairs) */
     mrt_lint *iw;
     mrt_lint lw;        /* work length in elements of the matrix type */
+    int heap;           /* w and iw were allocated */
 } lwork;
+
+/* square solves of order <= WSTK_N keep their work arrays and pivots on
+   the stack (same lengths as the allocated ones) */
+#define WSTK_N 8
+#define WSTK_D (64 * (WSTK_N + 1) * 2 + 16 * (WSTK_N + 1))
 
 static int work_alloc(mrt_ctx *c, lwork *W, mrt_int n, int cx)
 {
     W->lw = 64 * (n + 1);
+    W->heap = 1;
     /* LAPACK work arrays: written before they are read, no zero fill */
     W->w = (double *)malloc(((size_t)W->lw * (cx ? 2u : 1u) + 16u * (size_t)(n + 1)) * sizeof(double));
     W->iw = (mrt_lint *)malloc((size_t)(n + 1) * sizeof(mrt_lint));
@@ -381,8 +407,10 @@ static int work_alloc(mrt_ctx *c, lwork *W, mrt_int n, int cx)
 
 static void work_free(lwork *W)
 {
-    free(W->w);
-    free(W->iw);
+    if (W->heap) {
+        free(W->w);
+        free(W->iw);
+    }
 }
 
 /* the rwork part of W (after the complex work array) */
@@ -492,6 +520,8 @@ static int solve_sq(mrt_ctx *c, const mrt_lm *A, mrt_lm *X, int how, int tr, int
     mrt_lm F;
     lwork W;
     mrt_lint *ipiv = NULL;
+    double wstk[WSTK_D];
+    mrt_lint istk[2 * (WSTK_N + 1)];
     double rc = 0.0, anorm;
     int nf = mrt__lm_nonfinite(A), sing = 0, cx = A->cx, herm_tr;
     char uplo[2];
@@ -517,15 +547,24 @@ static int solve_sq(mrt_ctx *c, const mrt_lm *A, mrt_lm *X, int how, int tr, int
     if (herm_tr) {
         conj_lm(X);
     }
-    if (work_alloc(c, &W, n, cx)) {
-        mrt__lm_free(&F);
-        return MRT_ERR;
-    }
-    ipiv = (mrt_lint *)mrt__zmalloc((size_t)(n + 1), sizeof(mrt_lint));
-    if (!ipiv) {
-        mrt__lm_free(&F);
-        work_free(&W);
-        return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+    if (n <= WSTK_N) {
+        W.lw = 64 * (n + 1);
+        W.heap = 0;
+        W.w = wstk;
+        W.iw = istk;
+        ipiv = istk + (WSTK_N + 1);
+        memset(ipiv, 0, (size_t)(n + 1) * sizeof(mrt_lint));
+    } else {
+        if (work_alloc(c, &W, n, cx)) {
+            mrt__lm_free(&F);
+            return MRT_ERR;
+        }
+        ipiv = (mrt_lint *)mrt__zmalloc((size_t)(n + 1), sizeof(mrt_lint));
+        if (!ipiv) {
+            mrt__lm_free(&F);
+            work_free(&W);
+            return mrt_error(c, "MATLAB:nomem", "Out of memory.");
+        }
     }
     if (how == S_UT || how == S_LT) {
         mrt_lint i;
@@ -561,13 +600,17 @@ static int solve_sq(mrt_ctx *c, const mrt_lm *A, mrt_lm *X, int how, int tr, int
             if (how == S_CHOL) {
                 mrt__lm_free(&F);
                 work_free(&W);
-                free(ipiv);
+                if (W.heap) {
+                    free(ipiv);
+                }
                 return mrt_error(c, "MATLAB:posdef", "Matrix must be positive definite.");
             }
             mrt__lm_free(&F);
             if (mrt__lm_copy(c, A, cx, &F)) {
                 work_free(&W);
-                free(ipiv);
+                if (W.heap) {
+                    free(ipiv);
+                }
                 return MRT_ERR;
             }
             how = S_LDL;
@@ -652,7 +695,9 @@ static int solve_sq(mrt_ctx *c, const mrt_lm *A, mrt_lm *X, int how, int tr, int
     }
     mrt__lm_free(&F);
     work_free(&W);
-    free(ipiv);
+    if (W.heap) {
+        free(ipiv);
+    }
     return 0;
 }
 
@@ -1057,18 +1102,24 @@ int mrt_bi_mtimes(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
         return mrt_error(c, "MATLAB:innerdim",
                          "Incorrect dimensions for matrix multiplication. Check that the number of columns in the first matrix matches the number of rows in the second matrix. To perform elementwise multiplication, use '.*'.");
     }
-    if (in[0]->cls == MRT_DOUBLE && in[1]->cls == MRT_DOUBLE && !in[0]->cplx && !in[1]->cplx) {
-        /* real double matrices: the same dgemm call on the values' own
+    if (in[0]->cls == MRT_DOUBLE && in[1]->cls == MRT_DOUBLE) {
+        /* double matrices: the BLAS calls of mrt__lm_mul on the values' own
            data, written straight into the result (no work copies) */
         mrt_lint m = in[0]->dim[0], k = in[0]->dim[1], n = in[1]->dim[1];
-        double one = 1.0, zero = 0.0;
-        mrt_val *y = mrt_new2(c, MRT_DOUBLE, 0, (mrt_int)m, (mrt_int)n);
+        int cx = in[0]->cplx || in[1]->cplx;
+        mrt_val *y = mrt_new2(c, MRT_DOUBLE, cx, (mrt_int)m, (mrt_int)n);
         if (!y) {
             return MRT_ERR;
         }
-        if (m > 0 && n > 0 && k > 0) {
-            MRT_F77(dgemm)("N", "N", &m, &n, &k, &one, (double *)in[0]->data, &m, (double *)in[1]->data, &k, &zero,
-                           (double *)y->data, &m MRT_SL2);
+        if (m > 0 && n > 0 && k > 0 &&
+            mul_raw(c, (const double *)in[0]->data, in[0]->cplx, (const double *)in[1]->data, in[1]->cplx, m, k, n,
+                    (double *)y->data)) {
+            mrt_free(y);
+            return MRT_ERR;
+        }
+        if (cx && mrt_clean_complex(c, &y)) {
+            mrt_free(y);
+            return MRT_ERR;
         }
         out[0] = y;
         return 0;
@@ -1087,6 +1138,28 @@ int mrt_bi_mtimes(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *
         return MRT_ERR;
     }
     return ret_lm(c, out, &C);
+}
+
+/* a work matrix of a 2-D numeric value for routines that only read it: a
+   double value's own data (no copy), other classes converted */
+static int lm_in(mrt_ctx *c, const mrt_val *v, mrt_lm *A)
+{
+    if (v->cls == MRT_DOUBLE) {
+        A->m = mrt_rows(v);
+        A->n = mrt_cols(v);
+        A->cx = v->cplx != 0;
+        A->a = (double *)v->data;
+        return 0;
+    }
+    return mrt__lm_from(c, v, 0, A);
+}
+
+static void lm_in_free(const mrt_val *v, mrt_lm *A)
+{
+    if (v->cls != MRT_DOUBLE) {
+        mrt__lm_free(A);
+    }
+    A->a = NULL;
 }
 
 static int divide(mrt_ctx *c, mrt_val **out, mrt_val *const *in, int left)
@@ -1109,16 +1182,17 @@ static int divide(mrt_ctx *c, mrt_val **out, mrt_val *const *in, int left)
     if (left ? a->dim[0] != b->dim[0] : a->dim[1] != b->dim[1]) {
         return mrt_error(c, "MATLAB:dimagree", "Matrix dimensions must agree.");
     }
-    if (mrt__lm_from(c, a, a->cls == MRT_DOUBLE && a->cplx, &A)) {
+    if (lm_in(c, a, &A)) {
         return MRT_ERR;
     }
-    if (mrt__lm_from(c, b, b->cls == MRT_DOUBLE && b->cplx, &B)) {
-        mrt__lm_free(&A);
+    if (lm_in(c, b, &B)) {
+        lm_in_free(a, &A);
         return MRT_ERR;
     }
+    /* (the solvers only read A and B) */
     rc = left ? mrt__lm_solve(c, &A, &B, &X) : mrt__lm_rdivide(c, &B, &A, &X);
-    mrt__lm_free(&A);
-    mrt__lm_free(&B);
+    lm_in_free(a, &A);
+    lm_in_free(b, &B);
     if (rc) {
         return MRT_ERR;
     }
