@@ -1,6 +1,6 @@
 # Faz1 hız ve kapsam planı
 
-Durum: taslak, kullanıcı onayı bekliyor (19.12.2026).
+Durum: onaylandı (19.12.2026), uygulanıyor.
 
 ## Amaç ve kabul ölçütleri
 
@@ -56,6 +56,31 @@ Başlangıç noktası (19.12.2026 Windows raporu, Coder'ın derlediği 19 fonksi
   - robust: `mussv`, `robstab`, `diskmargin`, `loopsens`.
 - **Yöntem:** `mrt__ctrl_fn` içine elle yazılmış bir C dağıtıcı. Yaygın çağrı biçimleri ara katmanı atlayıp doğrudan Control C çekirdeğini çağırır ve model nesnesini doğrudan kurar. Ad gibi ek bilgiler gerektiğinde kurulur. Seçenekli ya da alışılmadık biçimler eskisi gibi ara katmandan geçer.
 - **Doğrulama:** N4/ref_obj (4247 alan) ve `ipc_ctrl_test` sonuçları aynı kalır. Yeni ölçüm: fonksiyon başına çağrı ek yükü, 10 ve 500 noktada.
+
+**Durum (19.12):** Linux tarafı bitti, Windows koşusu bekleniyor.
+- `mrt/src/mrt_ctrlfast.c`: `mrt__ctrl_fn` ve özellik okuma (`mrt__obj_get`) önce bu dağıtıcıya bakar. Tanımadığı biçimde `MRT_CF_NO` döner ve çağrı eskisi gibi ara katmana gider. `mrt_ctrlfast_set(0)` hızlı yolu kapatır (karşılaştırma için).
+- Hızlı yoldaki biçimler (gecikmesiz `ss`/`tf`/`zpk`, adlar dahil):
+  - oluşturma: `ss(A,B,C,D[,Ts])`, `tf(num,den[,Ts])`, `zpk(z,p,k[,Ts])`, sınıf dönüşümleri;
+  - işleçler: `+ - *`, `^`, tekli eksi, `inv`, `series`, `parallel`, `feedback`, `[ , ]`, `[ ; ]`, `append`, `blkdiag`, `sys(i,j)`;
+  - sorgular: `size`/`length`/`numel`/`ndims`/`isempty`, `Ts`, `A`–`E`, `Numerator`/`Denominator`, `Z`/`P`/`K`, `ssdata`/`tfdata`/`zpkdata`, `order`, `isstable`, `isproper`;
+  - analiz: `freqresp`, `evalfr`, `sigma`, `step`, `stepinfo`, `pole`, `zero`, `tzero`, `damp`, `dcgain`, `norm`, `getPeakGain`, `getGainCrossover`, `margin`, `allmargin`, `bandwidth`, `minreal`, `c2d`, `d2c`.
+- Ara katmanda kalanlar: seçenekli ya da alışılmadık biçimler, gecikmeli modeller, `genss`/`uss`, `connect`, `lft`, `pade` ve robust fonksiyonlar. Robust fonksiyonlarda süre hesaptadır; ara katmanın payı küçüktür.
+- Ölçüm (4 durumlu SISO, çağrı başına):
+
+  | Ölçüm | Önce | Sonra |
+  |---|---|---|
+  | `ss` + `freqresp` (10 nokta) | 44,5 µs | 5,4 µs |
+  | `tf` + `*` + `feedback` + `freqresp` | 139,6 µs | 11,1 µs |
+  | `ss` + `stepinfo` | 142 µs | 94 µs |
+
+  `stepinfo`'nun kalan 89 µs'i hesaptır: kesin adım yanıtı, her yarılama adımı için ayrı `expm`. MATLAB'ın ızgara yönteminden daha doğrudur; Coder `stepinfo`'yu desteklemez.
+- Doğrulama:
+  - hızlı yol açık ve kapalı, bit bit karşılaştırma: 980 rastgele vaka (`ss`/`tf`/`zpk`, adlı ve adsız, iki tohum), 0 fark;
+  - karşılaştırma testi: `tests/ctrlfast/build.sh`, ardından `python3 tests/py/ctrlfast_check.py build/ctrlfast/gen.so`;
+  - ASan: 84 vaka, bellek hatası yok;
+  - tam regresyon önceki koşuyla aynı (ref_obj 4247/0).
+- Karşılaştırma bir ara katman hatası buldu: `ss(A,B,C,D,'InputName','u')` hata veriyordu. `ctrl_call.m` artık yalnızca verilen adı yazar.
+- `bode`, `impulse`, `lsim`, `initial` 72 fonksiyonun içinde yok, C'de karşılıkları da yok. Eklenmeleri için MATLAB referans verisi gerekir.
 
 ## Aşama 2: dizi tip çıkarımı, double (büyük)
 

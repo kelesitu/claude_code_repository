@@ -257,6 +257,9 @@ int    mrt_call(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, 
 int    mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in);
 /* name of the i-th builtin (NULL past the end) */
 const char *mrt_builtin_name(int i);
+/* the common forms of the Control functions in C without the Control glue
+   (mrt_ctrlfast.c; on by default, the same results): 0 turns them off */
+void mrt_ctrlfast_set(int on);
 /* time per MATLAB function of converted code (mrt_prof.c, a diagnostic):
    mrt_fprof_set(1) clears and starts, mrt_fprof_set(0) clears and stops;
    mrt_fprof_get(i, ...) gives the i-th slowest function's name, calls and

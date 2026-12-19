@@ -342,7 +342,7 @@ static int paren_gather(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s,
             for (i = 0; i < n0; i++) {
                 q[i] = col[(mrt_int)i0[i] - 1];
             }
-        } else {
+        } else if (n0) {
             memcpy(q, col, (size_t)n0 * sizeof(double));
         }
         q += n0;

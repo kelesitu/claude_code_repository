@@ -107,6 +107,13 @@ int mrt__ctrl_fn(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin,
     for (k = 0; k < nout; k++) {
         out[k] = NULL;
     }
+    if (mrt__ctrlfast_on && !c->ctrl_depth) {
+        /* the common forms in C (mrt_ctrlfast.c), the same results */
+        rc = mrt__ctrl_fast(c, name, nout, out, nin, in);
+        if (rc != MRT_CF_NO) {
+            return rc;
+        }
+    }
     args = (mrt_val **)malloc((size_t)(nin + 1) * sizeof(mrt_val *));
     if (!args) {
         return mrt_error(c, "MATLAB:nomem", "Out of memory.");
@@ -175,6 +182,12 @@ int mrt__obj_get(mrt_ctx *c, const mrt_val *a, const char *prop, mrt_val **out)
     mrt_val *in[2];
     int rc;
     *out = NULL;
+    if (mrt__ctrlfast_on && !c->ctrl_depth) {
+        rc = mrt__ctrl_fast_get(c, a, prop, out);
+        if (rc != MRT_CF_NO) {
+            return rc;
+        }
+    }
     in[0] = (mrt_val *)a;
     in[1] = mrt_str(c, prop);
     if (!in[1]) {
@@ -309,7 +322,7 @@ int mrt_bi_ctrl_odata(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *con
 }
 
 /* the host's settings, read the first time the Control layer needs them */
-static void ctrl_settings(mrt_ctx *c)
+void mrt__ctrl_settings(mrt_ctx *c)
 {
     if (c->ctrl_pull) {
         void (*f)(mrt_ctx *) = c->ctrl_pull;
@@ -323,7 +336,7 @@ static void ctrl_settings(mrt_ctx *c)
 int mrt_bi_ctrl_mlrelease(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     MRT_ARGS(0, 1, 1);
-    ctrl_settings(c);
+    mrt__ctrl_settings(c);
     if (nin == 1) {
         double r = 0.0;
         if (in[0]->n > 0 && mrt_get_double(c, in[0], &r)) {
@@ -339,7 +352,7 @@ int mrt_bi_ctrl_mlrelease(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val 
 int mrt_bi_ctrl_mluyum(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     MRT_ARGS(0, 1, 1);
-    ctrl_settings(c);
+    mrt__ctrl_settings(c);
     if (nin == 1) {
         double m = 0.0;
         if (in[0]->n > 0 && mrt_get_double(c, in[0], &m)) {

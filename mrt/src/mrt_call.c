@@ -119,7 +119,9 @@ static int feval1(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin
 
 int mrt_feval(mrt_ctx *c, const mrt_val *f, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
-    if (mrt__fprof_on && mrt__fprof_depth && f->cls == MRT_FUNC) {
+    if (mrt__fprof_on && mrt__fprof_depth && !c->ctrl_depth && f->cls == MRT_FUNC) {
+        /* (inside the Control layer its own converted functions are part of
+           the Control function's time) */
         const mrt_fhandle *h = (const mrt_fhandle *)f->data;
         if (h->anon || !h->fn || !mrt__builtin_of(h->fn)) {
             /* converted code called back from inside a timed builtin

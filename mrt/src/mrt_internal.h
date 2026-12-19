@@ -224,6 +224,13 @@ int mrt__obj_get(mrt_ctx *c, const mrt_val *a, const char *prop, mrt_val **out);
 int mrt__obj_set(mrt_ctx *c, mrt_val **a, const char *prop, const mrt_val *b);
 int mrt__obj_index(mrt_ctx *c, const mrt_val *a, int ns, mrt_val *const *s, mrt_val **out);
 int mrt__obj_end(mrt_ctx *c, const mrt_val *a, int k, int n, mrt_val **out);
+void mrt__ctrl_settings(mrt_ctx *c);   /* the host's release / ctrl_uyum, once */
+/* Control functions in C without the Control glue (mrt_ctrlfast.c):
+   MRT_CF_NO = not a form it takes (nothing done, the glue runs) */
+#define MRT_CF_NO (-2)
+extern int mrt__ctrlfast_on;
+int mrt__ctrl_fast(mrt_ctx *c, const char *name, int nout, mrt_val **out, int nin, mrt_val *const *in);
+int mrt__ctrl_fast_get(mrt_ctx *c, const mrt_val *a, const char *prop, mrt_val **out);
 /* name of a builtin by its function (NULL: not a builtin) */
 const char *mrt__builtin_of(mrt_fn fn);
 /* per-function timing (mrt_prof.c): on, depth of timed builtins, time of

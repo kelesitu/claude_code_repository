@@ -33,8 +33,12 @@ end
 if strcmp(op, 'prescale') && isa(R, 'ss')
     R.Scaled = true;            % as MATLAB's prescale
 end
+% names set by connect, sumblk, getDelayModel or the constructor's
+% name/value pairs (each only when given: ss(..., 'InputName', 'u'))
 if ~isempty(info.InputName)
     R.InputName = info.InputName;
+end
+if ~isempty(info.OutputName)
     R.OutputName = info.OutputName;
 end
 end
