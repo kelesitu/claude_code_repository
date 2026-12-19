@@ -1,4 +1,5 @@
-"""Typed vs generic code on complex double arrays: the same .m files are
+"""Typed vs generic code on complex double arrays, three-subscript indexing and
+stepped slices x(a:s:b): the same .m files are
 converted with IPC_TIP=strict and IPC_TIP=off and both builds must agree bit
 for bit (NaN payloads normalised).  Usage: tipz_check.py [seed] [cases] [--work DIR] [--libdir DIR]
 """
@@ -17,7 +18,7 @@ else:
 L = os.path.join(R, 'build')
 if '--libdir' in argv:
     k = argv.index('--libdir'); L = os.path.abspath(argv[k + 1]); del argv[k:k + 2]
-FILES = ('zt_arr.m', 'zt_idx.m', 'zt_sum.m')
+FILES = ('zt_arr.m', 'zt_idx.m', 'zt_sum.m', 'zt_idx3.m', 'zt_slice3.m')
 def build(tip):
     out = os.path.join(W, 'gen_%s.c' % tip)
     env = dict(os.environ, IPC_TIP=tip)
@@ -62,11 +63,15 @@ def canon(o):
         return (o[1], o[2], tuple(o[3]), f.tobytes())
     if isinstance(o, list):
         return [canon(e) for e in o]
+    if isinstance(o, tuple):
+        return tuple(canon(e) for e in o)
+    if isinstance(o, np.ndarray):
+        return (str(o.dtype), o.shape, o.tobytes())
     return o
 vals = [0.0, -0.0, 1.0, -2.5, 3.0, float('inf'), -float('inf'), float('nan'), 1e308, 5e-324, 0.5]
 random.seed(int(argv[0]) if len(argv) > 0 else 1)
 N = int(argv[1]) if len(argv) > 1 else 3000
-tests = [('zt_arr', 9, 3), ('zt_idx', 4, 2), ('zt_sum', 6, 3)]
+tests = [('zt_arr', 9, 3), ('zt_idx', 4, 2), ('zt_sum', 6, 3), ('zt_idx3', 5, 3), ('zt_slice3', 12, 3)]
 tot = 0
 for name, nout, nin in tests:
     ft, fg = fn(libs['strict'], name), fn(libs['off'], name)

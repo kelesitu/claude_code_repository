@@ -7,6 +7,7 @@
 #include "mrt_gen.h"
 
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1675,12 +1676,13 @@ int mrt_g_nanlog(mrt_ctx *c)
 
 static int get_slow(mrt_ctx *c, const mrt_val *a, int ns, const double *k, double *x)
 {
-    mrt_val *s[2] = { NULL, NULL }, *y = NULL;
+    mrt_val *s[3] = { NULL, NULL, NULL }, *y = NULL;
     int j, rc;
     for (j = 0; j < ns; j++) {
         s[j] = mrt_scalar(c, k[j]);
         if (!s[j]) {
             mrt_free(s[0]);
+            mrt_free(s[1]);
             return MRT_ERR;
         }
     }
@@ -1707,6 +1709,15 @@ int mrt_g_get2_slow(mrt_ctx *c, const mrt_val *a, double i, double j, double *x)
     k[0] = i;
     k[1] = j;
     return get_slow(c, a, 2, k, x);
+}
+
+int mrt_g_get3_slow(mrt_ctx *c, const mrt_val *a, double i, double j, double k, double *x)
+{
+    double q[3];
+    q[0] = i;
+    q[1] = j;
+    q[2] = k;
+    return get_slow(c, a, 3, q, x);
 }
 
 static int getz_slow(mrt_ctx *c, const mrt_val *a, int ns, const double *k, mrt_z *x)
@@ -1830,7 +1841,7 @@ int mrt_g_setz_slow(mrt_ctx *c, mrt_val **a, int ns, double i, double j, mrt_z x
 
 static int set_slow(mrt_ctx *c, mrt_val **a, int ns, const double *k, double x)
 {
-    mrt_val *s[2] = { NULL, NULL }, *b, *v = *a;
+    mrt_val *s[3] = { NULL, NULL, NULL }, *b, *v = *a;
     mrt_level lv;
     int j, rc;
     if (ns == 1 && k[0] == 1.0 &&
@@ -1866,10 +1877,12 @@ static int set_slow(mrt_ctx *c, mrt_val **a, int ns, const double *k, double x)
                 p = (mrt_int)k[0] - 1;
             }
         } else {
-            mrt_int d0 = v->dim[0], d1 = v->n / (d0 > 0 ? d0 : 1);
-            if (k[0] >= 1.0 && k[1] >= 1.0 && k[0] <= (double)d0 && k[1] <= (double)d1 && k[0] == floor(k[0]) &&
-                k[1] == floor(k[1])) {
-                p = ((mrt_int)k[0] - 1) + ((mrt_int)k[1] - 1) * d0;
+            mrt_int d0 = v->dim[0], d1 = ns == 2 ? v->n / (d0 > 0 ? d0 : 1) : v->dim[1];
+            mrt_int d2 = ns == 3 ? v->n / (d0 * d1 > 0 ? d0 * d1 : 1) : 1;
+            double k2 = ns == 3 ? k[2] : 1.0;
+            if (k[0] >= 1.0 && k[1] >= 1.0 && k2 >= 1.0 && k[0] <= (double)d0 && k[1] <= (double)d1 &&
+                k2 <= (double)d2 && k[0] == floor(k[0]) && k[1] == floor(k[1]) && k2 == floor(k2)) {
+                p = ((mrt_int)k[0] - 1) + ((mrt_int)k[1] - 1) * d0 + ((mrt_int)k2 - 1) * d0 * d1;
             }
         }
         if (p >= 0) {
@@ -1891,6 +1904,7 @@ static int set_slow(mrt_ctx *c, mrt_val **a, int ns, const double *k, double x)
         s[j] = mrt_scalar(c, k[j]);
         if (!s[j]) {
             mrt_free(s[0]);
+            mrt_free(s[1]);
             mrt_free(b);
             return MRT_ERR;
         }
@@ -1918,6 +1932,15 @@ int mrt_g_set2_slow(mrt_ctx *c, mrt_val **a, double i, double j, double x)
     k[0] = i;
     k[1] = j;
     return set_slow(c, a, 2, k, x);
+}
+
+int mrt_g_set3_slow(mrt_ctx *c, mrt_val **a, double i, double j, double k, double x)
+{
+    double q[3];
+    q[0] = i;
+    q[1] = j;
+    q[2] = k;
+    return set_slow(c, a, 3, q, x);
 }
 
 double mrt_g_endd(const mrt_val *a, int k, int n)
@@ -2122,7 +2145,7 @@ int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...)
         *r = dst;
         return 0;
     }
-    *r = mrt_new(c, MRT_DOUBLE, 0, sh->nd, sh->dim);
+    *r = mrt__new_nz(c, MRT_DOUBLE, 0, sh->nd, sh->dim);   /* (the loop writes every element) */
     return *r ? 0 : MRT_ERR;
 }
 
@@ -2210,35 +2233,73 @@ int mrt_g_ewz_end(mrt_ctx *c, mrt_val **r, int ok)
     return 0;
 }
 
-int mrt_g_ewv(mrt_ctx *c, mrt_int *len, unsigned req, int n, ...)
+/* the checks of mrt_g_ewv: the operand that gives the size (*shp), 0;
+   else 1 */
+static int ewv_check(const mrt_val **shp, unsigned req, int n, va_list ap)
 {
-    va_list ap;
     const mrt_val *sh = NULL;
-    int i, rc = 0;
-    (void)c;
-    va_start(ap, n);
+    int i;
     for (i = 0; i < n; i++) {
         const mrt_val *v = va_arg(ap, const mrt_val *);
         if (v->cls != MRT_DOUBLE || v->cplx || ((req >> i) & 1u && v->n != 1)) {
-            rc = 1;
-            break;
+            return 1;
         }
         if (!sh) {
             sh = v;
         } else if (v->n != 1 && (sh->n == 1 || !same_size(v, sh))) {
             if (sh->n != 1) {
-                rc = 1;
-                break;
+                return 1;
             }
             sh = v;
         }
     }
+    if (!sh || sh->nd != 2 || (sh->dim[0] != 1 && sh->dim[1] != 1) || sh->n < 1) {
+        return 1;
+    }
+    *shp = sh;
+    return 0;
+}
+
+int mrt_g_ewv(mrt_ctx *c, mrt_int *len, unsigned req, int n, ...)
+{
+    va_list ap;
+    const mrt_val *sh = NULL;
+    int rc;
+    (void)c;
+    va_start(ap, n);
+    rc = ewv_check(&sh, req, n, ap);
     va_end(ap);
-    if (rc || !sh || sh->nd != 2 || (sh->dim[0] != 1 && sh->dim[1] != 1) || sh->n < 1) {
+    if (rc) {
         return 1;
     }
     *len = sh->n;
     return 0;
+}
+
+int mrt_g_ewvs(mrt_ctx *c, mrt_int *len, int *shape, unsigned req, int n, ...)
+{
+    va_list ap;
+    const mrt_val *sh = NULL;
+    int rc;
+    (void)c;
+    va_start(ap, n);
+    rc = ewv_check(&sh, req, n, ap);
+    va_end(ap);
+    if (rc) {
+        return 1;
+    }
+    *len = sh->n;
+    *shape = sh->n == 1 ? 0 : sh->dim[0] == 1 ? 1 : 2;
+    return 0;
+}
+
+mrt_val *mrt_g_find1(mrt_ctx *c, mrt_int k, int shape)
+{
+    if (k >= 0) {
+        return mrt_scalar(c, (double)(k + 1));
+    }
+    /* find's empty result (mrt__find_shape with no element) */
+    return mrt_new2(c, MRT_DOUBLE, 0, shape == 2 ? 0 : shape, shape == 2 ? 1 : 0);
 }
 
 /* x = [x, a1, ..., an] with x defined: the new columns go at the end of
@@ -2420,6 +2481,84 @@ int mrt_g_slice(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng
     }
     mrt_free(s[0]);
     mrt_free(s[1]);
+    return rc;
+}
+
+/* x(a:s:b) with C values a, s, b (one subscript with a step, e.g.
+   x(end:-1:1)): a matrix of plain elements and the integers a, a + s, ...,
+   (at least one) all within its bounds: the elements are gathered (no index
+   values, no generic indexing). Anything else as the code would have done
+   it: colon(a, s, b) as an index (mrt_g_icolon, its warning) and the
+   generic indexing, with MATLAB's errors and empty shapes */
+int mrt_g_slice3(mrt_ctx *c, const mrt_val *x, double a, double s, double b, mrt_val **out)
+{
+    mrt_val *in[3] = { NULL, NULL, NULL }, *ix = NULL, *y;
+    int k, rc = MRT_ERR;
+    if (x->cls != MRT_CELL && x->cls != MRT_STRUCT && x->cls != MRT_FUNC && x->cls != MRT_OBJECT &&
+        x->nd == 2 && s != 0.0 && a == floor(a) && s == floor(s) && b == floor(b) && fabs(a) < 4e15 &&
+        fabs(s) < 4e15 && fabs(b) < 4e15) {
+        long long ia = (long long)a, is = (long long)s, df = (long long)b - ia, cnt, last;
+        cnt = df == 0 ? 1 : ((df > 0) == (is > 0) ? df / is + 1 : 0);
+        last = ia + (cnt - 1) * is;
+        if (cnt >= 1 && ia >= 1 && ia <= (long long)x->n && last >= 1 && last <= (long long)x->n) {
+            mrt_int d[2], t, n = (mrt_int)cnt, st = (mrt_int)is;
+            size_t es = mrt__esize(x);
+            const char *src = (const char *)x->data + (size_t)(ia - 1) * es;
+            if (x->dim[1] == 1 && x->dim[0] != 1) {
+                d[0] = n;   /* a column: the elements as a column */
+                d[1] = 1;
+            } else {
+                d[0] = 1;   /* a row or a matrix: the shape of the subscript */
+                d[1] = n;
+            }
+            if (st == 1 && d[0] == x->dim[0] && d[1] == x->dim[1]) {
+                *out = mrt_ref((mrt_val *)x);
+                return 0;
+            }
+            y = mrt__new_nz(c, x->cls, x->cplx, 2, d);
+            if (!y) {
+                return MRT_ERR;
+            }
+            if (es == 8) {
+                const double *p = (const double *)src;
+                double *o = (double *)y->data;
+                for (t = 0; t < n; t++) {
+                    o[t] = p[t * st];
+                }
+            } else if (es == 16) {
+                const double *p = (const double *)src;
+                double *o = (double *)y->data;
+                for (t = 0; t < n; t++) {
+                    o[2 * t] = p[2 * t * st];
+                    o[2 * t + 1] = p[2 * t * st + 1];
+                }
+            } else {
+                char *o = (char *)y->data;
+                for (t = 0; t < n; t++) {
+                    memcpy(o + (size_t)t * es, src + (ptrdiff_t)t * st * (ptrdiff_t)es, es);
+                }
+            }
+            *out = y;
+            return 0;
+        }
+    }
+    in[0] = mrt_scalar(c, a);
+    in[1] = mrt_scalar(c, s);
+    in[2] = mrt_scalar(c, b);
+    for (k = 0; k < 3; k++) {
+        if (!in[k]) {
+            goto done;
+        }
+    }
+    if (mrt_g_icolon(c, x, 3, in, &ix)) {
+        goto done;
+    }
+    rc = mrt_g_paren(c, x, 1, out, 1, &ix);
+done:
+    for (k = 0; k < 3; k++) {
+        mrt_free(in[k]);
+    }
+    mrt_free(ix);
     return rc;
 }
 

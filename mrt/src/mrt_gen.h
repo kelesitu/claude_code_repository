@@ -223,6 +223,29 @@ static MRT_INLINE int mrt_g_get2D(mrt_ctx *c, const mrt_val *a, double i, double
     return mrt_g_get2_slow(c, a, i, j, x);
 }
 
+/* a(i, j, k) of a real double array (k runs over the trailing dimensions) */
+int mrt_g_get3_slow(mrt_ctx *c, const mrt_val *a, double i, double j, double k, double *x);
+static MRT_INLINE int mrt_g_get3D(mrt_ctx *c, const mrt_val *a, double i, double j, double k, double *x)
+{
+    mrt_int m = a->dim[0], mn = m * a->dim[1];
+    if (i >= 1.0 && j >= 1.0 && k >= 1.0 && i <= (double)m && j <= (double)a->dim[1] && mn > 0 &&
+        k <= (double)(a->n / mn)) {
+        mrt_int ii = (mrt_int)i, jj = (mrt_int)j, kk = (mrt_int)k;
+        if ((double)ii == i && (double)jj == j && (double)kk == k) {
+            *x = ((const double *)a->data)[(ii - 1) + (jj - 1) * m + (kk - 1) * mn];
+            return 0;
+        }
+    }
+    return mrt_g_get3_slow(c, a, i, j, k, x);
+}
+static MRT_INLINE int mrt_g_get3(mrt_ctx *c, const mrt_val *a, double i, double j, double k, double *x)
+{
+    if (a->cls == MRT_DOUBLE && !a->cplx) {
+        return mrt_g_get3D(c, a, i, j, k, x);
+    }
+    return mrt_g_get3_slow(c, a, i, j, k, x);
+}
+
 /* a(k) = x and a(i, j) = x (*a NULL: undefined): in place when a is an
    unshared real double array and the element exists, else the generic
    assignment */
@@ -253,6 +276,24 @@ static MRT_INLINE int mrt_g_set2(mrt_ctx *c, mrt_val **a, double i, double j, do
         }
     }
     return mrt_g_set2_slow(c, a, i, j, x);
+}
+/* a(i, j, k) = x, the same way */
+int mrt_g_set3_slow(mrt_ctx *c, mrt_val **a, double i, double j, double k, double x);
+static MRT_INLINE int mrt_g_set3(mrt_ctx *c, mrt_val **a, double i, double j, double k, double x)
+{
+    mrt_val *v = *a;
+    if (v && v->refs == 1 && v->cls == MRT_DOUBLE && !v->cplx) {
+        mrt_int m = v->dim[0], mn = m * v->dim[1];
+        if (i >= 1.0 && j >= 1.0 && k >= 1.0 && i <= (double)m && j <= (double)v->dim[1] && mn > 0 &&
+            k <= (double)(v->n / mn)) {
+            mrt_int ii = (mrt_int)i, jj = (mrt_int)j, kk = (mrt_int)k;
+            if ((double)ii == i && (double)jj == j && (double)kk == k) {
+                ((double *)v->data)[(ii - 1) + (jj - 1) * m + (kk - 1) * mn] = x;
+                return 0;
+            }
+        }
+    }
+    return mrt_g_set3_slow(c, a, i, j, k, x);
 }
 
 /* end in a(..., end, ...) of a numeric, logical, char, cell or struct
@@ -382,6 +423,11 @@ int mrt_g_ew(mrt_ctx *c, mrt_val **r, mrt_val *dst, unsigned req, int n, ...);
    the first, as the builtin does for a real double vector), else 1 (the
    code computes the expression and calls sum) */
 int mrt_g_ewv(mrt_ctx *c, mrt_int *len, unsigned req, int n, ...);
+/* mrt_g_ewv for find(<expression>, 1), and *shape the orientation of the
+   expression (0 one element, 1 a row, 2 a column); mrt_g_find1: its value,
+   index k + 1, or find's empty result when k < 0 */
+int mrt_g_ewvs(mrt_ctx *c, mrt_int *len, int *shape, unsigned req, int n, ...);
+mrt_val *mrt_g_find1(mrt_ctx *c, mrt_int k, int shape);
 
 /* the ':' subscript (an immortal char value) */
 mrt_val *mrt_g_colon(void);
@@ -396,6 +442,7 @@ int mrt_g_slice_set(mrt_ctx *c, mrt_val **x, int ns, unsigned col, unsigned rng,
    valid while x is unchanged; *out = vw); else as mrt_g_slice, the new
    value in *tmp (*out = *tmp). mrt_g_unview: before the builtins get the
    operand, a view becomes a value of its own (in *tmp). */
+int mrt_g_slice3(mrt_ctx *c, const mrt_val *x, double a, double s, double b, mrt_val **out);
 int mrt_g_slice_view(mrt_ctx *c, const mrt_val *x, int ns, unsigned col, unsigned rng, const double *ab,
                      mrt_val *vw, mrt_val **tmp, mrt_val **out);
 int mrt_g_unview(mrt_ctx *c, mrt_val *vw, mrt_val **tmp, mrt_val **out);

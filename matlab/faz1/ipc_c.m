@@ -990,7 +990,19 @@ end
 if anycs
     [L, G] = massign_cs(s, G);
 elseif iscallnode(rhs, G)
-    [L, outs, G] = gen_call_node(rhs, n, G);
+    red2 = '';
+    if n == 2
+        red2 = ewred(rhs, G, 2);
+    end
+    if ~isempty(red2)
+        % [m, k] = max(E) / min(E) of a fused expression: one loop (ewred)
+        [r2, G] = newtemp(G);
+        G.ewr2 = r2;
+        [L, r1, G] = ex_fused(rhs.a{2}, G, red2);
+        outs = {r1, r2};
+    else
+        [L, outs, G] = gen_call_node(rhs, n, G);
+    end
     sz = G.ty && ~G.noubox && strcmp(rhs.k, 'index') && strcmp(rhs.a{1}.s, 'size') && numel(rhs.a) == 2 && ...
         ~any(strcmp({G.X.U.name}, 'size'));
     mt = repmat('A', 1, n);
@@ -1556,8 +1568,9 @@ if G.ty && ~G.noubox && strcmp(e.k, 'binop') && strcmp(e.s, '*')
         return;
     end
 end
-if ewsum(e, G)
-    [L, r, G] = ex_fused(e.a{2}, G, 'sum');
+red = ewred(e, G);
+if ~isempty(red)
+    [L, r, G] = ex_fused(e.a{2}, G, red);
     return;
 end
 if any(strcmp(e.k, {'binop', 'unop', 'paren', 'index'})) && ewkind(e, G) == 'o'
@@ -1567,17 +1580,36 @@ end
 [L, r, G] = ex_node(e, G);
 end
 
-function ok = ewsum(e, G)
-% sum(E) of the builtin with one argument, E a fused element-wise
-% expression with an array operand: one loop adds E's elements when E is
-% a real double vector (no array is made); else E and sum as usual
-ok = false;
-if ~strcmp(e.k, 'index') || ~strcmp(e.s, '()') || numel(e.a) ~= 2 || ~strcmp(e.a{1}.k, 'id') || ...
-        ~strcmp(e.a{1}.s, 'sum') || isvar('sum', G) || any(strcmp({G.X.U.name}, 'sum')) || ...
-        ~any(strcmp(G.X.B.names, 'sum'))
+function red = ewred(e, G, nout)
+% sum(E), prod(E), max(E), min(E), any(P), all(P) and find(P, 1) of the
+% builtins with E a fused element-wise expression with an array operand,
+% P such an expression or comparisons of them (with &, | and ~; ewispred):
+% one loop over the elements when they are a real double vector (no array
+% is made); else the expression and the builtin as usual. red: the
+% builtin's name ('find1': find(P, 1)), '' when e is not such a call.
+% nout: the outputs asked for ([m, k] = max(E))
+if nargin < 3
+    nout = 1;
+end
+red = '';
+if ~strcmp(e.k, 'index') || ~strcmp(e.s, '()') || numel(e.a) < 2 || ~strcmp(e.a{1}.k, 'id')
+    return;
+end
+f = e.a{1}.s;
+if ~any(strcmp(f, {'sum', 'prod', 'max', 'min', 'any', 'all', 'find'})) || isvar(f, G) || ...
+        any(strcmp({G.X.U.name}, f)) || ~any(strcmp(G.X.B.names, f))
+    return;
+end
+if strcmp(f, 'find')
+    if numel(e.a) ~= 3 || nout > 1 || ~strcmp(e.a{3}.k, 'num') || ~strcmp(e.a{3}.s, '1')
+        return;
+    end
+    f = 'find1';
+elseif numel(e.a) ~= 2 || (nout > 1 && ~any(strcmp(f, {'max', 'min'})))
     return;
 end
 a = e.a{2};
+G.ewpred = ~any(strcmp(f, {'max', 'min'}));
 if ~any(strcmp(a.k, {'binop', 'unop', 'paren', 'index'})) || ewkind(a, G) ~= 'o'
     return;
 end
@@ -1586,7 +1618,35 @@ nD = 0;
 for i = 1:numel(lv)
     nD = nD + (ewkind(lv{i}, G) == 'D');
 end
-ok = nD >= 1 && nD <= 30;
+if nD >= 1 && nD <= 30
+    red = f;
+end
+end
+
+function ok = anonred(body, H)
+% the body of an anonymous function is a reduction of one output computed
+% in one loop (ewred); max, min and find give more outputs to [a, b] = f(x)
+ok = any(strcmp(ewred(body, H), {'sum', 'prod', 'any', 'all'}));
+end
+
+function ok = ewispred(e, G)
+% e's elements are 0 or 1 (logical): a comparison, &, | or ~ of such
+% expressions, or a typed logical scalar
+while strcmp(e.k, 'paren')
+    e = e.a{1};
+end
+ok = false;
+if etype(e, G) == 'b'
+    ok = true;
+elseif strcmp(e.k, 'binop')
+    if any(strcmp(e.s, {'<', '<=', '>', '>=', '==', '~=', '!='}))
+        ok = true;
+    elseif any(strcmp(e.s, {'&', '|'}))
+        ok = ewispred(e.a{1}, G) && ewispred(e.a{2}, G);
+    end
+elseif strcmp(e.k, 'unop') && any(strcmp(e.s, {'~', '!'}))
+    ok = ewispred(e.a{1}, G);
+end
 end
 
 % ---- fused element-wise expressions ----------------------------------------
@@ -1621,11 +1681,21 @@ switch e.k
     case 'unop'
         if any(strcmp(e.s, {'-', '+'}))
             k = 'o';
+        elseif any(strcmp(e.s, {'~', '!'})) && isfield(G, 'ewpred') && G.ewpred && ewispred(e.a{1}, G)
+            k = 'o';   % (G.ewpred: inside the loop of a reduction, ewred)
         end
     case 'binop'
         switch e.s
             case {'+', '-', '.*', './'}
                 k = 'o';
+            case {'<', '<=', '>', '>=', '==', '~=', '!='}
+                if isfield(G, 'ewpred') && G.ewpred
+                    k = 'o';
+                end
+            case {'&', '|'}
+                if isfield(G, 'ewpred') && G.ewpred && ewispred(e.a{1}, G) && ewispred(e.a{2}, G)
+                    k = 'o';
+                end
             case '*'
                 % (* and / of arrays: the operands that must be scalars,
                 % ew_leaves). In typed code a product of two plain operands
@@ -1756,10 +1826,17 @@ end
 function [L, r, G] = ex_fused(e, G, red)
 % G.ewdst: the variable this expression is assigned to (its storage may
 % take the result); only for this expression, not its operands. red:
-% 'sum' for sum(e) (ewsum), the elements added in the loop
+% the reduction of e's elements in the loop (ewred)
 if nargin < 3
     red = '';
 end
+pv = isfield(G, 'ewpred') && G.ewpred;
+G.ewpred = any(strcmp(red, {'sum', 'prod', 'any', 'all', 'find1'}));
+[L, r, G] = ex_fused1(e, G, red);
+G.ewpred = pv;
+end
+
+function [L, r, G] = ex_fused1(e, G, red)
 ewdst = '';
 if isfield(G, 'ewdst')
     ewdst = G.ewdst;
@@ -1784,6 +1861,8 @@ L = {};
 views = zeros(1, 0);
 vtmp = cell(1, n);
 vdecl = {};
+pv = G.ewpred;
+G.ewpred = false;   % (the operands as usual)
 for i = 1:n
     if kinds(i) == 'd' && strcmp(lv{i}.k, 'num')
         [names{i}, G] = dconst(str2double(lv{i}.s), G);
@@ -1817,6 +1896,7 @@ for i = 1:n
     end
     L = [L, Li]; %#ok<AGROW>
 end
+G.ewpred = pv;
 [x, ~, G] = ew_cexpr(e, G, names, kinds, 0);
 if isempty(iD)
     % scalars only (literals in untyped code): a constant is a static value
@@ -1851,14 +1931,14 @@ if zmode
     end
     [Lz, zv, zc, ~, G, Z] = ew_zexpr(e, G, names, kinds, 0, Z, true);
 end
-if strcmp(red, 'sum')
+if ~isempty(red)
     zs = {};
-    if zmode && strcmp(zc, '0')
+    if strcmp(red, 'sum') && zmode && strcmp(zc, '0')
         % a real expression of complex operands: the complex loop adds the
         % real elements
         zs = {Lz, zv, Z};
     end
-    [L, G] = ew_sum_loop(e, G, L, r, x, names, iD, views, vtmp, vdecl, mask, args, kinds, zcx, zs);
+    [L, G] = ew_red_loop(red, e, G, L, r, x, names, iD, views, vtmp, vdecl, mask, args, kinds, zcx, zs);
     return;
 end
 [Lg, ~, G] = ew_generic(e, G, names, kinds, 0, r);
@@ -1916,22 +1996,37 @@ if ~isempty(views)
 end
 end
 
-function [L, G] = ew_sum_loop(e, G, L, r, x, names, iD, views, vtmp, vdecl, mask, args, kinds, zcx, zs)
-% r = sum(e) (ex_fused with red 'sum'): the elements of e added in one
-% loop from the first (the builtin's order for a real double vector), or
-% e by the builtins (ew_generic) and then sum
+function [L, G] = ew_red_loop(red, e, G, L, r, x, names, iD, views, vtmp, vdecl, mask, args, kinds, zcx, zs)
+% r = red(e) (ex_fused with red 'sum', 'prod', 'max', 'min', 'any', 'all'
+% or 'find1', ewred): one loop over the elements of e from the first, by
+% the builtin's rules for a real double vector (sum and prod in its order;
+% max and min skip NaN, keep the first of equal values and give the first
+% NaN when all are NaN; any skips NaN; find(e, 1) the first nonzero, else
+% find's empty of e's orientation), or e by the builtins (ew_generic) and
+% then the builtin. G.ewr2: the second output of max and min (the index)
+% when it is asked for
+r2 = '';
+if isfield(G, 'ewr2')
+    r2 = G.ewr2;
+    G.ewr2 = '';
+end
 [re, G] = newtemp(G);
 [Lg, ~, G] = ew_generic(e, G, names, kinds, 0, re);
 L{end + 1} = '{';
 L{end + 1} = '    mrt_int n_ = 0;';
+ewv = sprintf('mrt_g_ewv(c, &n_, %s, %d, %s)', mask, numel(iD), args);
+if strcmp(red, 'find1')
+    L{end + 1} = '    int sh_ = 0;';
+    ewv = sprintf('mrt_g_ewvs(c, &n_, &sh_, %s, %d, %s)', mask, numel(iD), args);
+end
 if ~isempty(zs)
     L = [L, indent(zs{3}.pre)];
     L{end + 1} = sprintf('    int ew_ = mrt_g_ewvz(c, &n_, %s, %s, %d, %s);', mask, zcx, numel(iD), args);
 elseif strcmp(zcx, '0')
-    L{end + 1} = sprintf('    int ew_ = mrt_g_ewv(c, &n_, %s, %d, %s);', mask, numel(iD), args);
+    L{end + 1} = sprintf('    int ew_ = %s;', ewv);
 else
     % (a complex scalar operand that is not real: the builtins)
-    L{end + 1} = sprintf('    int ew_ = (%s) ? 1 : mrt_g_ewv(c, &n_, %s, %d, %s);', zcx, mask, numel(iD), args);
+    L{end + 1} = sprintf('    int ew_ = (%s) ? 1 : %s;', zcx, ewv);
 end
 L{end + 1} = '    if (ew_ == 0) {';
 for j = iD
@@ -1939,16 +2034,48 @@ for j = iD
     L{end + 1} = sprintf('        mrt_int s%d_ = %s->n != 1;', j, names{j}); %#ok<AGROW>
 end
 L{end + 1} = '        mrt_int i_;';
-L{end + 1} = '        double s_ = 0.0, e_;';
-L{end + 1} = '        for (i_ = 0; i_ < n_; i_++) {';
-L{end + 1} = sprintf('            e_ = %s;', x);
-L{end + 1} = '            if (i_ == 0) {';
-L{end + 1} = '                s_ = e_;';
-L{end + 1} = '            } else {';
-L{end + 1} = '                s_ += e_;';
-L{end + 1} = '            }';
-L{end + 1} = '        }';
-L{end + 1} = sprintf('        %s = mrt_scalar(c, s_);', r);
+switch red
+    case {'sum', 'prod'}
+        op = '+=';
+        if strcmp(red, 'prod')
+            op = '*=';
+        end
+        L = [L, {'        double s_ = 0.0, e_;', '        for (i_ = 0; i_ < n_; i_++) {', ...
+            sprintf('            e_ = %s;', x), '            if (i_ == 0) {', '                s_ = e_;', ...
+            '            } else {', sprintf('                s_ %s e_;', op), '            }', '        }', ...
+            sprintf('        %s = mrt_scalar(c, s_);', r)}];
+    case {'max', 'min'}
+        cmp = '>';
+        if strcmp(red, 'min')
+            cmp = '<';
+        end
+        L = [L, {'        mrt_int k_ = -1, kn_ = -1;', '        double b_ = 0.0, nv_ = 0.0, e_;', ...
+            '        for (i_ = 0; i_ < n_; i_++) {', sprintf('            e_ = %s;', x), ...
+            '            if (isnan(e_)) {', '                if (kn_ < 0) {', '                    kn_ = i_;', ...
+            '                    nv_ = e_;', '                }', ...
+            sprintf('            } else if (k_ < 0 || e_ %s b_) {', cmp), '                k_ = i_;', ...
+            '                b_ = e_;', '            }', '        }', '        if (k_ < 0) {', ...
+            '            k_ = kn_;', '            b_ = nv_;', '        }', sprintf('        %s = mrt_scalar(c, b_);', r)}];
+        if ~isempty(r2)
+            L = [L, {sprintf('        if (%s) {', r), sprintf('            %s = mrt_scalar(c, (double)(k_ + 1));', r2), ...
+                sprintf('            if (!%s) {', r2), ['                ' gofail(G)], '            }', '        }'}];
+        end
+    case {'any', 'all'}
+        if strcmp(red, 'any')
+            L = [L, {'        int f_ = 0;', '        double e_;', '        for (i_ = 0; i_ < n_; i_++) {', ...
+                sprintf('            e_ = %s;', x), '            if (e_ != 0.0 && !isnan(e_)) {', ...
+                '                f_ = 1;', '                break;', '            }', '        }'}];
+        else
+            L = [L, {'        int f_ = 1;', '        for (i_ = 0; i_ < n_; i_++) {', ...
+                sprintf('            if (%s == 0.0) {', x), '                f_ = 0;', '                break;', ...
+                '            }', '        }'}];
+        end
+        L{end + 1} = sprintf('        %s = mrt_bool_scalar(c, f_);', r);
+    case 'find1'
+        L = [L, {'        mrt_int k_ = -1;', '        for (i_ = 0; i_ < n_; i_++) {', ...
+            sprintf('            if (%s != 0.0) {', x), '                k_ = i_;', '                break;', ...
+            '            }', '        }', sprintf('        %s = mrt_g_find1(c, k_, sh_);', r)}];
+end
 L{end + 1} = sprintf('        if (!%s) {', r);
 L{end + 1} = ['            ' gofail(G)];
 L{end + 1} = '        }';
@@ -1986,16 +2113,30 @@ for j = views
     L{end + 1} = '        }'; %#ok<AGROW>
 end
 L = [L, indent(indent(Lg))];
+fn = red;
+na = 1;
+no = 1 + ~isempty(r2);
 L{end + 1} = '        {';
-L{end + 1} = '            mrt_val *A_[1];';
-L{end + 1} = '            mrt_val *O_[1];';
+if strcmp(red, 'find1')
+    fn = 'find';
+    na = 2;
+    [k1, G] = kval_c('1.0', G);
+end
+L{end + 1} = sprintf('            mrt_val *A_[%d];', na);
+L{end + 1} = sprintf('            mrt_val *O_[%d];', no);
 L{end + 1} = sprintf('            A_[0] = %s;', re);
+if na == 2
+    L{end + 1} = sprintf('            A_[1] = %s;', k1);
+end
 L{end + 1} = '            memset(O_, 0, sizeof O_);';
-L{end + 1} = '            if (mrt_g_bi(c, mrt_bi_sum, 1, O_, 1, A_)) {';
+L{end + 1} = sprintf('            if (mrt_g_bi(c, mrt_bi_%s, %d, O_, %d, A_)) {', fn, no, na);
 L{end + 1} = ['                ' gofail(G)];
 L{end + 1} = '            }';
 L{end + 1} = sprintf('            %s = O_[0];', r);
-L{end + 1} = '            if (!O_[0]) {';
+if no == 2
+    L{end + 1} = sprintf('            %s = O_[1];', r2);
+end
+L{end + 1} = sprintf('            if (!O_[%d]) {', no - 1);
 L{end + 1} = '                mrt_error(c, "MATLAB:TooManyOutputs", "Too many output arguments.");';
 L{end + 1} = ['                ' gofail(G)];
 L{end + 1} = '            }';
@@ -2053,11 +2194,21 @@ switch e.k
         [x, j, G] = ew_cexpr(e.a{1}, G, names, kinds, j);
         if strcmp(e.s, '-')
             x = ['(-' x ')'];
+        elseif any(strcmp(e.s, {'~', '!'}))
+            x = ['((' x ' == 0.0) ? 1.0 : 0.0)'];
         end
     case 'binop'
         [a, j, G] = ew_cexpr(e.a{1}, G, names, kinds, j);
         [b, j, G] = ew_cexpr(e.a{2}, G, names, kinds, j);
         switch e.s
+            case {'<', '<=', '>', '>=', '=='}
+                x = ['((' a ' ' e.s ' ' b ') ? 1.0 : 0.0)'];
+            case {'~=', '!='}
+                x = ['((' a ' != ' b ') ? 1.0 : 0.0)'];
+            case '&'
+                x = ['((' a ' != 0.0 && ' b ' != 0.0) ? 1.0 : 0.0)'];
+            case '|'
+                x = ['((' a ' != 0.0 || ' b ' != 0.0) ? 1.0 : 0.0)'];
             case '+'
                 x = ['(' a ' + ' b ')'];
             case '-'
@@ -2331,10 +2482,11 @@ for i = 1:numel(e.a)
     L = [L, Li]; %#ok<AGROW>
 end
 if strcmp(e.k, 'unop')
-    key = struct('x', {'-', '+'}, 'f', {'uminus', 'uplus'});
+    key = struct('x', {'-', '+', '~', '!'}, 'f', {'uminus', 'uplus', 'not', 'not'});
 else
-    key = struct('x', {'+', '-', '.*', '*', './', '/', '.^', '^'}, ...
-        'f', {'plus', 'minus', 'times', 'mtimes', 'rdivide', 'mrdivide', 'power', 'mpower'});
+    key = struct('x', {'+', '-', '.*', '*', './', '/', '.^', '^', '<', '<=', '>', '>=', '==', '~=', '!=', ...
+        '&', '|'}, 'f', {'plus', 'minus', 'times', 'mtimes', 'rdivide', 'mrdivide', 'power', 'mpower', 'lt', ...
+        'le', 'gt', 'ge', 'eq', 'ne', 'ne', 'and', 'or'});
 end
 f = key(strcmp({key.x}, e.s)).f;
 G.X.calls{end + 1} = f;
@@ -2406,6 +2558,8 @@ switch e.k
             r = t;
         elseif slice_ok(e, G)
             [L, r, G] = ex_slice(e, G);
+        elseif slice3_ok(e, G)
+            [L, r, G] = ex_slice3(e, G);
         elseif iscallnode(e, G)
             [L, t, G] = gen_call_node(e, 1, G);
             r = t{1};
@@ -2475,6 +2629,45 @@ L{end + 1} = sprintf('    const double ab_[4] = { %s };', strjoin(ab, ', '));
 L{end + 1} = sprintf('    if (mrt_g_slice(c, %s, %d, %du, %du, ab_, &%s)) {', cur, numel(e.a) - 1, col, rng, r);
 L{end + 1} = ['        ' gofail(G)];
 L{end + 1} = '    }';
+L{end + 1} = '}';
+end
+
+function ok = slice3_ok(e, G)
+% x(a:s:b) of a variable (one subscript, a step) with C values a, s, b
+ok = false;
+if ~G.ty || ~strcmp(e.k, 'index') || ~strcmp(e.s, '()') || ~strcmp(e.a{1}.k, 'id') || ...
+        ~isvar(e.a{1}.s, G) || numel(e.a) ~= 2 || ~strcmp(e.a{2}.k, 'range') || numel(e.a{2}.a) ~= 3
+    return;
+end
+bt = 'A';
+if any(etype(e.a{1}, G) == 'dD')
+    bt = 'D';
+end
+G.endctx{end + 1} = {'', 0, 1, bt};
+ok = all(cellfun(@(q) etype(q, G) == 'd', e.a{2}.a));
+end
+
+function [L, r, G] = ex_slice3(e, G)
+% x(a:s:b): mrt_g_slice3 gathers the elements (else colon and the generic
+% indexing, as the code would have done)
+[L, cur, G] = ex(e.a{1}, G);
+bt = 'A';
+if any(etype(e.a{1}, G) == 'dD')
+    bt = 'D';
+end
+G.X.calls{end + 1} = 'colon';
+G.endctx{end + 1} = {cur, 0, 1, bt};
+ds = cell(1, 3);
+for q = 1:3
+    [Lq, x, G] = exs(e.a{2}.a{q}, G);
+    [ds{q}, G] = newds(G);
+    Lq{end + 1} = sprintf('%s = %s;', ds{q}, x); %#ok<AGROW>
+    L = [L, Lq]; %#ok<AGROW>
+end
+G.endctx(end) = [];
+[r, G] = newtemp(G);
+L{end + 1} = sprintf('if (mrt_g_slice3(c, %s, %s, %s, %s, &%s)) {', cur, ds{1}, ds{2}, ds{3}, r);
+L{end + 1} = ['    ' gofail(G)];
 L{end + 1} = '}';
 end
 
@@ -2969,7 +3162,7 @@ svcap = [];   % captured arrays that select the scalar version
 Asv = {};
 H0 = newctx(G.X, avars, G.file);
 H0.vars = avars;
-if G.X.tip && (~iscallnode(body, H0) || ewsum(body, H0)) && ~isvarparen(body, H0) && ...
+if G.X.tip && (~iscallnode(body, H0) || anonred(body, H0)) && ~isvarparen(body, H0) && ...
         ~any(strcmp(params, 'varargin'))
     P = params(~strcmp(params, '~'));
     P = P(~ismember(P, cap));
@@ -3066,7 +3259,7 @@ if isempty(G.X.anon{k})
     H.fname = G.fname;
     H.anon = true;
     H.vars = avars;
-    if iscallnode(body, H) && ~ewsum(body, H)
+    if iscallnode(body, H) && ~anonred(body, H)
         [Lb, ~, H] = gen_call_node(body, -1, H);
         Lres = {};
         multi = true;
@@ -3162,9 +3355,9 @@ end
 
 function [Lres, multi] = anon_res(body, rb, H)
 % the result of an anonymous function whose body is one value rb; a body
-% sum(E) computed in one loop (ewsum) gives the builtin's error for more
-% than one output, after E (as the call would)
-if ewsum(body, H)
+% sum(E), prod(E), any(P) or all(P) computed in one loop (anonred) gives
+% the builtin's error for more than one output, after E (as the call would)
+if anonred(body, H)
     Lres = {'if (nout > 1) {', '    mrt_error(c, "MATLAB:maxlhs", "Too many output arguments.");', ...
         ['    ' gofail(H)], '}', sprintf('out[0] = mrt_ref(%s);', rb)};
     multi = true;
@@ -5198,6 +5391,8 @@ if isvar(b.s, G)
         L{end + 1} = sprintf('if (mrt_g_get1%s(c, %s, %s, &%s)) {', gk, r, xs{1}, x);
     elseif n == 2
         L{end + 1} = sprintf('if (mrt_g_get2%s(c, %s, %s, %s, &%s)) {', gk, r, xs{1}, xs{2}, x);
+    elseif n == 3
+        L{end + 1} = sprintf('if (mrt_g_get3%s(c, %s, %s, %s, %s, &%s)) {', gk, r, xs{1}, xs{2}, xs{3}, x);
     else
         % more subscripts: boxed, then the generic indexing
         L{end + 1} = '{';
@@ -5568,7 +5763,7 @@ if strcmp(lhs.k, 'id')
     return;
 end
 if ~(strcmp(lhs.k, 'index') && strcmp(lhs.s, '()') && strcmp(lhs.a{1}.k, 'id') && isvar(lhs.a{1}.s, G) && ...
-        any(numel(lhs.a) == [2 3]))
+        any(numel(lhs.a) == [2 3 4]))
     return;
 end
 nm = lhs.a{1}.s;
@@ -5579,6 +5774,9 @@ rt = etype(rhs, G);
 zas = (rt == 'z' && any(st == 'udeDZzf')) || (rt == 'd' && any(st == 'Zzf'));
 if ~zas && (rt ~= 'd' || ~any(st == 'udeD'))
     return;
+end
+if zas && numel(lhs.a) == 4
+    return;   % (x(i, j, k) of a complex array: the generic assignment)
 end
 bt = 'D';
 if zas
@@ -5615,8 +5813,10 @@ elseif zas
     L{end + 1} = sprintf('if (mrt_g_set2z(c, &v_%s, %s, %s, %s)) {', nm, xs{1}, xs{2}, zval(xr, rt));
 elseif n == 1
     L{end + 1} = sprintf('if (mrt_g_set1(c, &v_%s, %s, %s)) {', nm, xs{1}, xr);
-else
+elseif n == 2
     L{end + 1} = sprintf('if (mrt_g_set2(c, &v_%s, %s, %s, %s)) {', nm, xs{1}, xs{2}, xr);
+else
+    L{end + 1} = sprintf('if (mrt_g_set3(c, &v_%s, %s, %s, %s, %s)) {', nm, xs{1}, xs{2}, xs{3}, xr);
 end
 L{end + 1} = ['    ' gofail(G)];
 L{end + 1} = '}';
