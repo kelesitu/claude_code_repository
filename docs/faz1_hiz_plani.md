@@ -105,6 +105,33 @@ Tip modeli Coder'ınkiyle aynı: sınıf, gerçel/karmaşık ve boyut (skaler, s
   - Düz arabellek (Coder'ın emxArray'i gibi: veri, boyut, kapasite). Başvuru sayacı ve çalışma anında sınıf denetimi yok; döngüde yer yeniden kullanılır.
   - Boyutu kanıtlanan küçük diziler yığıtta durur.
   - Dağıtıcı girdinin sınıfına ve gerektiğinde boyutuna (1×1 gibi) göre sürüm seçer. Sürüm katmanları: boyuta özel → boyutu serbest tipli → genel gövde.
+
+  **Durum 2a (19.12):** Linux tarafı bitti, Windows koşusu bekleniyor. Düz arabelleğe geçiş yerine ölçümde ağır çıkan yollar satır içi hızlandırıldı. Gerçel double dizi değeri kutulu kalıyor (başvuru sayacı, havuz); tipli kod bu dizilerde sınıf denetimi yapmadan veriye doğrudan erişiyor. Tam düz arabellek gerektiği ölçüldüğünde 2c'de ele alınacak.
+  - **Parametre skaler sürümü (`p_`):** bir girdi yalnızca skaler gibi kullanılıyorsa (dizi indeksi, `numel`/`size` girdisi, döngü aralığı, `x(...) =` sol yanı değilse) fonksiyonun bu girdiyi C `double` alan ek bir sürümü üretilir. Dağıtıcı sırası: `p_` → tipli → genel gövde. Dönüştürülmüş bir fonksiyonu çağıran fonksiyonda, çağrılanın skaler varsaydığı girdiler de hesaba katılır.
+  - **Skaler sürümlerden geri dönüş:** saf yerel fonksiyonların skaler sürümü (`s..._`) bir koşul tutmadığında (ör. `sqrt` negatif girdi, `^` karmaşık sonuç) `MRT_G_SVBAIL` döner; çağıran tipli kod o deyimi genel gövdeden yeniden çalıştırır. Böylece yerel fonksiyon çağıran döngüler kutulamadan C çağrısı olarak kalıyor. Saflık: görüntüleme, `fprintf` gibi yan etkili çağrılar ve tanımsız adlar yok.
+  - **Yalnız döngüde kullanılan döngü değişkenleri** döngüden sonra okunmuyorsa kutulanmıyor.
+  - **Yeni satır içi yollar:** `a:b` (tamsayı başlangıç, adım 1), `x(i)` / `x(i,j)` okuma (tipli `D`), `max`/`min` skaler, `zeros`/`ones` (C boyutlarıyla ve `size(x)` ile), `s.f` tek alan okuma, `a' * b` (kopya almadan, `mtimes` ile bit bit aynı `dgemm` çağrısı), sonuna ekleme `y(end+1) = v` (kapasiteyi kayıtlı tutan büyütme, ilk ekleme doğrudan 1×1).
+  - **Deopt noktaları** aynı deyim ve tür için yeniden kullanılıyor (kg'de 85 → 48).
+  - Ölçüm (`tests/bench2a`, 11 çekirdek, tek iş parçacığı, Linux, düz C ile oran; küçük olan iyi):
+
+    | Çekirdek | Başta (n=10) | Şimdi (n=10) | Şimdi (n=100) |
+    |---|---|---|---|
+    | skaler döngüde ağırlıklı kareler toplamı | 26,2 | 11,6 | 6,0 |
+    | en küçük kareler artığı `A*x-b` | 4,2 | 1,4 | 0,3 |
+    | eleman eleman ifade + indirgeme | 1,6 | 1,5 | 1,1 |
+    | birinci derece özyineleme (önceden ayrılmış vektör) | 13,4 | 8,6 | 4,6 |
+    | ridge normal denklemleri | 5,5 | 4,8 | 0,5 |
+    | struct parametreli amaç | 28,8 | 20,1 | 5,0 |
+    | döngüde yerel fonksiyon çağrısı | 123,7 | 6,0 | 4,1 |
+    | iç içe döngüyle matris gezme | 5,4 | 3,7 | 2,7 |
+    | döngüde sona ekleyerek büyüyen vektör | 22,7 | 2,8 | 6,1 |
+    | kayan pencere toplamı | 42,6 | 6,2 | 6,7 |
+    | vektör işlemleri + gradyan çıktısı | 15,7 | 7,9 | 2,4 |
+    | toplam | 7,4 | 4,4 | 0,5 |
+
+    n=100'de `A*x-b` ve ridge düz C'den hızlı: düz C saf döngü, bizimki BLAS/LAPACK. Döngüde yerel fonksiyon çağrısı n=100'de 117 → 4,1; kayan pencere 45 → 6,7.
+  - Doğrulama: tam regresyon önceki koşuyla aynı (rt 5377/8, ro 4247/0, rr 933/0, t2 377/3, t3 78/0, dn 138/3, km 1374/295, kg 1740/2; tüm FAIL'ler önceden var olanlar). Geri dönüş, `zeros`/`ones` ve büyütme uç durumları Octave ile bit bit aynı (karmaşık sonuçlar ve hata kimlikleri dahil). ASan: hata ve sızıntı yok.
+  - Sonraya kalanlar: tamsayı tipli döngü indeksleri; tipli alan okuma (`s.f` için `D`/`d` ve deopt); `movsum`, `norm`, `sum` için doğrudan skaler çekirdekler; büyütmede ekleme başına maliyet (n=1000'de düz C'nin 11 katı).
 - **2b. Karmaşık double diziler.**
   - Gerçel ve sanal kısım yan yana (bugünkü düzen, Coder'ın `creal_T`'si ile aynı).
   - Dizi başına "şu an karmaşık" bayrağı, MATLAB'ın sanal kısmı sıfır olan sonucu gerçele çevirme kuralını korur.

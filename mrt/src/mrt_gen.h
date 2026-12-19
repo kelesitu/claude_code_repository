@@ -186,8 +186,34 @@ static MRT_INLINE int mrt_g_get1(mrt_ctx *c, const mrt_val *a, double k, double 
 static MRT_INLINE int mrt_g_get2(mrt_ctx *c, const mrt_val *a, double i, double j, double *x)
 {
     mrt_int m = a->dim[0];
-    if (i >= 1.0 && j >= 1.0 && i <= (double)m && j <= (double)(a->n / (m > 0 ? m : 1)) &&
+    if (i >= 1.0 && j >= 1.0 && i <= (double)m &&
+        j <= (double)(a->nd == 2 ? a->dim[1] : a->n / (m > 0 ? m : 1)) &&
         a->cls == MRT_DOUBLE && !a->cplx) {
+        mrt_int ii = (mrt_int)i, jj = (mrt_int)j;
+        if ((double)ii == i && (double)jj == j) {
+            *x = ((const double *)a->data)[(ii - 1) + (jj - 1) * m];
+            return 0;
+        }
+    }
+    return mrt_g_get2_slow(c, a, i, j, x);
+}
+
+/* the same for a value the typed code knows to be a real double array */
+static MRT_INLINE int mrt_g_get1D(mrt_ctx *c, const mrt_val *a, double k, double *x)
+{
+    if (k >= 1.0 && k <= (double)a->n) {
+        mrt_int i = (mrt_int)k;
+        if ((double)i == k) {
+            *x = ((const double *)a->data)[i - 1];
+            return 0;
+        }
+    }
+    return mrt_g_get1_slow(c, a, k, x);
+}
+static MRT_INLINE int mrt_g_get2D(mrt_ctx *c, const mrt_val *a, double i, double j, double *x)
+{
+    mrt_int m = a->dim[0];
+    if (i >= 1.0 && j >= 1.0 && i <= (double)m && j <= (double)(a->nd == 2 ? a->dim[1] : a->n / (m > 0 ? m : 1))) {
         mrt_int ii = (mrt_int)i, jj = (mrt_int)j;
         if ((double)ii == i && (double)jj == j) {
             *x = ((const double *)a->data)[(ii - 1) + (jj - 1) * m];
@@ -218,7 +244,8 @@ static MRT_INLINE int mrt_g_set2(mrt_ctx *c, mrt_val **a, double i, double j, do
 {
     mrt_val *v = *a;
     if (v && v->refs == 1 && i >= 1.0 && j >= 1.0 && i <= (double)v->dim[0] &&
-        j <= (double)(v->n / (v->dim[0] > 0 ? v->dim[0] : 1)) && v->cls == MRT_DOUBLE && !v->cplx) {
+        j <= (double)(v->nd == 2 ? v->dim[1] : v->n / (v->dim[0] > 0 ? v->dim[0] : 1)) && v->cls == MRT_DOUBLE &&
+        !v->cplx) {
         mrt_int ii = (mrt_int)i, jj = (mrt_int)j;
         if ((double)ii == i && (double)jj == j) {
             ((double *)v->data)[(ii - 1) + (jj - 1) * v->dim[0]] = x;
@@ -302,11 +329,35 @@ int mrt_g_nanlog(mrt_ctx *c);
 
 /* for k = a:b / a:s:b with double scalars: the range (colon) */
 int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out);
-int mrt_g_range(mrt_ctx *c, double a, double s, double b, mrt_crange *q);
+int mrt_g_range_slow(mrt_ctx *c, double a, double s, double b, mrt_crange *q);
+static MRT_INLINE int mrt_g_range(mrt_ctx *c, double a, double s, double b, mrt_crange *q)
+{
+    /* a:b with an integer a (the colon rules: floor(b) - a + 1 values) */
+    if (s == 1.0 && a > -4.5e15 && a < 4.5e15 && b >= a && b - a < 2.8e14 && (double)(long long)a == a) {
+        long long bi = (long long)b;
+        if ((double)bi > b) {
+            bi--;
+        }
+        q->a = a;
+        q->d = 1.0;
+        q->m = (mrt_int)(bi - (long long)a);
+        q->ce = (double)bi;
+        q->mid = (a + q->ce) / 2.0;
+        return 0;
+    }
+    return mrt_g_range_slow(c, a, s, b, q);
+}
 int mrt_g_range_val(mrt_ctx *c, const mrt_crange *q, mrt_val **out);
 int mrt_g_for_range_d(mrt_ctx *c, double a, double s, double b, mrt_val **out);
 int mrt_g_for_range(mrt_ctx *c, int nin, mrt_val *const *in, mrt_val **out);
 int mrt_g_for_empty_d(mrt_ctx *c, mrt_val **v);
+/* zeros / ones of C double size inputs (one: square), of size(a) */
+int mrt_g_fill(mrt_ctx *c, double val, int nd, const double *d, mrt_val **out);
+/* a' * b (conj: ', else .') */
+int mrt_g_tmtimes(mrt_ctx *c, int conj, mrt_val *a, mrt_val *b, mrt_val **out);
+/* the one value of a.name (a new reference) */
+int mrt_g_field1(mrt_ctx *c, const mrt_val *a, const char *name, mrt_val **out);
+int mrt_g_fill_sz(mrt_ctx *c, double val, const mrt_val *a, mrt_val **out);
 /* loop value k of the range q (mrt_g_range sets d = 0 for one element) */
 #define mrt_g_range_el(q, k) ((q)->a + (double)(k) * (q)->d)
 
@@ -362,8 +413,27 @@ double mrt_k_rem(double x, double y);
 double mrt_k_atan2(double y, double x);
 double mrt_k_hypot(double x, double y);
 double mrt_k_sign(double x);
-double mrt_k_max(double a, double b);
-double mrt_k_min(double a, double b);
+/* max(a, b) / min(a, b) of two reals: NaN is ignored, a wins a tie */
+static MRT_INLINE double mrt_k_max(double a, double b)
+{
+    if (a != a) {
+        return b;
+    }
+    if (b != b) {
+        return a;
+    }
+    return a >= b ? a : b;
+}
+static MRT_INLINE double mrt_k_min(double a, double b)
+{
+    if (a != a) {
+        return b;
+    }
+    if (b != b) {
+        return a;
+    }
+    return a <= b ? a : b;
+}
 double mrt_k_eps(double x);
 /* functions whose value leaves the real line for some real arguments: 1
    and the real value in *r, or 0 when the value is complex (the typed code
@@ -381,5 +451,10 @@ int mrt_k_rpow(double x, double y, double *r);
 #else
 #define MRT_G_DEOPT_NOTE(fn, p, lines) ((void)0)
 #endif
+
+/* a scalar version of a pure function gives the call back (no error):
+   one of its values would be complex; the caller runs the statement
+   again in the generic code */
+#define MRT_G_SVBAIL (-2)
 
 #endif /* MRT_GEN_H */

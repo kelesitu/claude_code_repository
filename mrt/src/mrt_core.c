@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #if defined(_MSC_VER) || defined(__GLIBC__)
@@ -383,13 +384,16 @@ int mrt__grow_lin(mrt_val **a, int nd, const mrt_int *dim)
             pool_put(v);
             v = w;
             v->pool = 0;
+            v->fcap = need + need / 2 <= INT_MAX ? (int)(need + need / 2) : 0;
         }
-    } else if (need > BLOCK_CAP(v)) {
+    } else if (need > (v->fcap > 0 ? (size_t)v->fcap : BLOCK_CAP(v))) {
+        /* (fcap of a numeric value: the bytes of a block grown here) */
         mrt_val *w = (mrt_val *)realloc(v, need + need / 2);
         if (!w) {
             return 1;
         }
         v = w;
+        v->fcap = need + need / 2 <= INT_MAX ? (int)(need + need / 2) : 0;
     }
     v->data = (char *)v + HDR;
     if (n1 > n0) {

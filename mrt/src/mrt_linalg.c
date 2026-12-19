@@ -881,6 +881,37 @@ static int undefined_op(mrt_ctx *c, const char *op, const mrt_val *a, const mrt_
 }
 
 /* ---- builtins ------------------------------------------------------------------ */
+/* a' * b of a real double vector a (two or more elements) and a real double
+   2-D b with a matching non-scalar shape: the dgemm call mtimes makes on a
+   transposed copy of a (whose data is a's), without the copy; 1: not this
+   case (nothing done) */
+int mrt__tmtimes_fast(mrt_ctx *c, const mrt_val *a, const mrt_val *b, mrt_val **out)
+{
+    mrt_lint m, k, n;
+    double one = 1.0, zero = 0.0;
+    mrt_val *y;
+    if (a->cls != MRT_DOUBLE || a->cplx || a->nd != 2 || (a->dim[0] != 1 && a->dim[1] != 1) || a->n < 2 ||
+        b->cls != MRT_DOUBLE || b->cplx || b->nd != 2 || b->n < 2) {
+        return 1;
+    }
+    m = a->dim[1];   /* a' is m-by-k */
+    k = a->dim[0];
+    n = b->dim[1];
+    if (b->dim[0] != k) {
+        return 1;
+    }
+    y = mrt_new2(c, MRT_DOUBLE, 0, (mrt_int)m, (mrt_int)n);
+    if (!y) {
+        return MRT_ERR;
+    }
+    if (m > 0 && n > 0 && k > 0) {
+        MRT_F77(dgemm)("N", "N", &m, &n, &k, &one, (double *)a->data, &m, (double *)b->data, &k, &zero,
+                       (double *)y->data, &m MRT_SL2);
+    }
+    *out = y;
+    return 0;
+}
+
 int mrt_bi_mtimes(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *const *in)
 {
     mrt_lm A, B, C;

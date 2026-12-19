@@ -376,6 +376,48 @@ int mrt_g_unassigned(mrt_ctx *c, const char *outname, const char *fname)
                      outname, fname);
 }
 
+/* a' * b (t: ' or .', the same for real values) */
+int mrt_g_tmtimes(mrt_ctx *c, int conj, mrt_val *a, mrt_val *b, mrt_val **out)
+{
+    mrt_val *A[2], *T[1] = { NULL }, *O[1] = { NULL };
+    int rc = mrt__tmtimes_fast(c, a, b, out);
+    if (rc <= 0) {
+        return rc;
+    }
+    A[0] = a;
+    if (mrt_g_bi(c, conj ? mrt_bi_ctranspose : mrt_bi_transpose, 1, T, 1, A)) {
+        return MRT_ERR;
+    }
+    A[0] = T[0];
+    A[1] = b;
+    rc = mrt_g_bi(c, mrt_bi_mtimes, 1, O, 2, A);
+    mrt_free(T[0]);
+    if (rc) {
+        return MRT_ERR;
+    }
+    *out = O[0];
+    return 0;
+}
+
+/* the one value of a.name (a new reference): a 1-by-1 struct's field
+   directly, else the field list and its one value (objects, errors) */
+int mrt_g_field1(mrt_ctx *c, const mrt_val *a, const char *name, mrt_val **out)
+{
+    mrt_val *cs;
+    if (a->cls == MRT_STRUCT && a->n == 1) {
+        int j = mrt__field_index(a, name);
+        if (j >= 0) {
+            *out = mrt_ref(((mrt_val **)a->data)[j]);
+            return 0;
+        }
+    }
+    *out = NULL;
+    if (mrt_field_list(c, a, name, &cs)) {
+        return MRT_ERR;
+    }
+    return mrt_g_one(c, cs, out);
+}
+
 int mrt_g_one(mrt_ctx *c, mrt_val *cs, mrt_val **out)
 {
     *out = NULL;
@@ -1672,6 +1714,30 @@ static int set_slow(mrt_ctx *c, mrt_val **a, int ns, const double *k, double x)
     mrt_val *s[2] = { NULL, NULL }, *b, *v = *a;
     mrt_level lv;
     int j, rc;
+    if (ns == 1 && k[0] == 1.0 &&
+        (!v || (v->n == 0 && v->cls == MRT_DOUBLE && !v->cplx && v->nd == 2 && v->dim[0] <= 1 && v->dim[1] == 0))) {
+        /* y(1) = x of an undefined y, [] or a 1-by-0 */
+        mrt_val *w = mrt_new2(c, MRT_DOUBLE, 0, 1, 1);
+        if (!w) {
+            return MRT_ERR;
+        }
+        ((double *)w->data)[0] = x;
+        mrt_free(v);
+        *a = w;
+        return 0;
+    }
+    if (ns == 1 && v && v->refs == 1 && v->cls == MRT_DOUBLE && !v->cplx && v->nd == 2 && k[0] == (double)v->n + 1.0 &&
+        (v->dim[0] == 1 || v->dim[1] == 1)) {
+        /* y(end + 1) = x of a row, a column, [] or a 1-by-0: the block
+           grows in place (by half again when full) */
+        mrt_int n = v->n, d[2];
+        d[0] = v->dim[0] != 1 ? n + 1 : 1;
+        d[1] = v->dim[0] != 1 ? 1 : n + 1;
+        if (mrt__grow_lin(a, 2, d) == 0) {
+            ((double *)(*a)->data)[n] = x;
+            return 0;
+        }
+    }
     if (v && v->refs != 1 && v->cls == MRT_DOUBLE && !v->cplx) {
         /* a shared real double array, the element within its bounds: copied
            (as the assignment would copy it), then set in place */
@@ -1761,7 +1827,7 @@ int mrt_g_colon_d(mrt_ctx *c, double a, double s, double b, mrt_val **out)
    count by the colon rules), not the elements the colon operator stores
    (computed from both ends). Typed loops use q (mrt_g_range_el) without an
    array; the array of the loop values is made only for the generic code */
-int mrt_g_range(mrt_ctx *c, double a, double s, double b, mrt_crange *q)
+int mrt_g_range_slow(mrt_ctx *c, double a, double s, double b, mrt_crange *q)
 {
     return mrt__colon_q(c, a, s, b, q);
 }
@@ -1812,6 +1878,73 @@ int mrt_g_for_range(mrt_ctx *c, int nin, mrt_val *const *in, mrt_val **out)
                              out);
 }
 
+/* zeros / ones (val) of the size inputs d[0..nd-1] (C doubles; one input:
+   square), as the builtins */
+int mrt_g_fill(mrt_ctx *c, double val, int nd, const double *d, mrt_val **out)
+{
+    mrt_int dim[MRT_MAXND], k;
+    mrt_val *y;
+    if (nd > MRT_MAXND) {
+        return mrt_error(c, "mrt:maxdims", "More than %d dimensions are not supported.", MRT_MAXND);
+    }
+    for (k = 0; k < nd; k++) {
+        if (mrt__size_value(c, d[k], &dim[k])) {
+            return MRT_ERR;
+        }
+    }
+    if (nd == 1) {
+        dim[1] = dim[0];
+        nd = 2;
+    }
+    y = mrt_new(c, MRT_DOUBLE, 0, nd, dim);
+    if (!y) {
+        return MRT_ERR;
+    }
+    if (val != 0.0 || signbit(val)) {
+        double *p = mrt_re(y);
+        for (k = 0; k < y->n; k++) {
+            p[k] = val;
+        }
+    }
+    *out = y;
+    return 0;
+}
+
+/* zeros(size(a)) / ones(size(a)): the size of a value; an object's size
+   by its method */
+int mrt_g_fill_sz(mrt_ctx *c, double val, const mrt_val *a, mrt_val **out)
+{
+    mrt_val *y;
+    if (a->cls == MRT_OBJECT) {
+        mrt_val *A[1], *S[1] = { NULL }, *Z[1] = { NULL };
+        int rc;
+        A[0] = (mrt_val *)a;
+        if (mrt_g_bi(c, mrt_bi_size, 1, S, 1, A)) {
+            return MRT_ERR;
+        }
+        rc = mrt_g_bi(c, val == 0.0 ? mrt_bi_zeros : mrt_bi_ones, 1, Z, 1, S);
+        mrt_free(S[0]);
+        if (rc) {
+            return MRT_ERR;
+        }
+        *out = Z[0];
+        return 0;
+    }
+    y = mrt_new(c, MRT_DOUBLE, 0, a->nd, a->dim);
+    if (!y) {
+        return MRT_ERR;
+    }
+    if (val != 0.0) {
+        double *p = mrt_re(y);
+        mrt_int k;
+        for (k = 0; k < y->n; k++) {
+            p[k] = val;
+        }
+    }
+    *out = y;
+    return 0;
+}
+
 /* the loop variable after a loop over an empty double range: [] */
 int mrt_g_for_empty_d(mrt_ctx *c, mrt_val **v)
 {
@@ -1819,29 +1952,6 @@ int mrt_g_for_empty_d(mrt_ctx *c, mrt_val **v)
     mrt_free(*v);
     *v = mrt_new(c, MRT_DOUBLE, 0, 2, d);
     return *v ? 0 : MRT_ERR;
-}
-
-/* max(a, b) / min(a, b) of two reals: NaN is ignored, a wins a tie */
-double mrt_k_max(double a, double b)
-{
-    if (isnan(a)) {
-        return b;
-    }
-    if (isnan(b)) {
-        return a;
-    }
-    return a >= b ? a : b;
-}
-
-double mrt_k_min(double a, double b)
-{
-    if (isnan(a)) {
-        return b;
-    }
-    if (isnan(b)) {
-        return a;
-    }
-    return a <= b ? a : b;
 }
 
 /* a and b have the same dimensions (a loop: nd is small, mostly 2) */

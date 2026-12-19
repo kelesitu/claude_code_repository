@@ -39,7 +39,7 @@ static int named_cls(const mrt_val *t)
     return -1;
 }
 
-static int size_value(mrt_ctx *c, double x, mrt_int *d)
+int mrt__size_value(mrt_ctx *c, double x, mrt_int *d)
 {
     if (x != floor(x) || isnan(x)) {
         return mrt_error(c, "MATLAB:NonIntegerInput", "Size inputs must be integers.");
@@ -103,7 +103,7 @@ int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsi
     if (ns == 1) {
         const mrt_val *a = in[0];
         if (a->n == 1) {
-            if (size_value(c, mrt__getd(a, 0), &dim[0])) {
+            if (mrt__size_value(c, mrt__getd(a, 0), &dim[0])) {
                 return MRT_ERR;
             }
             dim[1] = dim[0];
@@ -118,7 +118,7 @@ int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsi
             return mrt_error(c, "mrt:maxdims", "More than %d dimensions are not supported.", MRT_MAXND);
         }
         for (k = 0; k < a->n; k++) {
-            if (size_value(c, mrt__getd(a, k), &dim[k])) {
+            if (mrt__size_value(c, mrt__getd(a, k), &dim[k])) {
                 return MRT_ERR;
             }
         }
@@ -133,7 +133,7 @@ int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsi
             return mrt_error(c, "MATLAB:checkDimCommon:nonScalarSizeInput",
                              "Size inputs must be scalar.");
         }
-        if (size_value(c, mrt__getd(in[k], 0), &dim[k])) {
+        if (mrt__size_value(c, mrt__getd(in[k], 0), &dim[k])) {
             return MRT_ERR;
         }
     }

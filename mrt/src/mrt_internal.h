@@ -127,6 +127,10 @@ void mrt__iter_next(mrt__iter *it);
    cls and cplx receive the class/complexity asked for ('like'), defaulting to
    defcls/real. like_ok: classes 'like' accepts (bit per mrt_cls);
    badlike_id/msg: error for others. */
+/* a' * b without a's transposed copy (real double vectors a); 1: not done */
+int mrt__tmtimes_fast(mrt_ctx *c, const mrt_val *a, const mrt_val *b, mrt_val **out);
+/* one size input (zeros, ones, ...): an integer, negative taken as 0 */
+int mrt__size_value(mrt_ctx *c, double x, mrt_int *d);
 int mrt__size_args(mrt_ctx *c, int nin, mrt_val *const *in, mrt_cls defcls, unsigned like_ok,
                    const char *badlike_id, const char *badlike_msg, int *nd, mrt_int *dim,
                    mrt_cls *cls, int *cplx);
