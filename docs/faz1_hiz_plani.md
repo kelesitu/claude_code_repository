@@ -137,7 +137,12 @@ Tip modeli Coder'ınkiyle aynı: sınıf, gerçel/karmaşık ve boyut (skaler, s
   - Dizi başına "şu an karmaşık" bayrağı, MATLAB'ın sanal kısmı sıfır olan sonucu gerçele çevirme kuralını korur.
   - Çarpma ve bölme mevcut MATLAB kurallı çekirdeklerden geçer.
 
-  **Durum 2b (19.12):** Linux tarafı bitti, Windows koşusu bekleniyor.
+  **Durum 2b (19.12):** Linux tarafı bitti. Windows koşusu (19.12 19:15) geldi:
+  - doğruluk değişmedi (ESIT 3108, ULP4 106, YAKIN 39, FARKLI 0);
+  - Coder'ın ürettiği fonksiyonlarda C/Coder süre oranı 1,78 → 1,57;
+  - `km_rasgele` 889 → 376 µs;
+  - `ewmat/2` farkı giderildi;
+  - küçük `\` LAPACK'te kalıyor (satır içi LU, MATLAB ile bit bit aynılığı bozuyor).
   - **Karmaşık skalerler:** gerçel ya da karmaşık olabilen double skalerler kutulanmadan C'de (`mrt_z`: gerçel ve sanal kısım). Değişmezler, `i`/`j`, aritmetik, karşılaştırmalar ve eleman fonksiyonları kapsanıyor. Sanal kısım sıfır olunca değer MATLAB'daki gibi gerçele dönüyor.
   - **Karmaşık diziler:** tipli kodda gerçel ya da karmaşık olabilen double dizi tipi eklendi. Gerçel dizi tipiyle birleşince bu tipe geçiliyor. `x(k)` / `x(i,j)` okuma ve yazma satır içi; yazmada gerçele çevirme kuralı korunuyor.
   - **Karmaşık eleman eleman döngüler:** karmaşık yapraklı ifadeler tek C döngüsünde hesaplanıyor. Her eleman yerleşik fonksiyonlarla aynı formüllerden geçiyor; çarpma ve bölmenin NaN, Inf ve işaretli sıfır kuralları da dahil. Bir ara sonuç tümüyle gerçel çıkarsa işaretli sıfırlar kaybolabileceği için o deyim genel yoldan yeniden hesaplanıyor. Bu ifadelerin `sum`'ı da aynı döngüde.
@@ -168,13 +173,50 @@ Tip modeli Coder'ınkiyle aynı: sınıf, gerçel/karmaşık ve boyut (skaler, s
   - Sonraya kalanlar:
     - karmaşık dizi girdileri için dağıtıcıda ayrı tipli sürüm (şimdilik bu girdiler genel gövdeye gidiyor);
     - boyut çıkarımı (en azından skaler olduğu kanıtlanan dizi ifadeleri);
-    - küçük `\` için LAPACK yerine satır içi LU: Windows `km_kucukcoz` sonucuna ve MATLAB ile bit bit aynılık karşılaştırmasına göre karar verilecek.
 - **2c. Kapsamdaki fonksiyonların tipli sürümleri.** Language Fundamentals altında:
   - Matrices and Arrays (47 Coder fonksiyonu);
   - Operators and Elementary Operations: aritmetik, ilişkisel, mantıksal, bit işlemleri, küme işlemleri;
   - Loops and Conditional Statements.
 
   Tipli koddan çağrılınca kutulamadan düz arabellek üzerinde çalışırlar.
+
+  **Durum 2c (19.12):** Linux tarafı bitti, Windows koşusu bekleniyor.
+  - **Yerleşik fonksiyonlarda düz veri yolları** (gerçel double ve mantıksal):
+    - `sum`/`prod` her boyutta, `any`/`all`, `cumsum`/`cumprod`, `diff`;
+    - `circshift`, `permute`/`flip` türü yeniden düzenlemeler, `repmat`, `meshgrid`.
+    Büyük sonuçlar sıfırlanmadan ayrılıyor; her eleman zaten yazıldığı için sonuç aynı (Coder da böyle). Eleman okuma, yazma ve kopyalama gerçel double için satır içi.
+  - **İndirgemeler tek döngüde:**
+    - eleman eleman ifadelerin `sum`, `prod`, `max`, `min`, `any`, `all`'ı ve `find(P, 1)`;
+    - `[m, k] = max(E)` / `min(E)`: NaN atlanır, eşitlikte ilk indeks, hepsi NaN ise ilk eleman (MATLAB kuralı).
+    Karşılaştırmalar ve `&`, `|`, `~` yalnız indirgeme içinde birleştiriliyor; MATLAB'da NaN'ın mantıksal işlemde hata vermesi böylece korunuyor. Anonim fonksiyon gövdelerinde tek çıktılı indirgemeler (`sum`, `prod`, `any`, `all`) de tek döngüde.
+  - **Tipli üç indisli erişim:** `x(i, j, k)` okuma ve yazma satır içi.
+  - **Adımlı dilim** `x(a:s:b)`: `x(end:-1:1)` ve `x(1:2:end)` gibi. İndis dizisi yapılmadan elemanlar toplanıyor. Hata, boş sonuç ve kesirli adım genel yoldan gidiyor.
+  - Ölçüm (`tests/bench2c`, 8 çekirdek, tek iş parçacığı, Linux, düz C ile oran; küçük olan iyi; süreler gürültülü):
+
+    | Çekirdek | Başta (n=10) | Şimdi (n=10) | Başta (n=100) | Şimdi (n=100) |
+    |---|---|---|---|---|
+    | karşılaştırma maskeleri, mantıksal indeks, `find`, `any`/`all` | 65,7 | 30,7 | 22,1 | 5,7 |
+    | `diff`, `cumsum`, `prod`, `max` | 24,3 | 11,0 | 14,9 | 2,2 |
+    | `zeros`/`ones`/`eye`, birleştirme, `repmat`, `reshape`, `flip`, `circshift` | 39,9 | 33,7 | 14,3 | 6,6 |
+    | `sort` (indeksli), `unique`, `ismember` | 7,5 | 6,4 | 3,6 | 2,1 |
+    | ızgaralar ve boyut boyunca toplamlar | 18,9 | 4,9 | 38,2 | 6,1 |
+    | `if`/`elseif`, `mod`, `rem`, `floor`, `while` ile ikiye bölme | 0,8 | 1,3 | 3,9 | 3,9 |
+    | `end`'li dilimler, ters çevirme, `sub2ind`/`ind2sub` | 131,7 | 88,9 | 21,1 | 9,1 |
+    | indeksli `min`/`max` | 16,3 | 11,6 | 3,6 | 2,9 |
+    | toplam | 13,1 | 6,9 | 27,2 | 5,0 |
+
+    n=10'da kalan fark çoğunlukla küçük ara dizilerin ayrılması ve skaler girdili `sub2ind`/`ind2sub`'ın kutulanması. Linux'ta 80 KB üstü bloklarda glibc'nin yığın kırpması ızgara çekirdeğinin duvar saati süresini oynatıyor.
+  - `km_aritmetik` (Linux) 34,0 → 27,6 µs. Kalan süre kütüphane `.m` fonksiyonlarında (`toeplitz`, `invhilb`, `hankel`, `isprime`, `primes`, `magic`, `hadamard`, `movsum`): Aşama 4.
+  - Doğrulama:
+    - tam regresyon önceki koşuyla aynı (rt 5377/8, ro 4247/0, rr 933/0, t2 377/3, t3 78/0, dn 138/3, km 1374/295, kg 1740/2; tüm FAIL'ler önceden var olanlar);
+    - birleşik indirgemeler (`tests/tipz/zt_red.m`, `tests/py/red_check.py`): 20 çift, birleşik döngü ile yerleşik fonksiyon bit bit aynı; satır, sütun, matris, skaler ve boş girdilerde 3 tohum, 0 fark;
+    - tipli ve genel derleme karşılaştırması (`tests/py/tipz_check.py`; üç indis ve adımlı dilim eklendi): 3 tohum, 0 fark;
+    - ASan: rt, t2, t3, red/tipz karşılaştırmaları ve 8 çekirdek; hata yok.
+  - Sonraya kalanlar:
+    - skaler girdili `sub2ind`/`ind2sub` için tipli sürüm;
+    - `sort`: NaN'ları önce ayırıp (değer, indeks) çiftlerinde kararlı sıralama (aynı permütasyon);
+    - adımlı dilimin eleman eleman döngüye kopyasız girmesi (şimdilik kopya);
+    - küçük n'de ara dizi ayırma maliyeti (oluşturma ve birleştirme).
 
 ## Aşama 3: diğer veri tipleri (büyük)
 
