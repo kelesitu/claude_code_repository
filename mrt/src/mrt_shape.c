@@ -74,6 +74,39 @@ static int transpose(mrt_ctx *c, int nout, mrt_val **out, int nin, mrt_val *cons
     }
     od[0] = a->dim[1];
     od[1] = a->dim[0];
+    if (a->cls == MRT_DOUBLE) {
+        /* double matrices: a direct copy loop */
+        mrt_int m = a->dim[0], n = a->dim[1], i, j;
+        y = mrt_new(c, MRT_DOUBLE, a->cplx, 2, od);
+        if (!y) {
+            return MRT_ERR;
+        }
+        if (!a->cplx) {
+            const double *x = mrt_re(a);
+            double *z = mrt_re(y);
+            if (m == 1 || n == 1) {
+                memcpy(z, x, (size_t)a->n * sizeof(double));
+            } else {
+                for (j = 0; j < n; j++) {
+                    for (i = 0; i < m; i++) {
+                        z[j + i * n] = x[i + j * m];
+                    }
+                }
+            }
+        } else {
+            const double *x = mrt_cx(a);
+            double *z = mrt_cx(y);
+            for (j = 0; j < n; j++) {
+                for (i = 0; i < m; i++) {
+                    double im = x[2 * (i + j * m) + 1];
+                    z[2 * (j + i * n)] = x[2 * (i + j * m)];
+                    /* conj: an imaginary part of +-0 becomes +0 (as below) */
+                    z[2 * (j + i * n) + 1] = conj ? (im == 0.0 ? 0.0 : -im) : im;
+                }
+            }
+        }
+        return mrt__ret(out, y);
+    }
     st[0] = a->dim[0];
     st[1] = 1;
     y = remap(c, a, 2, od, st, NULL, NULL);

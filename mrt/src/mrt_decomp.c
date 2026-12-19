@@ -13,6 +13,12 @@
 #include "mrt_linalg.h"
 
 #include <float.h>
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <emmintrin.h>
+#define VN_SSE2 1
+#else
+#define VN_SSE2 0
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -638,6 +644,95 @@ static double el_abs(const mrt_lm *A, mrt_int k)
     return A->cx ? mrt_fd_hypot(A->a[2 * k], A->a[2 * k + 1]) : fabs(A->a[k]);
 }
 
+/* x = hi + lo exactly, hi with the upper 26 bits (Veltkamp) */
+static void vn_split(double x, double *hi, double *lo)
+{
+    double c = 134217729.0 * x; /* 2^27 + 1 (built without FMA contraction) */
+    double h = c - (c - x);
+    *hi = h;
+    *lo = x - h;
+}
+
+/* (s, e) += x*x in double-double: Dekker's exact square and a two-sum */
+static void vn_sq(double x, double *s, double *e)
+{
+    double xh, xl, p, pe, t, z;
+    vn_split(x, &xh, &xl);
+    p = x * x;
+    pe = ((xh * xh - p) + 2.0 * xh * xl) + xl * xl;
+    t = *s + p;
+    z = t - *s;
+    *e += ((*s - (t - z)) + (p - z)) + pe;
+    *s = t;
+}
+
+/* (s, e) = sum of x[i]^2 in double-double, four independent chains (two
+   SSE2 registers of two lanes where available: the same operations per
+   lane as vn_sq, so the result does not depend on that) */
+static void vn_sumsq(const double *x, mrt_int n, double *s, double *e)
+{
+    double sv[4] = {0.0, 0.0, 0.0, 0.0}, ev[4] = {0.0, 0.0, 0.0, 0.0}, t, z;
+    mrt_int i = 0;
+    int k;
+#if VN_SSE2
+    {
+        const __m128d K = _mm_set1_pd(134217729.0), two = _mm_set1_pd(2.0);
+        __m128d sa = _mm_setzero_pd(), sb = _mm_setzero_pd(), ea = _mm_setzero_pd(), eb = _mm_setzero_pd();
+        for (; i + 4 <= n; i += 4) {
+            __m128d xa = _mm_loadu_pd(x + i), xb = _mm_loadu_pd(x + i + 2);
+            __m128d ca = _mm_mul_pd(K, xa), cb = _mm_mul_pd(K, xb);
+            __m128d ha = _mm_sub_pd(ca, _mm_sub_pd(ca, xa)), hb = _mm_sub_pd(cb, _mm_sub_pd(cb, xb));
+            __m128d la = _mm_sub_pd(xa, ha), lb = _mm_sub_pd(xb, hb);
+            __m128d pa = _mm_mul_pd(xa, xa), pb = _mm_mul_pd(xb, xb);
+            __m128d qa = _mm_add_pd(_mm_add_pd(_mm_sub_pd(_mm_mul_pd(ha, ha), pa), _mm_mul_pd(_mm_mul_pd(two, ha), la)),
+                                    _mm_mul_pd(la, la));
+            __m128d qb = _mm_add_pd(_mm_add_pd(_mm_sub_pd(_mm_mul_pd(hb, hb), pb), _mm_mul_pd(_mm_mul_pd(two, hb), lb)),
+                                    _mm_mul_pd(lb, lb));
+            __m128d ta = _mm_add_pd(sa, pa), tb = _mm_add_pd(sb, pb);
+            __m128d za = _mm_sub_pd(ta, sa), zb = _mm_sub_pd(tb, sb);
+            ea = _mm_add_pd(ea, _mm_add_pd(_mm_add_pd(_mm_sub_pd(sa, _mm_sub_pd(ta, za)), _mm_sub_pd(pa, za)), qa));
+            eb = _mm_add_pd(eb, _mm_add_pd(_mm_add_pd(_mm_sub_pd(sb, _mm_sub_pd(tb, zb)), _mm_sub_pd(pb, zb)), qb));
+            sa = ta;
+            sb = tb;
+        }
+        _mm_storeu_pd(sv, sa);
+        _mm_storeu_pd(sv + 2, sb);
+        _mm_storeu_pd(ev, ea);
+        _mm_storeu_pd(ev + 2, eb);
+    }
+#else
+    for (; i + 4 <= n; i += 4) {
+        for (k = 0; k < 4; k++) {
+            vn_sq(x[i + k], &sv[k], &ev[k]);
+        }
+    }
+#endif
+    for (; i < n; i++) {
+        vn_sq(x[i], &sv[0], &ev[0]);
+    }
+    /* (0 + 1) + (2 + 3) */
+    for (k = 0; k < 4; k += 2) {
+        t = sv[k] + sv[k + 1];
+        z = t - sv[k];
+        ev[k] += ((sv[k] - (t - z)) + (sv[k + 1] - z)) + ev[k + 1];
+        sv[k] = t;
+    }
+    t = sv[0] + sv[2];
+    z = t - sv[0];
+    *e = ev[0] + (((sv[0] - (t - z)) + (sv[2] - z)) + ev[2]);
+    *s = t;
+}
+
+/* sqrt(s + e) rounded once: a Newton correction with an exact residual */
+static double vn_sqrt2(double s, double e)
+{
+    double hi = s + e, lo = e - (hi - s), r = sqrt(hi), rh, rl, q, qe;
+    vn_split(r, &rh, &rl);
+    q = r * r;
+    qe = ((rh * rh - q) + 2.0 * rh * rl) + rl * rl;
+    return r + (((hi - q) - qe) + lo) / (2.0 * r);
+}
+
 /* p-norm of the cnt elements of A starting at k0 with stride st */
 static double vnorm(const mrt_lm *A, mrt_int k0, mrt_int st, mrt_int cnt, double p)
 {
@@ -678,20 +773,29 @@ static double vnorm(const mrt_lm *A, mrt_int k0, mrt_int st, mrt_int cnt, double
         return mx == HUGE_VAL && p > 0 ? HUGE_VAL : (p > 0 ? 0.0 : mx);
     }
     if (p == 2.0) {
-        /* MATLAB: the square root of the plain sum of squares; the scaled
-           sum (BLAS xNRM2 style) where that would overflow or underflow */
-        double scale = 0.0, ssq = 1.0;
-        for (i = 0; i < cnt; i++) {
-            if (A->cx) {
-                double re = A->a[2 * (k0 + i * st)], im = A->a[2 * (k0 + i * st) + 1];
-                s += re * re + im * im;
+        /* MATLAB gives the correctly rounded 2-norm (reference data: every
+           vector, where the plain and the scaled sums each miss some): the
+           sum of squares in double-double, then one corrected square root.
+           The scaled sum (BLAS xNRM2 style) where that would overflow or
+           underflow. */
+        double scale = 0.0, ssq = 1.0, lo = 0.0;
+        if (mx < 0x1p500 && mx > 0x1p-480) {
+            if (st == 1) {
+                /* contiguous (complex: re, im interleaved) */
+                vn_sumsq(A->a + (A->cx ? 2 * k0 : k0), A->cx ? 2 * cnt : cnt, &s, &lo);
             } else {
-                x = A->a[k0 + i * st];
-                s += x * x;
+                for (i = 0; i < cnt; i++) {
+                    if (A->cx) {
+                        vn_sq(A->a[2 * (k0 + i * st)], &s, &lo);
+                        vn_sq(A->a[2 * (k0 + i * st) + 1], &s, &lo);
+                    } else {
+                        vn_sq(A->a[k0 + i * st], &s, &lo);
+                    }
+                }
             }
-        }
-        if (s < HUGE_VAL && s >= 0x1p-968) {
-            return sqrt(s);
+            if (s < HUGE_VAL && s >= 0x1p-900) {
+                return vn_sqrt2(s, lo);
+            }
         }
         for (i = 0; i < cnt; i++) {
             x = el_abs(A, k0 + i * st);

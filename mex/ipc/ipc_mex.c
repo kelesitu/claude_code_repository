@@ -107,6 +107,10 @@ static const char *const PROF_NAMES[PROF_N] = { "calls", "total_us", "in_us", "r
                                                 "rng_mode", "rng_why" };
 static int g_rng_mode = 0;          /* 0: not yet checked, 1: checked, -1: rng only */
 static int g_rng_why = 0;
+/* how the State of the global stream is written: 0 mxSetProperty, 1 the
+   assignment s.State = u (subsasgn, which runs the property's set method)
+   when MATLAB does not show the first */
+static int g_rng_setter = 0;
 
 static int prof_request(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
 {
@@ -142,7 +146,7 @@ static int prof_request(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs
         return 0;
     }
     if (!strcmp(buf, "__ipc_prof__")) {
-        g_prof[12] = (double)g_rng_mode;
+        g_prof[12] = (double)(g_rng_mode == 1 && g_rng_setter ? 2 : g_rng_mode); /* 2: fast, by s.State = u */
         g_prof[13] = (double)g_rng_why;
         plhs[0] = mxCreateStructMatrix(1, 1, PROF_N, (const char **)PROF_NAMES);
         for (k = 0; k < PROF_N; k++) {
@@ -938,6 +942,49 @@ static int rng_pull_fast(mrt_ctx *c)
     return 0;
 }
 
+/* 0: written, 1: failed */
+static int rng_set_state(mxArray *gs, mxArray *u)
+{
+    mxArray *in[3], *out = NULL;
+    static const char *const fn[2] = { "type", "subs" };
+    int bad;
+    if (g_rng_setter == 0) {
+        mxSetProperty(gs, 0, "State", u);
+        return 0;
+    }
+    in[0] = gs;
+    in[1] = mxCreateStructMatrix(1, 1, 2, fn);
+    in[2] = u;
+    if (!in[1]) {
+        return 1;
+    }
+    mxSetField(in[1], 0, "type", mxCreateString("."));
+    mxSetField(in[1], 0, "subs", mxCreateString("State"));
+    bad = callml(1, &out, 3, in, "subsasgn");
+    if (out) {
+        mxDestroyArray(out);
+    }
+    mxDestroyArray(in[1]);
+    return bad;
+}
+
+/* does MATLAB's global stream now have this Seed and State? */
+static int rng_state_shown(double seed, const mxArray *u)
+{
+    mxArray *g2 = global_stream(), *sd = NULL, *st = NULL;
+    int same = 0;
+    if (g2 && mt_props(g2, &sd, &st)) {
+        same = *(const unsigned int *)mxGetData(sd) == (unsigned int)seed
+               && !memcmp(mxGetData(st), mxGetData(u), RNG_MT_WORDS * sizeof(unsigned int));
+        mxDestroyArray(sd);
+        mxDestroyArray(st);
+    }
+    if (g2) {
+        mxDestroyArray(g2);
+    }
+    return same;
+}
+
 /* 0: written, 1: not handled here (use rng), MRT_ERR: error */
 static int rng_push_fast(mrt_ctx *c)
 {
@@ -1028,22 +1075,17 @@ static int rng_push_fast(mrt_ctx *c)
             }
         }
     }
-    if (ok) {
-        mxSetProperty(gs, 0, "State", u);
+    if (ok && rng_set_state(gs, u)) {
+        ok = 0;
+        g_rng_why = RNG_WHY_PUSH_CHECK;
     }
     if (ok && g_rng_mode == 0) {
-        /* first write of the session: does MATLAB's global stream show it? */
-        mxArray *g2 = NULL, *sd = NULL, *st = NULL;
-        int same = 0;
-        g2 = global_stream();
-        if (g2 && mt_props(g2, &sd, &st)) {
-            same = *(const unsigned int *)mxGetData(sd) == (unsigned int)seed
-                   && !memcmp(mxGetData(st), mxGetData(u), RNG_MT_WORDS * sizeof(unsigned int));
-            mxDestroyArray(sd);
-            mxDestroyArray(st);
-        }
-        if (g2) {
-            mxDestroyArray(g2);
+        /* first write of the session: does MATLAB's global stream show it?
+           If not, the assignment s.State = u once more */
+        int same = rng_state_shown(seed, u);
+        if (!same && g_rng_setter == 0) {
+            g_rng_setter = 1;
+            same = !rng_set_state(gs, u) && rng_state_shown(seed, u);
         }
         g_rng_mode = same ? 1 : -1;
         ok = same;

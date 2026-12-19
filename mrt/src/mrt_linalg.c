@@ -351,8 +351,9 @@ typedef struct {
 static int work_alloc(mrt_ctx *c, lwork *W, mrt_int n, int cx)
 {
     W->lw = 64 * (n + 1);
-    W->w = (double *)calloc((size_t)W->lw * (cx ? 2u : 1u) + 16u * (size_t)(n + 1), sizeof(double));
-    W->iw = (mrt_lint *)calloc((size_t)(n + 1), sizeof(mrt_lint));
+    /* LAPACK work arrays: written before they are read, no zero fill */
+    W->w = (double *)malloc(((size_t)W->lw * (cx ? 2u : 1u) + 16u * (size_t)(n + 1)) * sizeof(double));
+    W->iw = (mrt_lint *)malloc((size_t)(n + 1) * sizeof(mrt_lint));
     if (!W->w || !W->iw) {
         free(W->w);
         free(W->iw);
@@ -382,6 +383,89 @@ static void conj_lm(mrt_lm *X)
             X->a[2 * k + 1] = -X->a[2 * k + 1];
         }
     }
+}
+
+/* An upper bound of the infinity norm (norm1 = 0) or the 1-norm (norm1 = 1)
+   of T^-1, T the upper triangle (upper) or the unit lower triangle of the
+   n x n factor F: |T^-1| <= M(T)^-1 elementwise for the comparison matrix
+   M(T) (|diagonal|, -|off-diagonal|), and M(T)^-1 e is one triangular
+   solve with nonnegative terms. Complex moduli are bounded by |re| + |im|
+   off the diagonal and max(|re|, |im|) on it. HUGE_VAL when there is no
+   bound (a zero diagonal, overflow). y: n doubles of work. */
+static double tri_inv_bound(const mrt_lm *F, int upper, int norm1, double *y)
+{
+    mrt_lint n = F->n, i, j;
+    double mx = 0.0, s, d;
+    const double *a = F->a;
+#define TB_AB(i, j) (F->cx ? fabs(a[2 * ((i) + (j) * n)]) + fabs(a[2 * ((i) + (j) * n) + 1]) : fabs(a[(i) + (j) * n]))
+#define TB_DG(i) (F->cx ? fmax(fabs(a[2 * ((i) + (i) * n)]), fabs(a[2 * ((i) + (i) * n) + 1])) : fabs(a[(i) + (i) * n]))
+    if (upper && !norm1) {
+        for (i = n - 1; i >= 0; i--) {
+            for (s = 1.0, j = i + 1; j < n; j++) {
+                s += TB_AB(i, j) * y[j];
+            }
+            d = TB_DG(i);
+            if (!(d > 0.0)) {
+                return HUGE_VAL;
+            }
+            y[i] = s / d;
+            mx = y[i] > mx ? y[i] : mx;
+        }
+    } else if (upper) {
+        for (j = 0; j < n; j++) {
+            for (s = 1.0, i = 0; i < j; i++) {
+                s += TB_AB(i, j) * y[i];
+            }
+            d = TB_DG(j);
+            if (!(d > 0.0)) {
+                return HUGE_VAL;
+            }
+            y[j] = s / d;
+            mx = y[j] > mx ? y[j] : mx;
+        }
+    } else if (!norm1) {
+        for (i = 0; i < n; i++) {
+            for (s = 1.0, j = 0; j < i; j++) {
+                s += TB_AB(i, j) * y[j];
+            }
+            y[i] = s;
+            mx = s > mx ? s : mx;
+        }
+    } else {
+        for (j = n - 1; j >= 0; j--) {
+            for (s = 1.0, i = j + 1; i < n; i++) {
+                s += TB_AB(i, j) * y[i];
+            }
+            y[j] = s;
+            mx = s > mx ? s : mx;
+        }
+    }
+#undef TB_AB
+#undef TB_DG
+    return mx < HUGE_VAL ? mx : HUGE_VAL;
+}
+
+/* MATLAB needs the rcond of a square solve only to decide its warnings
+   (rcond < eps). LAPACK's estimate (xPOCON, xGECON) is never below the
+   true rcond, up to rounding, so when a guaranteed lower bound of the
+   true rcond is far above eps no warning can come and the estimate is
+   left out: 1 and the bound in *rc. chol: F holds R of A = R'*R (1-norm);
+   else the LU factors (1-norm, or the infinity norm when tr). */
+static int rc_bound_ok(const mrt_lm *F, int chol, int tr, double anorm, double *w, double *rc)
+{
+    double b;
+    if (chol) {
+        b = tri_inv_bound(F, 1, 0, w);
+        b = b < HUGE_VAL ? b * tri_inv_bound(F, 1, 1, w) : b;
+    } else {
+        b = tri_inv_bound(F, 1, !tr, w);
+        b = b < HUGE_VAL ? b * tri_inv_bound(F, 0, !tr, w) : b;
+    }
+    if (!(b < HUGE_VAL) || !(anorm > 0.0) || !(anorm < HUGE_VAL)) {
+        return 0;
+    }
+    *rc = 1.0 / (anorm * b);
+    return *rc >= 0x1p-32;
 }
 
 /* tr: solve A.'*X = B with A's factors (mrdivide: B/A = (A.'\B.').'), the
@@ -476,7 +560,9 @@ static int solve_sq(mrt_ctx *c, const mrt_lm *A, mrt_lm *X, int how, int tr, int
             if (!nf) {
                 anorm = cx ? MRT_F77(zlanhe)("1", "U", &n, A->a, &n, RWORK(&W) MRT_SL2)
                            : MRT_F77(dlansy)("1", "U", &n, A->a, &n, W.w MRT_SL2);
-                if (cx) {
+                if ((!warn && !rcout) || (!rcout && rc_bound_ok(&F, 1, 0, anorm, W.w, &rc))) {
+                    /* the estimate is not needed */
+                } else if (cx) {
                     MRT_F77(zpocon)("U", &n, F.a, &n, &anorm, &rc, W.w, RWORK(&W), &info MRT_SL1);
                 } else {
                     MRT_F77(dpocon)("U", &n, F.a, &n, &anorm, &rc, W.w, W.iw, &info MRT_SL1);
@@ -521,7 +607,9 @@ static int solve_sq(mrt_ctx *c, const mrt_lm *A, mrt_lm *X, int how, int tr, int
         if (!nf && !sing) {
             anorm = cx ? MRT_F77(zlange)(nrm, &n, &n, A->a, &n, RWORK(&W) MRT_SL1)
                        : MRT_F77(dlange)(nrm, &n, &n, A->a, &n, W.w MRT_SL1);
-            if (cx) {
+            if ((!warn && !rcout) || (!rcout && rc_bound_ok(&F, 0, tr, anorm, W.w, &rc))) {
+                /* the estimate is not needed */
+            } else if (cx) {
                 MRT_F77(zgecon)(nrm, &n, F.a, &n, &anorm, &rc, W.w, RWORK(&W), &info MRT_SL1);
             } else {
                 MRT_F77(dgecon)(nrm, &n, F.a, &n, &anorm, &rc, W.w, W.iw, &info MRT_SL1);
@@ -786,7 +874,9 @@ int mrt__lm_inv(mrt_ctx *c, const mrt_lm *A, mrt_lm *X)
             if (!nf) {
                 anorm = cx ? MRT_F77(zlange)("1", &n, &n, A->a, &n, RWORK(&W) MRT_SL1)
                            : MRT_F77(dlange)("1", &n, &n, A->a, &n, W.w MRT_SL1);
-                if (cx) {
+                if (rc_bound_ok(X, 0, 0, anorm, W.w, &rc)) {
+                    /* only the warning needs rcond: no estimate */
+                } else if (cx) {
                     MRT_F77(zgecon)("1", &n, X->a, &n, &anorm, &rc, W.w, RWORK(&W), &info MRT_SL1);
                 } else {
                     MRT_F77(dgecon)("1", &n, X->a, &n, &anorm, &rc, W.w, W.iw, &info MRT_SL1);
